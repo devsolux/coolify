@@ -97,7 +97,7 @@ impl Server {
         self.files.lock().unwrap().insert(path.to_owned(), bytes);
     }
 
-    /// Publishes `index`, signed with `key`, as the registry's CI does.
+    /// Publishes `index`, signed with `key`, as the registry workflow does.
     fn publish(&self, index: &Index, key: &SecretKeyFile) {
         let bytes = index.to_bytes();
         let sig = signing::sign(&bytes, key).unwrap();

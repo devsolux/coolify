@@ -2,7 +2,8 @@
 #
 # `main` is the only branch, here and on GitHub. A change is checked here (make check), committed to
 # main and pushed. The GitHub workflows start only by hand: CI with `make github-ci`, a release with
-# `make release VERSION=x.y.z`. A push or a tag starts nothing.
+# `make release VERSION=x.y.z`, the plugin registry with `make registry-publish`. A push or a tag
+# starts nothing.
 #
 # These targets never force push, never rewrite history and never skip a hook. Works with the GNU
 # Make 3.81 that macOS ships.
@@ -54,7 +55,7 @@ SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.ke
 	git-check github-check github-auth require-repo require-origin require-clean require-main \
 	require-pushed require-version git-init git-main github-initial-commit github-repo-create \
 	github-remote-ssh github-verify github-bootstrap github-pull github-push github-ci github-runs \
-	release-check release release-publish
+	registry-review registry-publish release-check release release-publish
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -288,6 +289,23 @@ github-ci: github-check require-pushed ## Start CI on GitHub for the pushed main
 
 github-runs: github-check require-repo ## Show the latest workflow runs on GitHub
 	gh run list --limit 10
+
+# ---------------------------------------------------------------------------------------------
+# The plugin registry (registry/README.md). Commit and push the change to registry/plugins first.
+# The registry workflow reviews it, rebuilds every new version, signs registry/dist and commits it
+# to main; make github-pull then brings the signed index in.
+
+registry-review: toolchain require-repo ## Review registry/ against the last published index, as the registry workflow does (no rebuild)
+	@$(STRICT); \
+	last=$$(git log -1 --format=%H -- registry/dist/index.json); \
+	base="target/registry-base/$${last:-none}"; \
+	if [ -n "$$last" ] && [ ! -d "$$base/registry" ]; then mkdir -p "$$base"; git archive "$$last" registry | tar -x -C "$$base"; fi; \
+	cargo run -q --locked -p coolify-rs -- plugin review registry --base "$$base/registry"
+
+registry-publish: github-check require-pushed ## Start the registry workflow: review, rebuild, sign and publish registry/dist on main
+	@$(STRICT); \
+	gh workflow run registry.yml --ref $(MAIN); \
+	echo "Started the registry workflow for $$(git rev-parse --short HEAD). Follow it with: make github-runs, then make github-pull"
 
 # ---------------------------------------------------------------------------------------------
 # Releases (CONTRIBUTING.md, "Branches and releases"). Before `make release`, set VERSION in

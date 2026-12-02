@@ -1,4 +1,4 @@
-//! `coolify-rs plugin ...`: tools for plugin authors and the plugin registry's CI (ADR 0010, section 7).
+//! `coolify-rs plugin ...`: tools for plugin authors and the plugin registry workflow (ADR 0010, section 7).
 //! None of them needs a database.
 
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ pub enum PluginCmd {
         #[arg(long)]
         not_after: String,
     },
-    /// Build and sign `index.json` from a registry repository.
+    /// Build and sign `index.json` from a registry folder (`registry/` in this repository).
     BuildIndex {
         registry_dir: PathBuf,
         /// The secret key file from `keygen`.
@@ -44,11 +44,11 @@ pub enum PluginCmd {
         #[arg(long)]
         trust: Vec<PathBuf>,
     },
-    /// Pull request checks of a registry repository against its main branch: metadata, capability diff,
-    /// review tier, and the versions to rebuild. Exits non-zero when a check fails.
+    /// Checks of a registry folder against the last published one: metadata, capability diff, review
+    /// tier, and the versions to rebuild. Exits non-zero when a check fails.
     Review {
         registry_dir: PathBuf,
-        /// A checkout of the main branch; without it every plugin counts as new.
+        /// The registry folder as last published; without it every plugin counts as new.
         #[arg(long)]
         base: Option<PathBuf>,
         /// Writes review.json, summary.md and one folder per version to rebuild.

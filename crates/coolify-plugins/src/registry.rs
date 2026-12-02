@@ -1,12 +1,13 @@
-//! The plugin registry (ADR 0010, section 7): a curated Git repository whose CI publishes a signed
-//! `index.json`. coolify-rs fetches it, checks the signature against keys compiled in, and installs
+//! The plugin registry (ADR 0010, section 7): the reviewed `registry/` folder of the coolify-rs repository,
+//! whose workflow (`.github/workflows/registry.yml`) publishes a signed `registry/dist/index.json`.
+//! coolify-rs fetches it, checks the signature against keys compiled in, and installs
 //! components whose SHA-256 matches the index. The index can yank versions and revoke plugins; revoked
 //! plugins are switched off on every instance at the next refresh.
 //!
 //! - [`signing`]: Ed25519 signatures and the trusted keys.
 //! - [`index`]: the `index.json` format.
-//! - [`source`]: the registry repository's files, and building the index from them.
-//! - [`review`]: the pull request checks that need no build.
+//! - [`source`]: the registry's files, and building the index from them.
+//! - [`review`]: the checks of a registry change that need no build.
 //! - [`conformance`]: `coolify-rs plugin check`, the component in the real sandbox.
 //! - [`client`]: refreshing, installing and updating on an instance.
 
@@ -28,8 +29,10 @@ use coolify_db::Db;
 
 use crate::PluginError;
 
-/// `COOLIFY_RS_PLUGIN_REGISTRY_URL`'s default: the `dist/` folder of the registry repository.
-pub const DEFAULT_URL: &str = "https://raw.githubusercontent.com/coolify-rs/plugins/index/dist";
+/// `COOLIFY_RS_PLUGIN_REGISTRY_URL`'s default: `registry/dist` on the `main` branch of the coolify-rs
+/// repository, where `.github/workflows/registry.yml` publishes the signed index.
+pub const DEFAULT_URL: &str =
+    "https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist";
 
 /// Where the registry is and whom to trust.
 #[derive(Debug, Clone)]

@@ -1,4 +1,4 @@
-//! `index.json`: every plugin of the registry with its versions, as the registry's CI publishes it.
+//! `index.json`: every plugin of the registry with its versions, as the registry workflow publishes it.
 //!
 //! Each version names the source commit and builder it is reproducibly built from, the component's
 //! SHA-256 and download URL, and the full manifest. A version can be *yanked* (new installs avoid it) and a
@@ -66,7 +66,7 @@ pub struct Release {
     pub manifest: serde_json::Value,
 }
 
-/// How the registry's CI rebuilds the component in the builder image.
+/// How the registry workflow rebuilds the component in the builder image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
@@ -107,7 +107,7 @@ impl Index {
         Ok(index)
     }
 
-    /// The canonical bytes: what the registry's CI signs.
+    /// The canonical bytes: what the registry workflow signs.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = serde_json::to_vec_pretty(self).unwrap_or_default();
         out.push(b'\n');

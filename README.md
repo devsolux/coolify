@@ -137,6 +137,9 @@ crates/coolify-remote   SSH execution with pinned host keys and short-lived key 
 crates/coolify-db       Coolify's schema, the schema guard and queries
 crates/coolify-compat   Laravel and PHP formats: encrypter, Sanctum tokens, json_encode, cron expressions
 crates/coolify-domain   types and rules with no I/O
+crates/coolify-plugins  the WebAssembly plugin host, its interface (wit/) and the registry client
+plugins/                the plugin SDK and first-party plugins (a separate wasm32-wasip2 workspace)
+registry/               the plugin registry: entries and the signed index
 frontend/               the web UI (Svelte 5)
 compat/                 baselines, route inventory, mapping registry, differential and screenshot tests
 docs/                   architecture, compatibility, security model and decisions (docs/decisions)

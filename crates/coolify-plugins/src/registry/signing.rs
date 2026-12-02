@@ -1,6 +1,7 @@
 //! Ed25519 signatures over `index.json` (ADR 0010, section 7).
 //!
-//! The registry's CI signs the exact bytes of `index.json` and publishes the signature next to it as
+//! The registry workflow (`.github/workflows/registry.yml`) signs the exact bytes of `index.json` and
+//! publishes the signature next to it as
 //! `index.json.sig`, a small JSON document naming the key. coolify-rs trusts only the public keys compiled
 //! into it, each until its `not_after` date, so a key can be rotated by shipping its successor before it
 //! expires. In development mode more keys can be trusted with `COOLIFY_RS_PLUGIN_REGISTRY_KEYS`.
@@ -21,8 +22,9 @@ pub struct TrustedKey {
 
 /// Production registry keys, compiled in: `(id, public key, not_after)`.
 ///
-/// The secret halves live only in the `registry-signing` environment of `github.com/devsolux/plugins`.
-/// Ship the next key here well before the current one's `not_after`, then switch the secret.
+/// The secret halves live only in the `registry-signing` environment of the coolify-rs repository, as the
+/// `REGISTRY_SIGNING_KEY` secret that `.github/workflows/registry.yml` signs with. Ship the next key here
+/// well before the current one's `not_after`, then switch the secret.
 const PRODUCTION_KEYS: &[(&str, &str, &str)] = &[(
     "coolify-rs-registry-2026",
     "73f90f47b8560ecd8b6bf16e73853c0426c49832967cc2858bc3231adb1c4546",

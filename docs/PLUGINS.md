@@ -11,8 +11,8 @@ guide uses Rust and the SDK in [`plugins/sdk-rust`](../plugins/sdk-rust).
 
 ## First-party plugins
 
-These are maintained in this repository under [`plugins/official`](../plugins/official) and listed in the
-registry under [`plugins/coolify-rs`](https://github.com/devsolux/plugins/tree/main/plugins/coolify-rs). Each README lists
+These are maintained in this repository under [`plugins/official`](../plugins/official) and published
+through the plugin registry in [`registry/`](../registry/README.md) as `coolify-rs/<name>`. Each README lists
 the settings, exactly what is sent where, and the capabilities.
 
 | Plugin | What it does | Capabilities beyond events, storage and routes |
@@ -414,7 +414,7 @@ on for the instance.
 
 ## Checking a plugin
 
-`coolify-rs plugin check` runs the same conformance check as the registry's CI, and it needs no database:
+`coolify-rs plugin check` runs the same conformance check as the registry workflow, and it needs no database:
 
 ```bash
 coolify-rs plugin check target/wasm32-wasip2/release/deploy_stats.wasm plugin.toml
@@ -436,8 +436,9 @@ use passes, and the error is noted.
 
 ## Installing from the catalogue
 
-The [plugin registry](decisions/0010-plugins.md#7-distribution-a-signed-registry-not-an-app-store) is a
-reviewed Git repository, `coolify-rs/plugins`. Its CI publishes `index.json` with an Ed25519 signature.
+The [plugin registry](decisions/0010-plugins.md#7-distribution-a-signed-registry-not-an-app-store) is the
+reviewed [`registry/`](../registry/README.md) folder of this repository ([ADR 0015](decisions/0015-plugin-registry-in-this-repository.md)).
+Its workflow, started by hand, publishes `registry/dist/index.json` with an Ed25519 signature.
 
 - **Fetching the index.** coolify-rs fetches the index a minute after it starts, then once a day. An admin
   can also refresh it.
@@ -608,8 +609,8 @@ plugin that is not installed.
 ```json
 {
   "index": {
-    "url": "https://raw.githubusercontent.com/coolify-rs/plugins/index/dist",
-    "key_id": "coolify-rs-2026",
+    "url": "https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist",
+    "key_id": "coolify-rs-registry-2026",
     "generated_at": "2026-11-06T12:00:00Z",
     "fetched_at": "2026-11-06T12:01:00Z"
   },
@@ -657,8 +658,8 @@ These fields need explaining:
 
 ```json
 {
-  "url": "https://raw.githubusercontent.com/coolify-rs/plugins/index/dist",
-  "key_id": "coolify-rs-2026",
+  "url": "https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist",
+  "key_id": "coolify-rs-registry-2026",
   "generated_at": "2026-11-06T12:00:00Z",
   "fetched_at": "2026-11-06T12:01:00Z",
   "plugins": 12,
@@ -727,9 +728,11 @@ None of these need a database.
 | `coolify-rs plugin keygen <secret-out> <public-out> --key-id <id> --not-after <YYYY-MM-DD>` | Creates a registry signing key. It writes the secret half with mode 0600, never overwrites a file, and prints only the public half |
 | `coolify-rs plugin build-index <registry-dir> --key <secret> [--out <dir>]` | Builds and signs `index.json` from `plugins/*/*.toml` |
 | `coolify-rs plugin verify-index <dist-dir> [--trust <public-key-file>]` | Verifies an index with the compiled-in keys, and any key you trust explicitly |
-| `coolify-rs plugin review <registry-dir> [--base <main-checkout>] [--out <dir>]` | The registry's pull request checks: metadata, typosquatting, immutability, capability diff and review tier |
+| `coolify-rs plugin review <registry-dir> [--base <published-registry-dir>] [--out <dir>]` | The registry's checks against the registry as last published: metadata, typosquatting, immutability, capability diff and review tier |
 
-The registry repository, with its workflows and scripts, is [`coolify-rs/plugins`](https://github.com/devsolux/plugins).
+The registry is [`registry/`](../registry/README.md) in this repository. `make registry-review` runs the checks
+locally, and `make registry-publish` starts `.github/workflows/registry.yml`, which rebuilds new versions
+(`scripts/registry-rebuild.sh`), signs the index and commits it to `main`.
 
 ## Settings
 
@@ -738,7 +741,7 @@ The registry repository, with its workflows and scripts, is [`coolify-rs/plugins
 | `COOLIFY_RS_PLUGINS` | on | `off` switches the plugin system off entirely |
 | `COOLIFY_RS_ALLOW_UNVERIFIED_PLUGINS` | `false` | `true` turns on development mode: uploads, test events, extra registry keys |
 | `COOLIFY_RS_PLUGIN_REGISTRY` | on | `off` stops the daily refresh. An admin can still refresh by hand. Without refreshes, revocations don't arrive |
-| `COOLIFY_RS_PLUGIN_REGISTRY_URL` | `https://raw.githubusercontent.com/coolify-rs/plugins/index/dist` | The folder that holds `index.json` and `index.json.sig` |
+| `COOLIFY_RS_PLUGIN_REGISTRY_URL` | `https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist` | The folder that holds `index.json` and `index.json.sig` |
 | `COOLIFY_RS_PLUGIN_REGISTRY_KEYS` | none | Extra trusted keys, as `id:hex-public-key:YYYY-MM-DD` separated by commas. They are read in development mode only and ignored otherwise |
 
 The development key, `coolify-rs-dev-insecure`, signs the test registries. Its secret half is in this

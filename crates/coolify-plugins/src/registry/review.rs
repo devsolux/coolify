@@ -1,6 +1,7 @@
-//! The registry's pull request checks that need no build (ADR 0010, section 7): metadata, the capability
-//! difference to the previous version, immutability of published versions, and the review tier. The CI
-//! runs them with `coolify-rs plugin review <head> --base <main>` and then rebuilds every new version.
+//! The checks of a registry change that need no build (ADR 0010, section 7): metadata, the capability
+//! difference to the previous version, immutability of published versions, and the review tier. The
+//! registry workflow runs them with `coolify-rs plugin review registry --base <last published registry>`
+//! and then rebuilds every new version (`scripts/registry-rebuild.sh`).
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -50,6 +51,13 @@ const EXCEPTIONS: &[&str] = &["LLVM-exception", "Classpath-exception-2.0"];
 
 /// Publishers that cannot be used: `catalog` would collide with `/api/v1/plugins/catalog/...`.
 const RESERVED_PUBLISHERS: &[&str] = &["catalog"];
+
+/// The publisher of the first-party plugins, `plugins/official` in the coolify-rs repository.
+pub const FIRST_PARTY: &str = "coolify-rs";
+/// The only repository first-party versions are built from. Other publishers must own their source
+/// repository; this one is held by the `devsolux` account instead, and a GitHub account named
+/// `coolify-rs` publishes nothing as first party.
+pub const FIRST_PARTY_SOURCE: &str = "https://github.com/devsolux/coolify-rs";
 
 static AFFILIATION: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
@@ -138,7 +146,7 @@ impl Review {
         self.changes.iter().map(|c| c.tier).max()
     }
 
-    /// A Markdown summary for the pull request.
+    /// A Markdown summary of the change, for the workflow run.
     pub fn markdown(&self) -> String {
         let mut out = String::from("## Plugin registry review\n\n");
         if self.changes.is_empty() {
@@ -279,7 +287,7 @@ fn manifest_toml(m: &Manifest) -> String {
     toml::to_string(m).unwrap_or_default()
 }
 
-/// Compares the registry of a pull request (`head`) with the main branch (`base`).
+/// Compares a registry change (`head`) with the registry as last published (`base`).
 pub fn review(base: &[Entry], head: &[Entry]) -> Review {
     let mut out = Review::default();
     let base_ids: Vec<&str> = base.iter().map(|e| e.id.as_str()).collect();
@@ -397,14 +405,27 @@ fn review_version(out: &mut Review, entry: &Entry, r: &Release, new_plugin: bool
             manifest.license
         ));
     }
-    match github_owner(&r.source) {
-        Some(owner) if owner.eq_ignore_ascii_case(publisher) => {}
-        owner => out.errors.push(format!(
-            "{id} {v}: the publisher {publisher:?} must own the source repository (owner {:?})",
-            owner.unwrap_or_default()
-        )),
+    if publisher == FIRST_PARTY {
+        if !r
+            .source
+            .trim_end_matches(".git")
+            .eq_ignore_ascii_case(FIRST_PARTY_SOURCE)
+        {
+            out.errors.push(format!(
+                "{id} {v}: first-party plugins are built from {FIRST_PARTY_SOURCE}, not {:?}",
+                r.source
+            ));
+        }
+    } else {
+        match github_owner(&r.source) {
+            Some(owner) if owner.eq_ignore_ascii_case(publisher) => {}
+            owner => out.errors.push(format!(
+                "{id} {v}: the publisher {publisher:?} must own the source repository (owner {:?})",
+                owner.unwrap_or_default()
+            )),
+        }
     }
-    if publisher != "coolify-rs" {
+    if publisher != FIRST_PARTY {
         for text in [&manifest.name, &manifest.description] {
             if let Some(phrase) = claims_affiliation(text) {
                 out.errors.push(format!(
@@ -645,5 +666,26 @@ mod tests {
             )],
         );
         assert!(r.errors.join("\n").contains("reserved"), "{:?}", r.errors);
+    }
+
+    #[test]
+    fn first_party_plugins_come_from_the_coolify_rs_repository() {
+        let id = "coolify-rs/alerts";
+        let mut ours = release(id, "1.0.0", json!({}));
+        ours.source = FIRST_PARTY_SOURCE.into();
+        let r = review(&[], &[entry(id, vec![ours.clone()])]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+
+        // Owning a GitHub account named after the publisher is not enough.
+        let mut squatted = ours;
+        squatted.source = "https://github.com/coolify-rs/alerts".into();
+        let r = review(&[], &[entry(id, vec![squatted])]);
+        assert!(
+            r.errors
+                .join("\n")
+                .contains("first-party plugins are built from"),
+            "{:?}",
+            r.errors
+        );
     }
 }

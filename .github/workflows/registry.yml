@@ -1,0 +1,99 @@
+name: registry
+
+# Publishes the plugin registry (`registry/`) as a signed index in `registry/dist` on main (ADR 0010, section 7;
+# registry/README.md). Started by hand only (`make registry-publish`, or `gh workflow run registry.yml --ref main`),
+# never on a push.
+#
+# `review` checks every change against the registry as last published and rebuilds every new version. It runs the
+# publishers' build commands, so it has no secret and cannot write. `publish` signs with the key of the
+# `registry-signing` environment; it builds its own coolify-rs instead of taking one from `review`.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refuse other refs
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::publish the registry from main: gh workflow run registry.yml --ref main"
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build coolify-rs
+        run: cargo build --locked --release -p coolify-rs
+      - name: The registry as last published
+        run: |
+          mkdir -p "$RUNNER_TEMP/base"
+          last=$(git log -1 --format=%H -- registry/dist/index.json)
+          if [ -n "$last" ]; then
+            git archive "$last" registry | tar -x -C "$RUNNER_TEMP/base"
+          fi
+      - name: Review (metadata, typosquatting, immutability, capability diff, review tier)
+        run: |
+          target/release/coolify-rs plugin review registry --base "$RUNNER_TEMP/base/registry" \
+            --out "$RUNNER_TEMP/review" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rebuild, compare and check every new version
+        run: |
+          for job in "$RUNNER_TEMP"/review/builds/*/; do
+            [ -d "$job" ] || continue
+            scripts/registry-rebuild.sh target/release/coolify-rs "$job"
+          done
+
+  publish:
+    needs: review
+    runs-on: ubuntu-24.04
+    environment: registry-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build coolify-rs
+        run: cargo build --locked --release -p coolify-rs
+      - name: Build and sign the index
+        env:
+          REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
+        run: |
+          if [ -z "$REGISTRY_SIGNING_KEY" ]; then
+            echo "::error::the registry-signing environment has no REGISTRY_SIGNING_KEY secret"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/registry.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s' "$REGISTRY_SIGNING_KEY" > "$key")
+          target/release/coolify-rs plugin build-index registry --key "$key" --out registry/dist
+      - name: Verify with the keys compiled into coolify-rs
+        run: target/release/coolify-rs plugin verify-index registry/dist
+      - name: Commit the index to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add registry/dist
+          git commit -q -m "Publish the plugin registry index" \
+            -m "Signed by .github/workflows/registry.yml from ${GITHUB_SHA}."
+          git push origin HEAD:main

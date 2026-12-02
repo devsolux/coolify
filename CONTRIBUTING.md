@@ -10,7 +10,9 @@ Verify claims in those documents against the code and tests before relying on th
 - `main` is the only branch, locally and on GitHub. Commit to `main` once `make check` passes, and push it
   (`make github-push`). Never force push or rewrite published history.
 - The GitHub workflows start only by hand, never on a push or a tag: `make github-ci` runs CI on the pushed `main`,
-  and `make release` starts the release. Because a push starts nothing, `make check` before every push is the gate.
+  `make release` starts the release, and `make registry-publish` publishes the plugin registry
+  ([`registry/README.md`](registry/README.md)). Because a push starts nothing, `make check` before every push is the
+  gate.
 - Versions follow [Semantic Versioning](https://semver.org). The Coolify release a coolify-rs release takes over is
   separate: `coolify_domain::version::COOLIFY_VERSION`, stated in each release's notes. Porting a new Coolify release
   changes it and is at least a minor release; one that drops support for a Coolify release is a major release.

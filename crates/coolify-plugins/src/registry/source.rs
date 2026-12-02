@@ -1,4 +1,4 @@
-//! The registry repository's files, `plugins/<publisher>/<name>.toml`, and the index built from them.
+//! The registry's files, `registry/plugins/<publisher>/<name>.toml`, and the index built from them.
 
 use std::path::Path;
 
@@ -37,7 +37,8 @@ pub fn read_file(id: &str, text: &str) -> Result<Entry, String> {
     Ok(entry)
 }
 
-/// Every plugin of the registry at `dir` (the repository root), sorted by id.
+/// Every plugin of the registry at `dir` (the folder holding `plugins/`, `registry/` in this repository),
+/// sorted by id.
 pub fn load(dir: &Path) -> Result<Vec<Entry>, String> {
     let plugins = dir.join("plugins");
     let mut out = Vec::new();
@@ -69,7 +70,7 @@ pub fn load(dir: &Path) -> Result<Vec<Entry>, String> {
 }
 
 /// Builds `index.json` from the registry at `dir`. Every manifest must be one this coolify-rs can run, so
-/// the registry's CI must use a coolify-rs that knows the newest plugin interface.
+/// the registry workflow builds coolify-rs from the same commit.
 pub fn build_index(dir: &Path, generated_at: DateTime<Utc>) -> Result<Index, String> {
     let plugins = load(dir)?;
     for e in &plugins {

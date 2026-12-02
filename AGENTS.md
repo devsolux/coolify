@@ -14,7 +14,7 @@ upstream is the product.** Treat every visible difference as a bug unless it is 
 
 Before changing anything substantial, read `docs/PROJECT_STATE.md` (where things stand) and
 `docs/MIGRATION_STRATEGY.md` (how features are ported). Verify their claims against the code and tests.
-Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0014).
+Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0015).
 
 ## Layout
 
@@ -31,6 +31,7 @@ Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0014).
 | `crates/coolify-plugins` | The WebAssembly plugin host (wasmtime) and `wit/plugin.wit` |
 | `crates/coolify-port` | The upstream migration engine (track, classify, map, plan, validate) |
 | `plugins/` | A **separate** Cargo workspace for plugins (`wasm32-wasip2`): SDK, official, examples, test fixtures |
+| `registry/` | The plugin registry: `plugins/<publisher>/<name>.toml` entries, and `dist/`, the signed index the registry workflow writes |
 | `frontend/` | The web UI: Svelte 5, TypeScript, Vite, Tailwind 4; upstream CSS vendored in `src/upstream/` |
 | `compat/` | Upstream baseline, route and mapping registries, differential tests, reference instance, SSH test host |
 | `scripts/` | `test.sh`, reference and test-host scripts, the installer |
@@ -130,6 +131,10 @@ Follow the vertical slice in `CONTRIBUTING.md`:
   - `make github-ci` starts CI for the pushed `main`; `make github-runs` lists the latest runs.
   - `make release VERSION=x.y.z` checks, tags `main`, pushes the tag, and starts the release
     workflow. `make release-publish VERSION=x.y.z` starts that workflow again.
+  - `make registry-review` checks `registry/` locally. `make registry-publish` starts the registry
+    workflow, which signs `registry/dist` and commits it to `main` (ADR 0015).
+- Never edit `registry/dist` by hand, and never commit a signing key. The registry's secret key exists only
+  in the `registry-signing` environment on GitHub.
 
 ## Agent guides
 

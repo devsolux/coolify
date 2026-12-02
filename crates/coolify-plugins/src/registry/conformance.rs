@@ -1,6 +1,6 @@
 //! `coolify-rs plugin check`: loads a component in the real sandbox, sends it every event kind it subscribes
 //! to with a sample payload and with malformed input, calls its routes, and reports memory and time. It
-//! needs no database, so the registry's CI can run it on every submitted version.
+//! needs no database, so the registry workflow runs it on every new version.
 //!
 //! A trap, a timeout or an invalid response is a failure. A plugin returning an error for input it cannot
 //! use is fine, and is reported as a note.

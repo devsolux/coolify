@@ -48,7 +48,7 @@ A component suits the threat model:
 
 - **What it can call is in the binary.** A component lists its imports by interface name. coolify-rs
   refuses to load a component that imports a `coolify-rs:` interface its manifest did not request and
-  the admin did not grant. A reviewer, the registry's CI and the server all read the same list from the
+  the admin did not grant. A reviewer, the registry workflow and the server all read the same list from the
   same bytes.
 - **Nothing is granted by default.** WASI interfaces are linked so ordinary standard libraries work, but
   they are backed by an empty context: no files or directories, no environment, no arguments, no sockets
@@ -141,8 +141,9 @@ experience without a store backend; a website can be generated from the same ind
 can be reconsidered if paid plugins ever matter.
 
 **The registry.**
-- **Where it lives.** The registry is the public repository `coolify-rs/plugins`. Each plugin has a file
-  `plugins/<publisher>/<name>.toml` listing its versions. For each version, the file records:
+- **Where it lives.** The registry is the `registry/` folder of the coolify-rs repository
+  ([ADR 0015](0015-plugin-registry-in-this-repository.md)). Each plugin has a file
+  `registry/plugins/<publisher>/<name>.toml` listing its versions. For each version, the file records:
   - the source repository and the exact commit;
   - the language toolchain;
   - the component's SHA-256 and where it is published;
@@ -150,7 +151,8 @@ can be reconsidered if paid plugins ever matter.
 - **Publishers.** A publisher is the GitHub user or organization that owns the source repository. Ids are
   `publisher/name`, and `coolify-rs/` is reserved for first-party plugins.
 - **Signing and verifying.**
-  - After a change is merged, the registry's CI publishes `index.json` with an Ed25519 signature.
+  - After a change lands on `main`, the registry workflow, started by hand, publishes
+    `registry/dist/index.json` with an Ed25519 signature.
   - coolify-rs ships the registry's public keys, each with an expiry date so keys can be rotated.
   - It verifies the signature, then the component's hash, before installing anything.
 - **Refreshing and revoking.**
@@ -158,8 +160,9 @@ can be reconsidered if paid plugins ever matter.
   - The index can *yank* a version, so new installs avoid it, or *revoke* a plugin. A revoked plugin is
     disabled on every instance at the next refresh, and the instance admins are told why.
 
-**Submitting and reviewing.** A publisher opens a pull request that adds or bumps a version. The
-registry's CI then runs these checks, and every one must pass:
+**Submitting and reviewing.** A publisher proposes a version as a patch or pull request against
+`registry/plugins`. A maintainer runs these checks before it lands (`make registry-review`), and the
+registry workflow runs them again before it signs. Every one must pass:
 
 1. **Reproducible build.** It builds the component from the pinned commit in a pinned builder image and
    checks the hash matches the submitted one, so the reviewed source is exactly what users run.
@@ -227,6 +230,8 @@ Human review is tiered by risk:
   - Plugins and versions are never removed.
   - Lifting a revocation takes two maintainers.
   - The publisher name `catalog` is reserved, because it would collide with `/api/v1/plugins/catalog/...`.
+  - The publisher `coolify-rs` is first-party: its versions must come from the coolify-rs repository
+    ([ADR 0015](0015-plugin-registry-in-this-repository.md)).
 
 ### 8. Keeping parity checked
 
@@ -250,7 +255,7 @@ Human review is tiered by risk:
      disable, uninstall;
    - a Rust SDK and an example plugin;
    - tests for parity and for hostile plugins.
-2. **Registry**: the `coolify-rs/plugins` repository and its CI, the signed index, the client in
+2. **Registry**: the `registry/` folder and its workflow (ADR 0015), the signed index, the client in
    coolify-rs, the in-app catalogue, yanking and revocation.
 3. **UI slots**: panels on the dashboard, resource pages and settings, rendered in sandboxed iframes that
    talk to the plugin's own routes.
