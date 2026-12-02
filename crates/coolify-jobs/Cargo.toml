@@ -1,0 +1,47 @@
+[package]
+name = "coolify-jobs"
+description = "Background work on managed servers (upstream actions and queued jobs)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes.workspace = true
+base64.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+coolify-compat.workspace = true
+coolify-db.workspace = true
+coolify-domain.workspace = true
+coolify-remote.workspace = true
+fancy-regex.workspace = true
+hmac.workspace = true
+p256.workspace = true
+p384.workspace = true
+ssh-key.workspace = true
+p521.workspace = true
+lettre.workspace = true
+pulldown-cmark.workspace = true
+rand_core.workspace = true
+sha1.workspace = true
+sqlx.workspace = true
+md-5.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rsa.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, features = ["oid"] }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rand.workspace = true
+coolify-db = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

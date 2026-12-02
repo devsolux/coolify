@@ -1,0 +1,128 @@
+{
+  "upstream_branch": "main",
+  "baseline": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+  "last_analyzed": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+  "last_integrated": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+  "history": [
+    {
+      "at": "2026-10-26T20:30:56Z",
+      "kind": "baseline",
+      "commit": "5ca69705d681da46028ea15a8a39d90a4ebcce89",
+      "run_id": null
+    },
+    {
+      "at": "2026-10-26T20:46:47Z",
+      "kind": "analyzed",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": "run-5ca69705d-b5823c777"
+    },
+    {
+      "at": "2026-10-26T20:49:02Z",
+      "kind": "analyzed",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": "run-5ca69705d-b5823c777"
+    },
+    {
+      "at": "2026-10-26T20:50:46Z",
+      "kind": "analyzed",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": "run-5ca69705d-b5823c777"
+    },
+    {
+      "at": "2026-10-26T20:51:24Z",
+      "kind": "analyzed",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": "run-5ca69705d-b5823c777"
+    },
+    {
+      "at": "2026-10-26T20:51:47Z",
+      "kind": "analyzed",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": "run-5ca69705d-b5823c777"
+    },
+    {
+      "at": "2026-10-26T20:52:19Z",
+      "kind": "analyzed-subrange",
+      "commit": "a1c24e084e560e678fe806681ab9c9746a6335f7",
+      "run_id": "run-b17c83d68-a1c24e084"
+    },
+    {
+      "at": "2026-10-26T20:52:57Z",
+      "kind": "analyzed-subrange",
+      "commit": "4559d21b4ca19f2d005d602c588671494094dbda",
+      "run_id": "run-f75136586-4559d21b4"
+    },
+    {
+      "at": "2026-10-26T21:09:30Z",
+      "kind": "baseline",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": null
+    },
+    {
+      "at": "2026-10-26T21:09:30Z",
+      "kind": "integrated",
+      "commit": "b5823c777b8d60df856fcf779b70e4b1d237a845",
+      "run_id": "run-5ca69705d-b5823c777"
+    },
+    {
+      "at": "2026-11-06T19:38:04Z",
+      "kind": "analyzed",
+      "commit": "70c1bcb1381de7d42fd290e6cd50bf9a5bcf714d",
+      "run_id": "run-b5823c777-70c1bcb13"
+    },
+    {
+      "at": "2026-11-06T19:38:08Z",
+      "kind": "integrated",
+      "commit": "70c1bcb1381de7d42fd290e6cd50bf9a5bcf714d",
+      "run_id": "run-b5823c777-70c1bcb13"
+    },
+    {
+      "at": "2026-11-08T09:02:19Z",
+      "kind": "analyzed",
+      "commit": "0becfba9113063336b09860579627fd218cb3fc4",
+      "run_id": "run-70c1bcb13-0becfba91"
+    },
+    {
+      "at": "2026-11-08T09:02:23Z",
+      "kind": "integrated",
+      "commit": "0becfba9113063336b09860579627fd218cb3fc4",
+      "run_id": "run-70c1bcb13-0becfba91"
+    },
+    {
+      "at": "2026-11-13T08:07:49Z",
+      "kind": "analyzed",
+      "commit": "378ce3735c4522ebb6b68e93b909b0511f278763",
+      "run_id": "run-0becfba91-378ce3735"
+    },
+    {
+      "at": "2026-11-13T08:07:53Z",
+      "kind": "integrated",
+      "commit": "378ce3735c4522ebb6b68e93b909b0511f278763",
+      "run_id": "run-0becfba91-378ce3735"
+    },
+    {
+      "at": "2026-11-21T09:29:46Z",
+      "kind": "analyzed",
+      "commit": "b7cbdb480faa1a124423e3c3c886481848c96cf9",
+      "run_id": "run-378ce3735-b7cbdb480"
+    },
+    {
+      "at": "2026-11-21T09:29:46Z",
+      "kind": "integrated",
+      "commit": "b7cbdb480faa1a124423e3c3c886481848c96cf9",
+      "run_id": "run-378ce3735-b7cbdb480"
+    },
+    {
+      "at": "2026-11-28T17:00:22Z",
+      "kind": "analyzed",
+      "commit": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+      "run_id": "run-b7cbdb480-fb4bf6a36"
+    },
+    {
+      "at": "2026-11-28T17:00:31Z",
+      "kind": "integrated",
+      "commit": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+      "run_id": "run-b7cbdb480-fb4bf6a36"
+    }
+  ]
+}

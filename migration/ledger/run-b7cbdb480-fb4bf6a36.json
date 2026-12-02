@@ -1,0 +1,4082 @@
+{
+  "schema_version": 1,
+  "run_id": "run-b7cbdb480-fb4bf6a36",
+  "upstream_from": "b7cbdb480faa1a124423e3c3c886481848c96cf9",
+  "upstream_to": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+  "stage": "analyzed",
+  "commits": [
+    {
+      "sha": "37aaf6074c309492a42cf7e8ccba23fbc8cc3c58",
+      "subject": "fix(storages): check write access in the SFTP, FTPS, and WebDAV connection test",
+      "categories": [
+        "documentation",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "d9ab3d1e8bea98215ed19a27f2f4ac1abd2fa40f",
+      "subject": "fix(migrations): avoid lock upgrade deadlock and retry migration on deadlock",
+      "categories": [
+        "documentation",
+        "database_schema",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "4907bf16d2a51058095260a100ca60f839b1a4b2",
+      "subject": "fix(backups): name the backup timeout when a dump or upload times out",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "6f29ae7be6deb082c4607b44ce4912296553237a",
+      "subject": "feat(service-backups): show the end time and duration of backup runs",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "5a435797939acb799a651805a1d61c974eab128b",
+      "subject": "feat(database-backups): show schedules and executions like service backups",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": true,
+      "files": 25
+    },
+    {
+      "sha": "93c7e53e9f07bfdb1c776899cb2e559e5a49aa34",
+      "subject": "test: remove tests that only check UI copy and markup",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 124
+    },
+    {
+      "sha": "cee5c92acb00a0d9c71358223ba1d0ed93e9f6b9",
+      "subject": "docs(readme): remove dataforest Cloud from big sponsors and add vaultbase.sh to small sponsors",
+      "categories": [
+        "documentation"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "edae4291435497feb8603d487ba8ca16b816f19c",
+      "subject": "fix(mcp): return compose files from get_service to read:sensitive tokens",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "ce06a7981a7f0f2f4a2420b1102722c3d230bfa2",
+      "subject": "fix(backups): delete database backup files with their resource on request",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "database_schema",
+        "container_integration",
+        "background_jobs",
+        "localization"
+      ],
+      "security_sensitive": false,
+      "files": 16
+    },
+    {
+      "sha": "aecfa5959efa3c8b369287ee1d4b65a1a3abcdd4",
+      "subject": "fix(image-scan): use the scanner time limits for the database check and docker save",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 10
+    },
+    {
+      "sha": "a703d2d4d36b5dba010922ed8b3ddc08b4d3d8af",
+      "subject": "fix(upgrade): report unhealthy until database migrations finish",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "6690e947181d9f64657578e5ec1a64b3b9e4b309",
+      "subject": "fix(webhooks): deploy every branch of a Bitbucket push",
+      "categories": [
+        "documentation",
+        "tests",
+        "external_integrations"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "e2bb747a4e44246f501d5a6d379dc7974490cb16",
+      "subject": "fix(deployments): write .env variables in the order of the environment variables page",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "17590a84ffa1a75d20f71a9aba4c214c51fe4a9d",
+      "subject": "fix(github): record skipped PR preview deployments with the reason",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "deployment_engine",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 9
+    },
+    {
+      "sha": "f801ae6a630e8bec846f3de9d760b32f336e70f1",
+      "subject": "fix(theme): show checked checkboxes in light custom themes",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "27d4c2bd578239db1961dc28236d3d43c8a360a7",
+      "subject": "fix(volume-backups): say the storage upload failed in backup notifications",
+      "categories": [
+        "documentation",
+        "tests",
+        "external_integrations",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "a1fe2be12ab52039954b5a15923090556b063054",
+      "subject": "test(image-scan): update scanner command tests for dbUpdate without a URL",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "a2351f44171a09b5c7e4c9e19022831b20acbf46",
+      "subject": "fix(image-scan): resolve compose variables in service images before scanning",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "9da88e47d5c98d2e414f9168ea4f6f6b96cc5e24",
+      "subject": "fix(servers): delete resources before the server and keep pages working without a server",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "domain_logic",
+        "container_integration",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 29
+    },
+    {
+      "sha": "28f7d91accc62da30909dbce43c63f24a7de45fe",
+      "subject": "fix(deployments): remove the helper container of a failed deployment",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "809fd6bb32c1925c07ace52191178f29e37ef15c",
+      "subject": "fix(deployments): ignore skipped deployments when reusing commit message",
+      "categories": [
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "98636ee7b35e1ab89ec059ba06946fbe241d442a",
+      "subject": "fix(docker): bump cloudflared to 2026.11.0",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "d0f539a319b89d48a39c856ef581af60223fa3a3",
+      "subject": "fix(terminal): send the terminal size to each new PTY",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "a276f7ba0744f2cf80ae4741cbba721711bcedf4",
+      "subject": "fix(log-drain): mount a user files directory for custom Fluent Bit drains",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "cd99514b0d8ec44b229e7dfc8f711271dce72d83",
+      "subject": "fix(deployments): fail deployments whose worker stopped",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "0d1aa7c7d94867996632e3ccb171896534f2e3ae",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "tests",
+        "database_schema"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "6ef4f603c698b3384fceb098993c87e315730f79",
+      "subject": "fix(ssl): rewrite the CA file in place so bind mounts stay readable",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "6f0bb2a5c05ea7edc80387f93840da5850f10390",
+      "subject": "fix(deployments): record the end time of timed out and cancelled deployments",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change",
+        "database_schema",
+        "domain_logic",
+        "deployment_engine",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 11
+    },
+    {
+      "sha": "108195d73d1fdaea3c534214f737b064a0c3e6c8",
+      "subject": "test(applications): cover saving manual container labels with non-ASCII text",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "33d39c5f9d0c11adbe09f5d087577c210eeb8600",
+      "subject": "fix(metrics): show resource chart times in the browser time zone",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "8016d5f3fed3a0e64dc0f4ec37d3625b91f98aa3",
+      "subject": "fix(github): report GitHub API rate limits instead of a missing repository",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 7
+    },
+    {
+      "sha": "df860bc9f080e3a86755e90a73bb179d1ea5bb6f",
+      "subject": "fix(service): re-enable Windmill with a pinned image and serial workers",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "fa0b9d3349ba4e6fb2e7ae4ec63ed8a763a52f5b",
+      "subject": "fix(env): remove duplicate environment variables left by older versions",
+      "categories": [
+        "documentation",
+        "tests",
+        "database_schema"
+      ],
+      "security_sensitive": true,
+      "files": 3
+    },
+    {
+      "sha": "7aafa37294d778d635d72de29c544f4601681085",
+      "subject": "fix(deployments): start a local Docker image when its pull fails",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "86286a03cda69342cd0ffb6f3e6b1670744060d1",
+      "subject": "fix(service): check edited Compose files with Docker Compose before saving",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 9
+    },
+    {
+      "sha": "7cf733963ce29263b58750b83ba93c7ee0163b4a",
+      "subject": "fix(ui): stop stacking Monaco editors in one field",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "eb169b435647b2972df705cf136a528089c37243",
+      "subject": "fix(ssh): retry refused SSH handshakes for longer",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine",
+        "configuration"
+      ],
+      "security_sensitive": false,
+      "files": 7
+    },
+    {
+      "sha": "76b4abc4c121768b1920ee875d0ba0328683b820",
+      "subject": "fix(deploy): use root's Docker config in the helper on non-root servers",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 3
+    },
+    {
+      "sha": "370edc48a627875a49ebd4e1fb510754ab2aef91",
+      "subject": "fix(database): keep the Supabase config directory when SSL is on",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "2103f224e104f4d618820211de070b53e044fc95",
+      "subject": "fix(api): document the response of the application deployments list",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 7
+    },
+    {
+      "sha": "df9be21c9effe536492a17953ef9e1ba286ef490",
+      "subject": "fix(install): show why the predefined root user was not created",
+      "categories": [
+        "documentation",
+        "tests",
+        "database_schema",
+        "background_jobs",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 8
+    },
+    {
+      "sha": "5c42313f2d9de23924abbd9df148ca2b5cfaa1ec",
+      "subject": "fix(service): repair Chaskiq template and hide it from the catalog",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "02b647a06e47767ba344b881a604ab610357d323",
+      "subject": "fix(deployment): trust the server CA bundle in git and curl of the helper",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "5a3372709c46be04d190fc0d3c599a21654d8002",
+      "subject": "fix(backups): use an account that MySQL and MariaDB service databases accept",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 6
+    },
+    {
+      "sha": "21a2141a0724f4fb2a004be943a7ccab21e21df5",
+      "subject": "fix(ui): stop proxies from rewriting dashboard HTML",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "authentication_authorization"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "3b933c51b8b03df93f95cbf702ac63d7fb210b6e",
+      "subject": "fix(backups): keep backups for each database and keep files that fail to delete",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "domain_logic",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 8
+    },
+    {
+      "sha": "706c4fe895f363fa067edf417a098199e761254b",
+      "subject": "fix(domains): rewrite saved ws:// and wss:// domains to http:// and https://",
+      "categories": [
+        "documentation",
+        "tests",
+        "database_schema"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "16636d09115f95a9242f35488820b0a1f058438d",
+      "subject": "fix(domains): keep saved domains when the websocket scheme rewrite fails",
+      "categories": [
+        "database_schema"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "cabf01cc2bdc9f0f5b59b6c2dfb43043dbc28750",
+      "subject": "fix(compose): keep COOLIFY_RESOURCE_UUID when the compose file references it",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 7
+    },
+    {
+      "sha": "b90a55af375fae96c1a337c708c81b7eb690baf8",
+      "subject": "fix(service): stop duplicate database parts that show as exited",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "4eaab87a9e5b4c1dd7fcb4ce8f609d74b1fa7ac3",
+      "subject": "fix(proxy): keep Caddy dynamic files that Caddy rejects from being saved",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "b5445dcbc45fc8567f89b46b89e9a6b2ac944739",
+      "subject": "fix(deploy): reuse the existing image on restart of Dockerfile applications",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "4d47f03a12cd81aa1c1b22982eb90fc3d027ad9f",
+      "subject": "fix(compose): keep compose service names in preview deployments",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 19
+    },
+    {
+      "sha": "0018a5e69c5a9b90e1164026cc60f358a21297a1",
+      "subject": "fix(github): warn when no webhook endpoint is public",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "1a497c0d0cc1af1ee1d4a028d8e4f2c40d59cc89",
+      "subject": "fix(postgres): pass init args and host auth method to the container",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "b0f2d37a0a22866af1e246dc8ab9582007c40fa1",
+      "subject": "test(webhook): cover pushes to Docker Compose apps with auto deploy disabled",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "66f78fa62bef6fe128d23b46f467b22a7c1d71b8",
+      "subject": "fix(deploy): ignore the build server setting for Compose and Docker image apps",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "b5dd73b40ee05e5fc740f6b5259e1b503408cfd7",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "c1b1db16079f6835390b52aea830624182332f0b",
+      "subject": "test(webhook): cover shared repositories with one webhook per application",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "1dec72a50b2f65a9ff4e5aa7613deb8d93e58966",
+      "subject": "fix(install): detect Arch based distributions from ID_LIKE",
+      "categories": [
+        "documentation",
+        "tests",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "64d04405071cc5b797ad731127af3a4d49ed0522",
+      "subject": "fix(api): pull the latest images on service deploy and start",
+      "categories": [
+        "documentation",
+        "api_change"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "16f68d80db4c9cda4fe46fdf115ce72cd9bec44c",
+      "subject": "fix(compose): stop the build when a build context is outside the repository",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "bcb640ff2d6dab1791213d3366c5d3f4f74de5c6",
+      "subject": "fix(scheduler): lower the CPU use of the coolify container every minute",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "96a5038329f50327f788400adaa8b3b7aa939700",
+      "subject": "fix(proxy): stop Traefik compressing video and other media",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 11
+    },
+    {
+      "sha": "c9f39402d878700371ac13549acf9fadf0b307b6",
+      "subject": "fix(service): move Plunk template to Plunk v2 with separate API domain",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "2ffa934f8af598efe5ebed42a8a4fc9149e300ab",
+      "subject": "fix(deploy): stop with a clear error when the git source of an application is missing",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "78abe27bedd13910b9ca20f3d1d23c6c7e4155aa",
+      "subject": "fix(github): add a source for each account that installs a GitHub App",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "database_schema",
+        "domain_logic",
+        "external_integrations",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 13
+    },
+    {
+      "sha": "fd4c932ce39007c7fdb8d4df55e91847d9272fa1",
+      "subject": "fix(log-drain): require a forward input in custom configs and keep localhost log lines",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "5900b8d7d3878976ce1cf571017509f3b5818b82",
+      "subject": "fix(backups): mount backup files with --mount for storage uploads",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 7
+    },
+    {
+      "sha": "ac23e4f6214cd010ec323134e6f13449debe1e79",
+      "subject": "fix(parser): explain that volume container paths cannot use variables",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 13
+    },
+    {
+      "sha": "809d110ebe62795505d1b35835940144c9d55740",
+      "subject": "fix(deploy): turn off the build cache of custom Compose build commands on forced rebuilds",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "63ce4ed64b91ed9b30d717de361168971ae26956",
+      "subject": "fix(service): keep the database part when its image changes",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "6b96188246b26b85831fd2b143f3733c30abe6a6",
+      "subject": "fix(previews): deploy the Compose file of the pull request",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 5
+    },
+    {
+      "sha": "4ef73d26a246ff3a93d6b80b7a3d35570d5c6200",
+      "subject": "fix(compose): warn when a preview on a shared network uses service hostnames",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "7efe4879f47ce1f0ed559ae0084419b7630f7847",
+      "subject": "fix(compose): keep preview service names with external: false networks",
+      "categories": [
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "0d2496261f68335bea96073d7b13b3de19832306",
+      "subject": "fix(postgres): connect to Supabase images over 127.0.0.1 and default to supabase_admin",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 11
+    },
+    {
+      "sha": "62acb3879954bdef2fb37e04ca4b44424998ed81",
+      "subject": "test(scheduler): cover task occurrences skipped during deployment",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "ccdc5a967162ca893fcfed98fef4ace708f60196",
+      "subject": "fix(scripts): retry a failed page when listing the ghcr.io versions",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "d093cdd910de11a2882e0081e6d8c261bd15532b",
+      "subject": "fix(install): use only the predefined root user when it is set",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "authentication_authorization",
+        "configuration",
+        "build_release"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "b78e32282cb173d8fe921a3fb6f6d9d2edf94937",
+      "subject": "fix(docker): bind php-fpm to the loopback interface",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "410a3fddd4fd2e429a17f1fb1c450d7603bb1d34",
+      "subject": "fix(auth): harden the first SSO sign-in of invited accounts",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "database_schema",
+        "domain_logic",
+        "authentication_authorization",
+        "background_jobs",
+        "localization"
+      ],
+      "security_sensitive": true,
+      "files": 10
+    },
+    {
+      "sha": "289c086edac8b4e2901a3b28dad1020e6ff40f95",
+      "subject": "fix(logging): rotate the default log file daily",
+      "categories": [
+        "documentation",
+        "tests",
+        "configuration",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "01b965c9cb1929892a5f2c27327a9dfa8c634fbf",
+      "subject": "fix(git): send source tokens to submodules with SSH URLs",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 6
+    },
+    {
+      "sha": "437c09fb15398472c9b3194ac8c326ee05d81a4e",
+      "subject": "fix(deployments): cancel running builds when the application is deleted",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "f73cbb972954bd3de51c4d9ab4643053eaf781f6",
+      "subject": "fix(env): keep the edge spaces of environment variable values",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 10
+    },
+    {
+      "sha": "7c0134edf5ac6973e48a739ec60f18f655f5a514",
+      "subject": "fix(storage): make content files readable on servers with a strict umask",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "71f675c3ca2aea74dc3e8c4af06f1a91694fb62d",
+      "subject": "fix(env): quote old plain variables with a multiline value",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "f73a9de3503cafca23305266918595e8d8250f46",
+      "subject": "fix(compose): parse anchors on their own line below the key",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "e3fa2560cc8113c67ff6f170e6dcbc31db9c8e33",
+      "subject": "fix(proxy): create the proxy networks with IPv6 to keep IPv6 client IPs",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 9
+    },
+    {
+      "sha": "d262004922e296514ba238176f14575e951bc25d",
+      "subject": "test(upgrade): set the status lock file in the coolify network test",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "cd8ad2607a2d04ba009ca8636928d22d14a2e7e9",
+      "subject": "fix(session): give plain HTTP its own session and XSRF cookies",
+      "categories": [
+        "documentation",
+        "tests",
+        "authentication_authorization",
+        "container_integration",
+        "configuration"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "020513ff8fa6ed54595fde9076c36ccaa94944ed",
+      "subject": "fix(compose): resolve variables in short-syntax volume host paths",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 15
+    },
+    {
+      "sha": "e6f9eb9fdb3bf12b14c5b69977261b016b9f53d6",
+      "subject": "fix(databases): make init scripts and file mounts readable on servers with a strict umask",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "e69e7521ca00cbbe7102b9f0aea1310002904ff1",
+      "subject": "fix(previews): keep the custom non-proxy labels on preview containers",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "67fbec849ccaf9c0b140518018af71b447f05886",
+      "subject": "fix(deployment): hint when the helper container cannot reach the Git host",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "bf11898372d2a538abb5f9d437163a40a71460d2",
+      "subject": "fix(services): save service parts built without an image",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "a90c8094b7fb62189f7ba6da9d862c2c20635bb5",
+      "subject": "fix(deploy): explain where to log in when a registry refuses an image",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "97eb2162d24c1514448416633106b409ed62a54f",
+      "subject": "fix(auth): let users log out of the forced password reset page",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "authentication_authorization"
+      ],
+      "security_sensitive": true,
+      "files": 6
+    },
+    {
+      "sha": "a6d767146de5fb80165ee4876b44ea9e9fabc0f1",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration",
+        "background_jobs",
+        "dependency_upgrade"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "941e0b54f13f15bbc10c090bd55e95f5f2cd45f2",
+      "subject": "fix(service): keep the Appwrite domain free of the API path",
+      "categories": [
+        "documentation",
+        "tests",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "e9c24ae7da89aa275b4278290e1400ddc1ee4b61",
+      "subject": "chore(service): update one-click service images and pin moving tags",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 238
+    },
+    {
+      "sha": "7ee0a6b2250079e4743019ce6e3ff6eabe31793d",
+      "subject": "fix(storage): keep Compose binds with is_directory false as files",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "e9dfd0dfb23cde3da2f0e6e1d17e9bd6da24e47b",
+      "subject": "fix(healthcheck): check the expected code and response text",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "database_schema",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 14
+    },
+    {
+      "sha": "b3c55da651d6fde8069d1006777446e261c1a429",
+      "subject": "fix(ssh): replace a mux master that refuses new sessions",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 3
+    },
+    {
+      "sha": "e457a9061427a04cb8353276b0c3a62839f11bb8",
+      "subject": "fix(compose): keep the env files of Compose services at deployment",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "a3efda1574d01ce7e2d09c9a5020f72847553939",
+      "subject": "fix(ui): match the pull request skeleton to the loaded rows",
+      "categories": [
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "9f7d2b5ea3db54baca93ea35adaf62cada6bf5fd",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "7c3c9480375a784168b02a915e45b71a92ed99eb",
+      "subject": "fix(dns): check domains against the public IP of servers reached over a private IP",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "database_schema",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 14
+    },
+    {
+      "sha": "304ab3b427503ad9cabe4d5fc51b66c2a15e5dee",
+      "subject": "fix(ui): space status badges and join breadcrumb switcher hover",
+      "categories": [
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "4099500031dda2b8b4fbc9efe085f97d5c9359b9",
+      "subject": "fix(ui): harden preview and server page input handling, fix repository links",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 22
+    },
+    {
+      "sha": "7c152e9e2a9ce3a54eb01f36f228f7f61383dac4",
+      "subject": "docs(readme): add Groundmail to big sponsors",
+      "categories": [
+        "documentation"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "4223d20f7330f6dcac51c1df473e40c2ebdbe160",
+      "subject": "chore(service): update one-click services to new major versions",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 69
+    },
+    {
+      "sha": "3f9af193d0ffbec493dfee51e54cbee92a4d9834",
+      "subject": "chore(service): pin moving tags and update database sidecars",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 104
+    },
+    {
+      "sha": "b1d5f6ad3da56f7c157976b75844aa908db94b94",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "a65ba7f9c7d1bb8266c4cc7384171f77a2bb9d16",
+      "subject": "chore(deps): trust packages updated by the Laravel 12.71.0 bump in vet.json",
+      "categories": [
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "163eeeb7d30e18af77ea04d7c1e9eecb5306b8ef",
+      "subject": "fix(env): parse shared variable references the same way everywhere",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "cd34bd5486aa72588e92843f1bab6e658fd2f225",
+      "subject": "fix(import): restore MySQL and MariaDB with the root login that the container accepts",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "b68c53e1b81bf7145d51b46292d7d3a50ba5f4ec",
+      "subject": "docs(security): list MCP without REST API access as intended behavior",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "da7792d2222e75e06df2dba1b68c6bb527ccad07",
+      "subject": "test(compose): cover saving a changed Docker Compose location",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "6455af7d763d9445da4b109bc52d4eb81e1d3e76",
+      "subject": "chore(service): move Grafana, LobeChat, and Overseerr to maintained images",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 7
+    },
+    {
+      "sha": "b051da4e96ddbdc65e4dd4866225bdbe69ee1882",
+      "subject": "feat(service): show an Outdated badge on services with stale images",
+      "categories": [
+        "documentation",
+        "frontend",
+        "background_jobs",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 43
+    },
+    {
+      "sha": "2bcbfa1b4c6356c78b464e49aa5cd15cd504a706",
+      "subject": "fix(proxy): pull the image before stopping the proxy on restart",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "b8854fa345ce4c9054addb4347d68f68fe72a2b0",
+      "subject": "fix(database): pull the image before stopping a database on restart",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 13
+    },
+    {
+      "sha": "05cdef9c8167000c98374704d18ee8a27835ef3b",
+      "subject": "fix(github): warn when GitHub registers the app outside the organization",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "external_integrations"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "abee38f2096dfc721f26220d79bad6585f9c0fa6",
+      "subject": "fix(image-scan): scan images pinned by tag and digest by their digest",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "7f1b3d6c615a3abf4e1a6bbea52a0c7936e62a80",
+      "subject": "fix(application): explain why a shared Docker image name needs different names, not tags",
+      "categories": [
+        "documentation",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "ea75708dfd468a8fbcd81587ae136857b7bdffb6",
+      "subject": "fix(ssh): do not retry a remote command that exits 255 without output",
+      "categories": [
+        "documentation",
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "583a2727fcc193f6cafc5adab257f56d14d77ad8",
+      "subject": "fix(auth): mark only invited accounts in the created_by_invitation backfill",
+      "categories": [
+        "tests",
+        "database_schema"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "16187c15619656161f77ce76d0b371b01724c456",
+      "subject": "fix(servers): keep the delete choice of recently deleted servers in the stuck resource cleanup",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "01e1ecf3d55f60cb43d7bd599031cf9a0027aab3",
+      "subject": "fix(dns): keep the server IPv4 when only a public IPv6 is set",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "a3a616f5f6db4739f09365c214764d8db6887bbc",
+      "subject": "fix(migrations): make the http basic auth password column change irreversible",
+      "categories": [
+        "database_schema"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "662171bee06fa0f48699c9ad2b9071c1c4c2dc1b",
+      "subject": "docs(api): regenerate the OpenAPI files",
+      "categories": [
+        "api_change"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "7b0411ab628f28fe4dca66b4b944d4f58e748371",
+      "subject": "fix(previews): deploy previews from their own folder and trust only same-repository Compose files",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "database_schema",
+        "domain_logic",
+        "deployment_engine",
+        "external_integrations",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 27
+    },
+    {
+      "sha": "7da108e7ef106450266ba04d2a2ec32e33c89673",
+      "subject": "fix(backups): restore execution deletes, expire dumps of removed databases, and allow API deletes on unreachable servers",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 13
+    },
+    {
+      "sha": "a9b087d08ea42312a0ece57dfd4b61241fae7132",
+      "subject": "fix(api): redact locked values in MCP resources and roll back rejected service creates",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 8
+    },
+    {
+      "sha": "0dd1e0b85c7383eacbdaf7a8b193976e3f210eb8",
+      "subject": "fix(logging): compress the old laravel.log once at startup",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "10d1968f370a341bc0c1c5bd444e450ff17ad921",
+      "subject": "docs(readme): revamp overview, features and layout (#11889)",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 12
+    },
+    {
+      "sha": "171eae00a76dff4f5a02c2b5130d7b2dfe219a7d",
+      "subject": "fix(compose): keep the saved host path of existing storages when their variable gets a value",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "database_schema",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "7b3511c73ff9f62863675c1f0ffd0c0f9a388e23",
+      "subject": "fix(templates): load the one-click services of the update channel of the build (#12588)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "a0a90968c6755de119b69b4631bba94e5095c10f",
+      "subject": "chore(deps): upgrade docker dependencies",
+      "categories": [
+        "documentation",
+        "tests",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 8
+    },
+    {
+      "sha": "5953545b58b8745666bb6ba2b80016c748f31918",
+      "subject": "chore(dev): upgrade the testing host to Debian 13 and Docker 29",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "3a2b4c4e9651b7ca2db908ac4ff8e7653f93f0dd",
+      "subject": "fix(docker): use the nginx config of the base image",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "558963eae36c92e2678aa38a7c4bc5e1c56fe691",
+      "subject": "chore(deps): update npm dependencies",
+      "categories": [
+        "container_integration",
+        "dependency_upgrade"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "364649c14f76defc36ca894e6f65487a1dceb59d",
+      "subject": "chore(deps): update composer dependencies",
+      "categories": [
+        "dependency_upgrade",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "8d0f8f8babc3099b76c8b4ca7ee529f7e1c169f1",
+      "subject": "chore(deps): upgrade dotenv to v18",
+      "categories": [
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 2
+    },
+    {
+      "sha": "dc3325ae18260f6fc313fa264322e365d62b1e83",
+      "subject": "chore(service): update service json files",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "98e388b97e428234b1d3c38c03b820a793a8f91c",
+      "subject": "fix(service): gotenberg healthcheck fails (#12580)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "5b80c9adfda82d2d429f7ef31fe42f8510d77269",
+      "subject": "feat(service): add netbird (#12577)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "b38c8f73603b9314adcfe09aea5d5ccfc067a87b",
+      "subject": "fix(service): netbird-client incorrect host details (#12578)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "7961d1b7912b5474c5caa9bb6b3047d3d5bb6174",
+      "subject": "feat(service): add netbird-proxy (#12579)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "d551f29c790fd9408fa651ac6d6e9e165601ba1c",
+      "subject": "fix(deployments): read commit message from repository root (#12575)",
+      "categories": [
+        "tests",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 2
+    },
+    {
+      "sha": "e29cfca90398ddf855f8395e46b35267e15364f1",
+      "subject": "fix(service): trigger, replace Electric with native realtime backend (#12269)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "405e8f48dfc0a5be3569f367c488560f3bbb2c8e",
+      "subject": "feat(service): add n8n Assistant one-click service (#11796)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "9787beaf3209f1c7d034d2321d38edc409164e88",
+      "subject": "feat(service): add wordpress with openlitespeed (#11751)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "5f282389a88226f68330751e59363a6fa6b5b23b",
+      "subject": "fix(access): honor member access grants for secrets, tags, and canvases (#12597)",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "api_change",
+        "domain_logic",
+        "authentication_authorization",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 28
+    },
+    {
+      "sha": "8119eaaab8db441363eb961c9cdba65eee61d5a7",
+      "subject": "fix(server): bound remote docker commands of logs, status checks, and pages with timeout (#12595)",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "deployment_engine",
+        "container_integration",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 22
+    },
+    {
+      "sha": "e0af42d2717d8fc3335f7f38f8eae1e3d8acee58",
+      "subject": "docs(readme): add pckt.sh to small sponsors",
+      "categories": [
+        "documentation"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "f980962d8105c59250bf9af2449e5b7579bc021b",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "documentation",
+        "tests",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "c3d137e165762e9f582164076c038692b7a31ee0",
+      "subject": "fix(docker): bump serversideup/php to v5.1.5 for PHP 8.4.28",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "b009a8e2b055ceae11e5c826ac5cce8467cdc676",
+      "subject": "feat(backups): show existing volume backup schedule in create form",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "a51bb97e8f522c85d1b889a13ac49dab8d223b87",
+      "subject": "v4.7.6 (#12602)",
+      "categories": [
+        "documentation",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "1f1949a29f2d0f77ca9fd44663316c8e878145e3",
+      "subject": "fix(database): healthchecks and hardened images compatibility (#12085)",
+      "categories": [
+        "documentation",
+        "domain_logic",
+        "container_integration",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 16
+    },
+    {
+      "sha": "e8f89a1649c5232a2114fb98833d55cee86711bf",
+      "subject": "fix(logs): align deployment log buttons on mobile",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "9a01adfac1a9a23199ad0c978be45226d55e7acf",
+      "subject": "fix(service): mount only the files folder of vikunja in its volume (#12553)",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "664891656f96b6f126dd5b5b941c695379696650",
+      "subject": "fix: filter port conflict checks (#8205)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 5
+    },
+    {
+      "sha": "094f9ada2a724c34f18198a2f85cc72ba03e8a85",
+      "subject": "test(sentinel): read the Sentinel variables from the env file (#12539)",
+      "categories": [
+        "tests"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "f7d753c101f51f889c44ba49f7af9309fcdd0494",
+      "subject": "feat(proxy): redesign the default error and maintenance pages",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "91b7e3e509dee1eb5cee7c41fe151be03b03092e",
+      "subject": "fix(proxy): report all non-proxy listeners as port conflicts (#12612)",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "27cc4c3a3ea1fe4f0c7745dfe525c8ad0e4262d6",
+      "subject": "fix(server): link the server row of the system status menu",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "89424496a211527696c89048590a55b6fdeb5aa1",
+      "subject": "fix(service): drain the logs of database components in compose services",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "8dc9f9946621e276e6c774fcc7b8f109bf132990",
+      "subject": "fix(backup): check the S3 object before an upload counts as failed",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 5
+    },
+    {
+      "sha": "a966b61c404578bf0d11ad6602e43972be545fdb",
+      "subject": "fix(compose): keep top-level volumes without options",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 7
+    },
+    {
+      "sha": "7c9f7f3fe1c16cc28cb791f82efd0f98d16928d5",
+      "subject": "fix(github-runners): cancel the run of a job whose runner stopped",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "external_integrations",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "77fd82df16550489918a87a50f0c258fc892a54a",
+      "subject": "fix(github-runners): move queued demand when a runner takes another job (#12589)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "eb3ac0bc3c8e230b7fe05393c19162d19e112d6c",
+      "subject": "fix(sentinel): update Sentinel versions without the push status endpoint",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "b8bc8abfd7c68a6ba6f655ac611e0482b9f61aec",
+      "subject": "fix(github-runners): keep the queue when every runner configuration is disabled",
+      "categories": [
+        "documentation",
+        "tests",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "9d261b53d0f02a4b90260a6be498e624f596adb0",
+      "subject": "fix(service): send VueTorrent API requests to the qbit container",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "0f473e8f69cd147121cb4353111ef5a882062b2e",
+      "subject": "fix(compose): keep service networks declared with a null value",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 13
+    },
+    {
+      "sha": "62383aebc845894cbc95921b893be27d48063497",
+      "subject": "fix(server): support Amazon Linux 2023 installs, patches, and releases",
+      "categories": [
+        "documentation",
+        "frontend",
+        "domain_logic",
+        "container_integration",
+        "background_jobs",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 13
+    },
+    {
+      "sha": "633a3ea362635af3a39922c9755d0b8259d30df6",
+      "subject": "fix(gitea): keep unsaved source edits when testing the connection",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "ff3465b15d80b65dcb927b4dbfd3b71842a1c6ca",
+      "subject": "fix(image-scan): resolve variables in Compose application images",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "0b69efa535d44da12d23c6b9a302f6cf3740b8ea",
+      "subject": "fix(subscription): keep paying teams when cancel also deletes the account (#12618)",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 9
+    },
+    {
+      "sha": "619e9a78d0d1d66e085e151c0e41cd5d9a083576",
+      "subject": "Add Anthropic OSS Scanner Dockerfile and threat model (#12346)",
+      "categories": [
+        "documentation",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "0e810177e220f36dc17f40da0d248c631eca0096",
+      "subject": "fix(docker): bundle the nginx.org signing key in the images (#12629)",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "6bbe6c8edef23e265a7bd86980e6222d8722b370",
+      "subject": "feat(compose): support top-level include in Docker Compose files (#12528)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 11
+    },
+    {
+      "sha": "5c987814e5b04501e523a0a4951c22352798283e",
+      "subject": "fix(preview): delete preview folders when the application is deleted (#12632)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 3
+    },
+    {
+      "sha": "5edcb66635b738e650b3e044de958610b9993d61",
+      "subject": "fix(cleanup): prune the Railpack builder only when it exists",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "fca179da601691b1131775b9f008e63ca4d5c1d1",
+      "subject": "Merge remote-tracking branch 'origin/main'",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "background_jobs"
+      ],
+      "security_sensitive": true,
+      "files": 6
+    },
+    {
+      "sha": "8a69d4b5414fc6920a34226360e5ebc948579288",
+      "subject": "fix(backups): show the trigger of a backup in its notifications",
+      "categories": [
+        "documentation",
+        "frontend",
+        "domain_logic",
+        "container_integration",
+        "external_integrations",
+        "background_jobs"
+      ],
+      "security_sensitive": false,
+      "files": 10
+    },
+    {
+      "sha": "7289358c7be24fdc74e96bfcd232b130005f6a83",
+      "subject": "fix(ui): use the same labels for the predefined network setting of applications and services",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "37d7a0acf7bf1de479bedebd6e83bcf5730b7183",
+      "subject": "fix(image-scan): trust the server CA bundle in scanner containers",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 14
+    },
+    {
+      "sha": "2b2421b1d13e2226b43f099169bc3ba366a19537",
+      "subject": "fix(ui): explain when a restart needs a rebuild",
+      "categories": [
+        "documentation",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 9
+    },
+    {
+      "sha": "b3b3fd2a8095e473bf2f6207a0780371b5a0ed75",
+      "subject": "fix(storage): show a disabled delete for volumes declared in the compose file",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "7b666d986b11a81a1f0a784e6468b686623cbdc1",
+      "subject": "fix(previews): apply public PR rules only while previews are enabled (#12651)",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 14
+    },
+    {
+      "sha": "78a3997f760bb590b371e8238671a03e618da36d",
+      "subject": "fix(previews): validate a non-numeric manual preview id instead of a page expired error",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "830a6e99f8eb392b1f2589aab1e72b245bf02916",
+      "subject": "fix(horizon): skip deleted deployments when a deployment job is reserved",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "6f4b6715dbb67ba634aadc40853c5acba8afa52e",
+      "subject": "fix(team): keep the root user an owner of the root team",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "b164dfb9d668d988debbae4edad4a70d2b1a27c7",
+      "subject": "feat(release): bump coolify version to v4.7.7",
+      "categories": [
+        "documentation",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 183
+    },
+    {
+      "sha": "c7259828b0c4e4643febd6b03ea4c5bab35b508e",
+      "subject": "fix(compose): keep saved named volumes when their variable gets a host path",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "c8930de26cd200c5f0e0b14e31d02faa9e1f1155",
+      "subject": "feat(release): bump coolify version to v4.7.8",
+      "categories": [
+        "documentation",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "f9c194193b71dcc5426e5188ba6b45099c402d98",
+      "subject": "fix(proxy): default new Traefik proxies to v3.8",
+      "categories": [
+        "documentation",
+        "tests",
+        "container_integration",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "abe5adad0d35abe424065b3c550d031ae8f90421",
+      "subject": "fix(servers): clarify that only build-only servers build for other servers",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "d4f893397c839c1396cd4f6ca93a5bcf25c1e4f8",
+      "subject": "fix(server): show Swarm menu on servers that still have a Swarm role",
+      "categories": [
+        "documentation",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "a163d1e7c73500455e698cb5e558c0c931fcb230",
+      "subject": "fix(service): add DISABLE_REGISTRATION env to postiz template (#12662)",
+      "categories": [
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "003884dd83a583c64c5620f4371154772b38e639",
+      "subject": "feat(service): add Zammad one-click service template (#11650)",
+      "categories": [
+        "tests",
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "96120954274600fb80bcac803cd9b8f832f88341",
+      "subject": "feat(service): add OpenSearch (#10588)",
+      "categories": [
+        "documentation",
+        "frontend",
+        "domain_logic",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "7dd1e8e928fbf96dfd3a2d84d2938a336ea039fc",
+      "subject": "fix(scripts): skip a deleted tag that docker.io still lists",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "293ec38b9330cfb830054efea1431043f7a48d28",
+      "subject": "feat(service): add airbyte  (#11568)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "c5962b7f724a4872e0caf8b740aff9ce1a29a417",
+      "subject": "feat(service): add Sim Studio (#9981)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "75838f11be60d27d0190b6b8056f8895ba0d495b",
+      "subject": "feat(service): add Monica service template (#11713)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "51be367dc5e4caaadf7d590deff06a06007b4673",
+      "subject": "feat(service): add MCPHub (#11274)",
+      "categories": [
+        "documentation",
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "4b8e42751fe66eed79865e66710871c7b725689b",
+      "subject": "feat(service): add dograh (#10951)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "d107368af53ed5f6351b316894783c1ac7829834",
+      "subject": "feat(service): add ClassroomIO (#10863)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "4f6d7360553fc30c13f744b99142b2d4a19b65b9",
+      "subject": "feat(service): add superplane (#12298)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "b395925e9b2b3a2664989599dd03e3a0a08e7d5a",
+      "subject": "fix(image-scan): read tags of GitLab dependency proxy images from Docker Hub",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "8dbaecc4997040438069846bbbc4c378966d5128",
+      "subject": "fix(compose): leave out empty ports and volumes lists instead of writing {}",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 13
+    },
+    {
+      "sha": "e7454c0fab1c59393b91cfb49ceff1c21bf61f15",
+      "subject": "fix(compose): attach services only to the networks they declare",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 11
+    },
+    {
+      "sha": "a54b814bbb95b5e218503dbfab183a10016f44ed",
+      "subject": "fix(teams): switch to the resource team on direct links",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "authentication_authorization"
+      ],
+      "security_sensitive": true,
+      "files": 4
+    },
+    {
+      "sha": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+      "subject": "feat(release): bump coolify version to v4.7.9",
+      "categories": [
+        "documentation",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 11
+    }
+  ],
+  "plan": {
+    "schema_version": 1,
+    "upstream_from": "b7cbdb480faa1a124423e3c3c886481848c96cf9",
+    "upstream_to": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+    "commits": [
+      "37aaf6074c309492a42cf7e8ccba23fbc8cc3c58",
+      "d9ab3d1e8bea98215ed19a27f2f4ac1abd2fa40f",
+      "4907bf16d2a51058095260a100ca60f839b1a4b2",
+      "6f29ae7be6deb082c4607b44ce4912296553237a",
+      "5a435797939acb799a651805a1d61c974eab128b",
+      "93c7e53e9f07bfdb1c776899cb2e559e5a49aa34",
+      "cee5c92acb00a0d9c71358223ba1d0ed93e9f6b9",
+      "edae4291435497feb8603d487ba8ca16b816f19c",
+      "ce06a7981a7f0f2f4a2420b1102722c3d230bfa2",
+      "aecfa5959efa3c8b369287ee1d4b65a1a3abcdd4",
+      "a703d2d4d36b5dba010922ed8b3ddc08b4d3d8af",
+      "6690e947181d9f64657578e5ec1a64b3b9e4b309",
+      "e2bb747a4e44246f501d5a6d379dc7974490cb16",
+      "17590a84ffa1a75d20f71a9aba4c214c51fe4a9d",
+      "f801ae6a630e8bec846f3de9d760b32f336e70f1",
+      "27d4c2bd578239db1961dc28236d3d43c8a360a7",
+      "a1fe2be12ab52039954b5a15923090556b063054",
+      "a2351f44171a09b5c7e4c9e19022831b20acbf46",
+      "9da88e47d5c98d2e414f9168ea4f6f6b96cc5e24",
+      "28f7d91accc62da30909dbce43c63f24a7de45fe",
+      "809fd6bb32c1925c07ace52191178f29e37ef15c",
+      "98636ee7b35e1ab89ec059ba06946fbe241d442a",
+      "d0f539a319b89d48a39c856ef581af60223fa3a3",
+      "a276f7ba0744f2cf80ae4741cbba721711bcedf4",
+      "cd99514b0d8ec44b229e7dfc8f711271dce72d83",
+      "0d1aa7c7d94867996632e3ccb171896534f2e3ae",
+      "6ef4f603c698b3384fceb098993c87e315730f79",
+      "6f0bb2a5c05ea7edc80387f93840da5850f10390",
+      "108195d73d1fdaea3c534214f737b064a0c3e6c8",
+      "33d39c5f9d0c11adbe09f5d087577c210eeb8600",
+      "8016d5f3fed3a0e64dc0f4ec37d3625b91f98aa3",
+      "df860bc9f080e3a86755e90a73bb179d1ea5bb6f",
+      "fa0b9d3349ba4e6fb2e7ae4ec63ed8a763a52f5b",
+      "7aafa37294d778d635d72de29c544f4601681085",
+      "86286a03cda69342cd0ffb6f3e6b1670744060d1",
+      "7cf733963ce29263b58750b83ba93c7ee0163b4a",
+      "eb169b435647b2972df705cf136a528089c37243",
+      "76b4abc4c121768b1920ee875d0ba0328683b820",
+      "370edc48a627875a49ebd4e1fb510754ab2aef91",
+      "2103f224e104f4d618820211de070b53e044fc95",
+      "df9be21c9effe536492a17953ef9e1ba286ef490",
+      "5c42313f2d9de23924abbd9df148ca2b5cfaa1ec",
+      "02b647a06e47767ba344b881a604ab610357d323",
+      "5a3372709c46be04d190fc0d3c599a21654d8002",
+      "21a2141a0724f4fb2a004be943a7ccab21e21df5",
+      "3b933c51b8b03df93f95cbf702ac63d7fb210b6e",
+      "706c4fe895f363fa067edf417a098199e761254b",
+      "16636d09115f95a9242f35488820b0a1f058438d",
+      "cabf01cc2bdc9f0f5b59b6c2dfb43043dbc28750",
+      "b90a55af375fae96c1a337c708c81b7eb690baf8",
+      "4eaab87a9e5b4c1dd7fcb4ce8f609d74b1fa7ac3",
+      "b5445dcbc45fc8567f89b46b89e9a6b2ac944739",
+      "4d47f03a12cd81aa1c1b22982eb90fc3d027ad9f",
+      "0018a5e69c5a9b90e1164026cc60f358a21297a1",
+      "1a497c0d0cc1af1ee1d4a028d8e4f2c40d59cc89",
+      "b0f2d37a0a22866af1e246dc8ab9582007c40fa1",
+      "66f78fa62bef6fe128d23b46f467b22a7c1d71b8",
+      "b5dd73b40ee05e5fc740f6b5259e1b503408cfd7",
+      "c1b1db16079f6835390b52aea830624182332f0b",
+      "1dec72a50b2f65a9ff4e5aa7613deb8d93e58966",
+      "64d04405071cc5b797ad731127af3a4d49ed0522",
+      "16f68d80db4c9cda4fe46fdf115ce72cd9bec44c",
+      "bcb640ff2d6dab1791213d3366c5d3f4f74de5c6",
+      "96a5038329f50327f788400adaa8b3b7aa939700",
+      "c9f39402d878700371ac13549acf9fadf0b307b6",
+      "2ffa934f8af598efe5ebed42a8a4fc9149e300ab",
+      "78abe27bedd13910b9ca20f3d1d23c6c7e4155aa",
+      "fd4c932ce39007c7fdb8d4df55e91847d9272fa1",
+      "5900b8d7d3878976ce1cf571017509f3b5818b82",
+      "ac23e4f6214cd010ec323134e6f13449debe1e79",
+      "809d110ebe62795505d1b35835940144c9d55740",
+      "63ce4ed64b91ed9b30d717de361168971ae26956",
+      "6b96188246b26b85831fd2b143f3733c30abe6a6",
+      "4ef73d26a246ff3a93d6b80b7a3d35570d5c6200",
+      "7efe4879f47ce1f0ed559ae0084419b7630f7847",
+      "0d2496261f68335bea96073d7b13b3de19832306",
+      "62acb3879954bdef2fb37e04ca4b44424998ed81",
+      "ccdc5a967162ca893fcfed98fef4ace708f60196",
+      "d093cdd910de11a2882e0081e6d8c261bd15532b",
+      "b78e32282cb173d8fe921a3fb6f6d9d2edf94937",
+      "410a3fddd4fd2e429a17f1fb1c450d7603bb1d34",
+      "289c086edac8b4e2901a3b28dad1020e6ff40f95",
+      "01b965c9cb1929892a5f2c27327a9dfa8c634fbf",
+      "437c09fb15398472c9b3194ac8c326ee05d81a4e",
+      "f73cbb972954bd3de51c4d9ab4643053eaf781f6",
+      "7c0134edf5ac6973e48a739ec60f18f655f5a514",
+      "71f675c3ca2aea74dc3e8c4af06f1a91694fb62d",
+      "f73a9de3503cafca23305266918595e8d8250f46",
+      "e3fa2560cc8113c67ff6f170e6dcbc31db9c8e33",
+      "d262004922e296514ba238176f14575e951bc25d",
+      "cd8ad2607a2d04ba009ca8636928d22d14a2e7e9",
+      "020513ff8fa6ed54595fde9076c36ccaa94944ed",
+      "e6f9eb9fdb3bf12b14c5b69977261b016b9f53d6",
+      "e69e7521ca00cbbe7102b9f0aea1310002904ff1",
+      "67fbec849ccaf9c0b140518018af71b447f05886",
+      "bf11898372d2a538abb5f9d437163a40a71460d2",
+      "a90c8094b7fb62189f7ba6da9d862c2c20635bb5",
+      "97eb2162d24c1514448416633106b409ed62a54f",
+      "a6d767146de5fb80165ee4876b44ea9e9fabc0f1",
+      "941e0b54f13f15bbc10c090bd55e95f5f2cd45f2",
+      "e9c24ae7da89aa275b4278290e1400ddc1ee4b61",
+      "7ee0a6b2250079e4743019ce6e3ff6eabe31793d",
+      "e9dfd0dfb23cde3da2f0e6e1d17e9bd6da24e47b",
+      "b3c55da651d6fde8069d1006777446e261c1a429",
+      "e457a9061427a04cb8353276b0c3a62839f11bb8",
+      "a3efda1574d01ce7e2d09c9a5020f72847553939",
+      "9f7d2b5ea3db54baca93ea35adaf62cada6bf5fd",
+      "7c3c9480375a784168b02a915e45b71a92ed99eb",
+      "304ab3b427503ad9cabe4d5fc51b66c2a15e5dee",
+      "4099500031dda2b8b4fbc9efe085f97d5c9359b9",
+      "7c152e9e2a9ce3a54eb01f36f228f7f61383dac4",
+      "4223d20f7330f6dcac51c1df473e40c2ebdbe160",
+      "3f9af193d0ffbec493dfee51e54cbee92a4d9834",
+      "b1d5f6ad3da56f7c157976b75844aa908db94b94",
+      "a65ba7f9c7d1bb8266c4cc7384171f77a2bb9d16",
+      "163eeeb7d30e18af77ea04d7c1e9eecb5306b8ef",
+      "cd34bd5486aa72588e92843f1bab6e658fd2f225",
+      "b68c53e1b81bf7145d51b46292d7d3a50ba5f4ec",
+      "da7792d2222e75e06df2dba1b68c6bb527ccad07",
+      "6455af7d763d9445da4b109bc52d4eb81e1d3e76",
+      "b051da4e96ddbdc65e4dd4866225bdbe69ee1882",
+      "2bcbfa1b4c6356c78b464e49aa5cd15cd504a706",
+      "b8854fa345ce4c9054addb4347d68f68fe72a2b0",
+      "05cdef9c8167000c98374704d18ee8a27835ef3b",
+      "abee38f2096dfc721f26220d79bad6585f9c0fa6",
+      "7f1b3d6c615a3abf4e1a6bbea52a0c7936e62a80",
+      "ea75708dfd468a8fbcd81587ae136857b7bdffb6",
+      "583a2727fcc193f6cafc5adab257f56d14d77ad8",
+      "16187c15619656161f77ce76d0b371b01724c456",
+      "01e1ecf3d55f60cb43d7bd599031cf9a0027aab3",
+      "a3a616f5f6db4739f09365c214764d8db6887bbc",
+      "662171bee06fa0f48699c9ad2b9071c1c4c2dc1b",
+      "7b0411ab628f28fe4dca66b4b944d4f58e748371",
+      "7da108e7ef106450266ba04d2a2ec32e33c89673",
+      "a9b087d08ea42312a0ece57dfd4b61241fae7132",
+      "0dd1e0b85c7383eacbdaf7a8b193976e3f210eb8",
+      "10d1968f370a341bc0c1c5bd444e450ff17ad921",
+      "171eae00a76dff4f5a02c2b5130d7b2dfe219a7d",
+      "7b3511c73ff9f62863675c1f0ffd0c0f9a388e23",
+      "a0a90968c6755de119b69b4631bba94e5095c10f",
+      "5953545b58b8745666bb6ba2b80016c748f31918",
+      "3a2b4c4e9651b7ca2db908ac4ff8e7653f93f0dd",
+      "558963eae36c92e2678aa38a7c4bc5e1c56fe691",
+      "364649c14f76defc36ca894e6f65487a1dceb59d",
+      "8d0f8f8babc3099b76c8b4ca7ee529f7e1c169f1",
+      "dc3325ae18260f6fc313fa264322e365d62b1e83",
+      "98e388b97e428234b1d3c38c03b820a793a8f91c",
+      "5b80c9adfda82d2d429f7ef31fe42f8510d77269",
+      "b38c8f73603b9314adcfe09aea5d5ccfc067a87b",
+      "7961d1b7912b5474c5caa9bb6b3047d3d5bb6174",
+      "d551f29c790fd9408fa651ac6d6e9e165601ba1c",
+      "e29cfca90398ddf855f8395e46b35267e15364f1",
+      "405e8f48dfc0a5be3569f367c488560f3bbb2c8e",
+      "9787beaf3209f1c7d034d2321d38edc409164e88",
+      "5f282389a88226f68330751e59363a6fa6b5b23b",
+      "8119eaaab8db441363eb961c9cdba65eee61d5a7",
+      "e0af42d2717d8fc3335f7f38f8eae1e3d8acee58",
+      "f980962d8105c59250bf9af2449e5b7579bc021b",
+      "c3d137e165762e9f582164076c038692b7a31ee0",
+      "b009a8e2b055ceae11e5c826ac5cce8467cdc676",
+      "a51bb97e8f522c85d1b889a13ac49dab8d223b87",
+      "1f1949a29f2d0f77ca9fd44663316c8e878145e3",
+      "e8f89a1649c5232a2114fb98833d55cee86711bf",
+      "9a01adfac1a9a23199ad0c978be45226d55e7acf",
+      "664891656f96b6f126dd5b5b941c695379696650",
+      "094f9ada2a724c34f18198a2f85cc72ba03e8a85",
+      "f7d753c101f51f889c44ba49f7af9309fcdd0494",
+      "91b7e3e509dee1eb5cee7c41fe151be03b03092e",
+      "27cc4c3a3ea1fe4f0c7745dfe525c8ad0e4262d6",
+      "89424496a211527696c89048590a55b6fdeb5aa1",
+      "8dc9f9946621e276e6c774fcc7b8f109bf132990",
+      "a966b61c404578bf0d11ad6602e43972be545fdb",
+      "7c9f7f3fe1c16cc28cb791f82efd0f98d16928d5",
+      "77fd82df16550489918a87a50f0c258fc892a54a",
+      "eb3ac0bc3c8e230b7fe05393c19162d19e112d6c",
+      "b8bc8abfd7c68a6ba6f655ac611e0482b9f61aec",
+      "9d261b53d0f02a4b90260a6be498e624f596adb0",
+      "0f473e8f69cd147121cb4353111ef5a882062b2e",
+      "62383aebc845894cbc95921b893be27d48063497",
+      "633a3ea362635af3a39922c9755d0b8259d30df6",
+      "ff3465b15d80b65dcb927b4dbfd3b71842a1c6ca",
+      "0b69efa535d44da12d23c6b9a302f6cf3740b8ea",
+      "619e9a78d0d1d66e085e151c0e41cd5d9a083576",
+      "0e810177e220f36dc17f40da0d248c631eca0096",
+      "6bbe6c8edef23e265a7bd86980e6222d8722b370",
+      "5c987814e5b04501e523a0a4951c22352798283e",
+      "5edcb66635b738e650b3e044de958610b9993d61",
+      "fca179da601691b1131775b9f008e63ca4d5c1d1",
+      "8a69d4b5414fc6920a34226360e5ebc948579288",
+      "7289358c7be24fdc74e96bfcd232b130005f6a83",
+      "37d7a0acf7bf1de479bedebd6e83bcf5730b7183",
+      "2b2421b1d13e2226b43f099169bc3ba366a19537",
+      "b3b3fd2a8095e473bf2f6207a0780371b5a0ed75",
+      "7b666d986b11a81a1f0a784e6468b686623cbdc1",
+      "78a3997f760bb590b371e8238671a03e618da36d",
+      "830a6e99f8eb392b1f2589aab1e72b245bf02916",
+      "6f4b6715dbb67ba634aadc40853c5acba8afa52e",
+      "b164dfb9d668d988debbae4edad4a70d2b1a27c7",
+      "c7259828b0c4e4643febd6b03ea4c5bab35b508e",
+      "c8930de26cd200c5f0e0b14e31d02faa9e1f1155",
+      "f9c194193b71dcc5426e5188ba6b45099c402d98",
+      "abe5adad0d35abe424065b3c550d031ae8f90421",
+      "d4f893397c839c1396cd4f6ca93a5bcf25c1e4f8",
+      "a163d1e7c73500455e698cb5e558c0c931fcb230",
+      "003884dd83a583c64c5620f4371154772b38e639",
+      "96120954274600fb80bcac803cd9b8f832f88341",
+      "7dd1e8e928fbf96dfd3a2d84d2938a336ea039fc",
+      "293ec38b9330cfb830054efea1431043f7a48d28",
+      "c5962b7f724a4872e0caf8b740aff9ce1a29a417",
+      "75838f11be60d27d0190b6b8056f8895ba0d495b",
+      "51be367dc5e4caaadf7d590deff06a06007b4673",
+      "4b8e42751fe66eed79865e66710871c7b725689b",
+      "d107368af53ed5f6351b316894783c1ac7829834",
+      "4f6d7360553fc30c13f744b99142b2d4a19b65b9",
+      "b395925e9b2b3a2664989599dd03e3a0a08e7d5a",
+      "8dbaecc4997040438069846bbbc4c378966d5128",
+      "e7454c0fab1c59393b91cfb49ceff1c21bf61f15",
+      "a54b814bbb95b5e218503dbfab183a10016f44ed",
+      "fb4bf6a3671e423e02e93591cd339b80f008d4f3"
+    ],
+    "categories": [
+      "documentation",
+      "tests",
+      "frontend",
+      "api_change",
+      "database_schema",
+      "domain_logic",
+      "authentication_authorization",
+      "deployment_engine",
+      "container_integration",
+      "configuration",
+      "external_integrations",
+      "background_jobs",
+      "build_release",
+      "service_templates",
+      "localization",
+      "unclassified"
+    ],
+    "security_sensitive": true,
+    "risk": "high",
+    "risk_reasons": [
+      "security-sensitive (78 signals)",
+      "touches authentication/authorization",
+      "migration 2026_10_29_100000_create_image_scanning_tables changes mapped tables [\"server_settings\", \"teams\"]",
+      "migration 2026_11_15_170000_add_created_by_invitation_to_users_table changes mapped tables [\"users\"]",
+      "migration 2026_11_16_120000_add_public_ips_to_server_settings_table changes mapped tables [\"server_settings\"]",
+      "category ApiChange",
+      "category DomainLogic",
+      "category DatabaseSchema",
+      "category BackgroundJobs",
+      "category ExternalIntegrations",
+      "category Configuration",
+      "category DeploymentEngine",
+      "category ContainerIntegration",
+      "deployment/container behaviour in an implemented component"
+    ],
+    "affected_components": [
+      {
+        "component": "api.auth-chain",
+        "status": "verified",
+        "reasons": [
+          "path app/Http/Kernel.php",
+          "path app/Http/Middleware/ApiSensitiveData.php",
+          "path app/Http/Middleware/TrustProxies.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/auth.rs",
+          "crates/coolify-api/src/ip.rs",
+          "crates/coolify-db/src/auth.rs",
+          "crates/coolify-db/src/instance.rs",
+          "crates/coolify-compat/src/sanctum.rs",
+          "crates/coolify-domain/src/access.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db",
+          "coolify-compat",
+          "coolify-domain"
+        ]
+      },
+      {
+        "component": "api.teams",
+        "status": "verified",
+        "reasons": [
+          "table teams"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/routes/teams.rs",
+          "crates/coolify-db/src/teams.rs",
+          "crates/coolify-db/src/records.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db"
+        ]
+      },
+      {
+        "component": "api.misc",
+        "status": "verified",
+        "reasons": [
+          "upstream test tests/Feature/HealthcheckVersionHeaderTest.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/routes/misc.rs",
+          "crates/coolify-api/src/fallback.rs"
+        ],
+        "rust_packages": [
+          "coolify-api"
+        ]
+      },
+      {
+        "component": "api.route-inventory",
+        "status": "verified",
+        "reasons": [
+          "path app/Http/Kernel.php"
+        ],
+        "rust_paths": [
+          "compat/api/upstream-routes.json",
+          "crates/coolify-api/tests/route_inventory.rs",
+          "crates/coolify-port/src/php/routes.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-port"
+        ]
+      },
+      {
+        "component": "db.schema-guard",
+        "status": "implemented",
+        "reasons": [
+          "path database/migrations/2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications.php",
+          "path database/migrations/2026_10_29_100000_create_image_scanning_tables.php",
+          "path database/migrations/2026_11_15_120000_cascade_database_backup_executions_on_schedule_delete.php",
+          "path database/migrations/2026_11_15_130000_backfill_finished_at_of_ended_deployments.php",
+          "path database/migrations/2026_11_15_140000_remove_duplicate_environment_variables.php",
+          "path database/migrations/2026_11_15_150000_rewrite_websocket_schemes_of_domains.php",
+          "path database/migrations/2026_11_15_160000_add_installation_account_to_github_apps_table.php",
+          "path database/migrations/2026_11_15_170000_add_created_by_invitation_to_users_table.php",
+          "path database/migrations/2026_11_16_085347_clear_unchecked_health_check_response_texts.php",
+          "path database/migrations/2026_11_16_120000_add_public_ips_to_server_settings_table.php",
+          "path database/migrations/2026_11_17_161116_add_is_same_repository_to_application_previews_table.php",
+          "path database/migrations/2026_11_17_212555_add_variable_fs_path_to_local_file_volumes_table.php"
+        ],
+        "rust_paths": [
+          "compat/baseline/supported-migrations.txt",
+          "crates/coolify-db/src/schema.rs"
+        ],
+        "rust_packages": [
+          "coolify-db"
+        ]
+      },
+      {
+        "component": "api.servers.subroutes",
+        "status": "planned",
+        "reasons": [
+          "path app/Http/Controllers/Api/ServersController.php"
+        ],
+        "rust_paths": [],
+        "rust_packages": []
+      },
+      {
+        "component": "api.private-keys",
+        "status": "verified",
+        "reasons": [
+          "upstream test tests/Feature/Security/ApiSensitiveFieldsTest.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/routes/private_keys.rs",
+          "crates/coolify-db/src/private_keys.rs",
+          "crates/coolify-compat/src/sshkey.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db",
+          "coolify-compat"
+        ]
+      },
+      {
+        "component": "ui.session",
+        "status": "implemented",
+        "reasons": [
+          "path app/Http/Middleware/UseSessionTeamApiToken.php",
+          "path app/Providers/FortifyServiceProvider.php",
+          "path config/session.php",
+          "table teams",
+          "table users"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/session.rs",
+          "crates/coolify-db/src/users.rs",
+          "crates/coolify-compat/src/password.rs",
+          "crates/coolify-compat/src/totp.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db",
+          "coolify-compat"
+        ]
+      },
+      {
+        "component": "api.servers",
+        "status": "verified",
+        "reasons": [
+          "path app/Actions/Server/DeleteServer.php",
+          "path app/Http/Controllers/Api/ServersController.php",
+          "path app/Models/Server.php",
+          "path app/Models/ServerSetting.php",
+          "path app/Models/SharedEnvironmentVariable.php",
+          "path app/Models/StandaloneDocker.php",
+          "table server_settings",
+          "table server_settings"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/routes/servers.rs",
+          "crates/coolify-db/src/servers.rs",
+          "crates/coolify-api/src/laravel_url.rs",
+          "crates/coolify-compat/src/cron.rs",
+          "crates/coolify-compat/src/timezones.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db",
+          "coolify-compat"
+        ]
+      },
+      {
+        "component": "ui.styles",
+        "status": "verified",
+        "reasons": [
+          "path resources/css/app.css"
+        ],
+        "rust_paths": [
+          "frontend/src/upstream/**",
+          "frontend/scripts/gen-reicons.mjs"
+        ],
+        "rust_packages": []
+      },
+      {
+        "component": "ui.frontend",
+        "status": "implemented",
+        "reasons": [
+          "path resources/views/components/forms/env-var-input.blade.php",
+          "path resources/views/components/forms/monaco-editor.blade.php",
+          "path resources/views/components/modal-confirmation.blade.php",
+          "path resources/views/components/server/sidebar.blade.php",
+          "path resources/views/components/server/status-summary.blade.php",
+          "path resources/views/components/top-breadcrumb.blade.php",
+          "path resources/views/livewire/project/application/general.blade.php",
+          "path resources/views/livewire/server/navbar.blade.php",
+          "path resources/views/livewire/server/new/by-ip.blade.php",
+          "path resources/views/livewire/server/security/patches.blade.php",
+          "path resources/views/livewire/server/show.blade.php",
+          "path resources/views/livewire/storage/server-endpoint-fields.blade.php",
+          "path resources/views/livewire/team/member.blade.php"
+        ],
+        "rust_paths": [
+          "frontend/src/**"
+        ],
+        "rust_packages": []
+      },
+      {
+        "component": "ui.read-models",
+        "status": "verified",
+        "reasons": [
+          "path app/Livewire/Server/Delete.php",
+          "path app/Livewire/Server/Show.php",
+          "path app/Livewire/Team/Member.php",
+          "table server_settings",
+          "table teams",
+          "table server_settings"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/ui.rs",
+          "crates/coolify-db/src/dashboard.rs",
+          "crates/coolify-db/src/teams.rs",
+          "crates/coolify-compat/src/sshkey.rs",
+          "crates/coolify-api/src/ui_private_key.rs",
+          "crates/coolify-api/src/ui_key_rotation.rs",
+          "crates/coolify-api/src/ui_server_patches.rs",
+          "crates/coolify-api/src/ui_shared/operations.rs",
+          "crates/coolify-api/src/ui_stars.rs",
+          "crates/coolify-jobs/src/server_ops/patches.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db",
+          "coolify-compat",
+          "coolify-jobs"
+        ]
+      },
+      {
+        "component": "deployment.engine",
+        "status": "planned",
+        "reasons": [
+          "path app/Http/Controllers/Api/DeployController.php",
+          "path app/Jobs/ApplicationDeploymentJob.php",
+          "path app/Traits/ExecuteRemoteCommand.php",
+          "path bootstrap/helpers/applications.php",
+          "table applications",
+          "table application_deployment_queues",
+          "table application_settings",
+          "table applications"
+        ],
+        "rust_paths": [],
+        "rust_packages": []
+      },
+      {
+        "component": "remote.execution",
+        "status": "verified",
+        "reasons": [
+          "path app/Helpers/SshMultiplexingHelper.php",
+          "path app/Traits/SshRetryable.php",
+          "path bootstrap/helpers/remoteProcess.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-remote/src/**",
+          "compat/testing-host/**",
+          "scripts/testing-host-up.sh"
+        ],
+        "rust_packages": [
+          "coolify-remote"
+        ]
+      },
+      {
+        "component": "server.validation",
+        "status": "verified",
+        "reasons": [
+          "path app/Actions/Server/ValidateServer.php",
+          "path app/Livewire/Server/ValidateAndInstall.php",
+          "table server_settings",
+          "table server_settings"
+        ],
+        "rust_paths": [
+          "crates/coolify-jobs/src/**",
+          "crates/coolify-compat/src/redact.rs",
+          "crates/coolify-compat/src/purify.rs",
+          "frontend/src/components/ValidateServer.svelte",
+          "frontend/src/components/ProcessDialog.svelte",
+          "frontend/src/components/CheckpointItem.svelte"
+        ],
+        "rust_packages": [
+          "coolify-jobs",
+          "coolify-compat",
+          "coolify-api"
+        ]
+      },
+      {
+        "component": "databases.standalone",
+        "status": "verified",
+        "reasons": [
+          "path app/Actions/Database/RestartDatabase.php",
+          "path app/Actions/Database/StartClickhouse.php",
+          "path app/Actions/Database/StartDragonfly.php",
+          "path app/Actions/Database/StartKeydb.php",
+          "path app/Actions/Database/StartMariadb.php",
+          "path app/Actions/Database/StartMongodb.php",
+          "path app/Actions/Database/StartMysql.php",
+          "path app/Actions/Database/StartPostgresql.php",
+          "path app/Actions/Database/StartRedis.php",
+          "path app/Http/Controllers/Api/DatabasesController.php",
+          "path app/Jobs/DeleteResourceJob.php",
+          "path app/Livewire/Project/Database/Heading.php",
+          "path app/Livewire/Project/Shared/Danger.php",
+          "path app/Models/StandalonePostgresql.php",
+          "path app/Traits/HasDatabaseHealthCheck.php",
+          "path app/Traits/HasSecretManager.php",
+          "path resources/views/livewire/project/database/backup-edit/general.blade.php",
+          "path resources/views/livewire/project/database/backup-edit/retention.blade.php",
+          "path resources/views/livewire/project/database/backup/execution-history.blade.php",
+          "path resources/views/livewire/project/database/backup/execution.blade.php",
+          "path resources/views/livewire/project/database/backup/index.blade.php",
+          "path resources/views/livewire/project/database/heading.blade.php",
+          "path resources/views/livewire/project/database/postgresql/general.blade.php",
+          "path resources/views/livewire/project/database/scheduled-backups.blade.php",
+          "path resources/views/livewire/project/new/select.blade.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-db/src/databases.rs",
+          "crates/coolify-jobs/src/databases/",
+          "crates/coolify-db/src/environment_variables.rs",
+          "crates/coolify-api/src/routes/databases.rs",
+          "crates/coolify-api/src/ui_databases.rs",
+          "crates/coolify-compat/src/yaml.rs",
+          "frontend/src/pages/Database.svelte",
+          "frontend/src/pages/ResourceNew.svelte",
+          "frontend/src/pages/Environment.svelte",
+          "frontend/src/components/Database*.svelte"
+        ],
+        "rust_packages": [
+          "coolify-db",
+          "coolify-jobs",
+          "coolify-api",
+          "coolify-compat"
+        ]
+      }
+    ],
+    "unmapped_files": [
+      "app/Actions/Database/DeleteScheduledDatabaseBackup.php",
+      "app/Actions/Database/StartDatabaseProxy.php",
+      "app/Actions/Database/StartSqlite.php",
+      "app/Actions/Fortify/CreateNewUser.php",
+      "app/Actions/Fortify/ResetUserPassword.php",
+      "app/Actions/ImageScan/RefreshCandidates.php",
+      "app/Actions/ImageScan/ScanImage.php",
+      "app/Actions/Proxy/CheckProxy.php",
+      "app/Actions/Proxy/StartProxy.php",
+      "app/Actions/Server/CheckUpdates.php",
+      "app/Actions/Server/CleanupDocker.php",
+      "app/Actions/Server/ConfigureCloudflared.php",
+      "app/Actions/Server/InstallDocker.php",
+      "app/Actions/Server/InstallPrerequisites.php",
+      "app/Actions/Server/StartLogDrain.php",
+      "app/Actions/Server/UpdateCoolify.php",
+      "app/Actions/Shared/EnsureContentFilesOnServer.php",
+      "app/Actions/User/DeleteUserAccount.php",
+      "app/Console/Commands/CleanupStuckedResources.php",
+      "app/Console/Commands/Generate/Services.php",
+      "app/Console/Commands/Init.php",
+      "app/Console/Commands/Migration.php",
+      "app/Console/Commands/RootChangeEmail.php",
+      "app/Console/Commands/RootResetPassword.php",
+      "app/Console/Commands/UserAllowSsoLink.php",
+      "app/Console/Kernel.php",
+      "app/Enums/ApplicationDeploymentStatus.php",
+      "app/Enums/BackupTrigger.php",
+      "app/Enums/ImageScanErrorCode.php",
+      "app/Exceptions/ComposeRejectedException.php",
+      "app/Helpers/SslHelper.php",
+      "app/Http/Controllers/Api/ApplicationsController.php",
+      "app/Http/Controllers/Api/Concerns/HandlesDatabaseImportsApi.php",
+      "app/Http/Controllers/Api/EnvironmentCanvasController.php",
+      "app/Http/Controllers/Api/OtherController.php",
+      "app/Http/Controllers/Api/ProjectCanvasController.php",
+      "app/Http/Controllers/Api/ScheduledTasksController.php",
+      "app/Http/Controllers/Api/ServicesController.php",
+      "app/Http/Controllers/Api/SharedEnvironmentVariablesController.php",
+      "app/Http/Controllers/Api/SharedVariableCanvasController.php",
+      "app/Http/Controllers/Api/TagCanvasController.php",
+      "app/Http/Controllers/Controller.php",
+      "app/Http/Controllers/Webhook/Bitbucket.php",
+      "app/Http/Controllers/Webhook/Concerns/ValidatesPreviewDeploymentRepository.php",
+      "app/Http/Controllers/Webhook/Gitea.php",
+      "app/Http/Controllers/Webhook/Github.php",
+      "app/Http/Controllers/Webhook/Gitlab.php",
+      "app/Http/Middleware/CheckForcePasswordReset.php",
+      "app/Http/Middleware/PreventHtmlTransform.php",
+      "app/Http/Middleware/SwitchToResourceTeam.php",
+      "app/Http/Middleware/VerifyCsrfToken.php",
+      "app/Jobs/CheckAndStartSentinelJob.php",
+      "app/Jobs/CheckTraefikVersionForServerJob.php",
+      "app/Jobs/CleanupGithubRunnerJob.php",
+      "app/Jobs/CleanupInstanceStuffsJob.php",
+      "app/Jobs/DatabaseBackupJob.php",
+      "app/Jobs/DeregisterGithubRunnerJob.php",
+      "app/Jobs/GithubAppPermissionJob.php",
+      "app/Jobs/PrepareImageScannerJob.php",
+      "app/Jobs/ProcessGithubPullRequestWebhook.php",
+      "app/Jobs/PullTemplatesFromCDN.php",
+      "app/Jobs/ReconcileGithubRunnersJob.php",
+      "app/Jobs/RestartProxyJob.php",
+      "app/Jobs/ScheduledTaskJob.php",
+      "app/Jobs/ServerConnectionCheckJob.php",
+      "app/Jobs/ValidateAndInstallServerJob.php",
+      "app/Jobs/VolumeBackupJob.php",
+      "app/Mcp/Tools/CancelDeployment.php",
+      "app/Mcp/Tools/GetApplication.php",
+      "app/Mcp/Tools/GetDatabase.php",
+      "app/Mcp/Tools/GetService.php",
+      "app/Mcp/Tools/ListGithubBranches.php",
+      "app/Models/Application.php",
+      "app/Models/ApplicationDeploymentQueue.php",
+      "app/Models/ApplicationPreview.php",
+      "app/Models/ApplicationSetting.php",
+      "app/Models/EnvironmentVariable.php",
+      "app/Models/GithubApp.php",
+      "app/Models/GithubRunnerExecution.php",
+      "app/Models/LocalFileVolume.php",
+      "app/Models/LocalPersistentVolume.php",
+      "app/Models/S3Storage.php",
+      "app/Models/ScheduledDatabaseBackup.php",
+      "app/Models/Service.php",
+      "app/Models/StandaloneClickhouse.php",
+      "app/Models/StandaloneDragonfly.php",
+      "app/Models/StandaloneKeydb.php",
+      "app/Models/StandaloneMariadb.php",
+      "app/Models/StandaloneMongodb.php",
+      "app/Models/StandaloneMysql.php",
+      "app/Models/StandaloneRedis.php",
+      "app/Models/StandaloneSqlite.php",
+      "app/Models/Team.php",
+      "app/Models/User.php",
+      "app/Notifications/Database/BackupFailed.php",
+      "app/Notifications/Database/BackupSuccess.php",
+      "app/Notifications/Database/BackupSuccessWithS3Warning.php",
+      "app/Notifications/VolumeBackup/BackupSuccess.php",
+      "app/Policies/TagPolicy.php",
+      "app/Providers/HorizonServiceProvider.php",
+      "app/Rules/ValidFluentBitConfig.php",
+      "app/Services/Auth/OauthLoginService.php",
+      "app/Services/ComposeIncludeFlattener.php",
+      "app/Services/ContainerFilesystemService.php",
+      "app/Services/DeploymentConfiguration/ConfigurationDiff.php",
+      "app/Services/Dns/ServerDnsAddresses.php",
+      "app/Services/DockerRegistryLogins.php",
+      "app/Services/GithubRunner/GithubRunnerApi.php",
+      "app/Services/ImageScan/DeploymentImageScan.php",
+      "app/Services/ImageScan/ImageRef.php",
+      "app/Services/ImageScan/ImageStartPin.php",
+      "app/Services/ImageScan/ResourceScans.php",
+      "app/Services/ImageScan/ScannerCommands.php",
+      "app/Services/ImageScan/SecurityCard.php",
+      "app/Services/ImageScan/SecuritySentences.php",
+      "app/Services/ImageScan/SecurityStatus.php",
+      "app/Services/ProxyPortParser.php",
+      "app/Services/RcloneTransfer.php",
+      "app/Services/RepositoryDetector.php",
+      "app/Services/ScheduledJobDeliveryService.php",
+      "app/Services/ServerTransfer/ServerTransferBundle.php",
+      "app/Services/ServerTransfer/ServerTransferCoverage.php",
+      "app/Services/ServerTransfer/ServerTransferExporter.php",
+      "app/Services/ServerTransfer/ServerTransferImporter.php",
+      "app/Support/DatabaseImport/DatabaseImportCommandBuilder.php",
+      "app/Support/PostgresUser.php",
+      "app/Support/RootSetupWindow.php",
+      "app/Support/SftpFilesystemAdapter.php",
+      "app/Support/ValidationPatterns.php",
+      "bootstrap/helpers/api.php",
+      "bootstrap/helpers/constants.php",
+      "bootstrap/helpers/databases.php",
+      "bootstrap/helpers/docker.php",
+      "bootstrap/helpers/github.php",
+      "bootstrap/helpers/parsers.php",
+      "bootstrap/helpers/proxy.php",
+      "bootstrap/helpers/services.php",
+      "bootstrap/helpers/shared.php",
+      "config/constants.php",
+      "config/logging.php",
+      "database/seeders/RootUserSeeder.php",
+      "docker-compose-maxio.dev.yml",
+      "docker-compose.dev-multi.yml",
+      "docker-compose.dev.yml",
+      "docker-compose.prod.yml",
+      "docker/coolify-terminal/terminal-server.js",
+      "docker/coolify-terminal/terminal-utils.js",
+      "docker/coolify-terminal/terminal-utils.test.js",
+      "docker/development/Dockerfile",
+      "docker/nginx/nginx_signing.rsa.pub",
+      "docker/production/Dockerfile",
+      "docker/production/etc/php/conf.d/zzz-custom-php.ini",
+      "docker/testing-host/Dockerfile",
+      "openapi.json",
+      "openapi.yaml",
+      "release.json",
+      "scripts/change.sh",
+      "scripts/clean-manifests.sh",
+      "scripts/install.sh",
+      "scripts/release.sh",
+      "upstream.json"
+    ],
+    "route_diff": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "migrations": [
+      {
+        "name": "2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications",
+        "summary": {
+          "tables": [
+            {
+              "table": "applications",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "text",
+                  "columns": [
+                    "http_basic_auth_password"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": false,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_10_29_100000_create_image_scanning_tables",
+        "summary": {
+          "tables": [
+            {
+              "table": "application_deployment_queues",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "scan_gate_result"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "scan_gate_bypassed_by"
+                  ]
+                }
+              ]
+            },
+            {
+              "table": "image_scan_policies",
+              "op": "create",
+              "columns": [
+                {
+                  "method": "id",
+                  "columns": []
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "scope_type"
+                  ]
+                },
+                {
+                  "method": "unsignedBigInteger",
+                  "columns": [
+                    "scope_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "gate_mode"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "on_scan_error"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "count_medium"
+                  ]
+                },
+                {
+                  "method": "timestamps",
+                  "columns": []
+                }
+              ]
+            },
+            {
+              "table": "image_scan_ignores",
+              "op": "create",
+              "columns": [
+                {
+                  "method": "id",
+                  "columns": []
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "team_id"
+                  ]
+                },
+                {
+                  "method": "nullableMorphs",
+                  "columns": [
+                    "resource"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "vulnerability_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "package"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "reason"
+                  ]
+                },
+                {
+                  "method": "timestamp",
+                  "columns": [
+                    "expires_at"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "created_by"
+                  ]
+                },
+                {
+                  "method": "timestamps",
+                  "columns": []
+                }
+              ]
+            },
+            {
+              "table": "image_sboms",
+              "op": "create",
+              "columns": [
+                {
+                  "method": "id",
+                  "columns": []
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "server_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "image_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "platform"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "packages"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "packages_truncated"
+                  ]
+                },
+                {
+                  "method": "timestamp",
+                  "columns": [
+                    "last_used_at"
+                  ]
+                }
+              ]
+            },
+            {
+              "table": "image_scans",
+              "op": "create",
+              "columns": [
+                {
+                  "method": "id",
+                  "columns": []
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "server_id"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "image_sbom_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "image_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "repo_digest"
+                  ]
+                },
+                {
+                  "method": "morphs",
+                  "columns": [
+                    "resource"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "image_ref"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "deployment_queue_id"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "status"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "error_code"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "error_context"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "summary"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "findings"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "candidates"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "base_image_ref"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "builds_image"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "is_baseline"
+                  ]
+                },
+                {
+                  "method": "timestamp",
+                  "columns": [
+                    "grype_db_built_at"
+                  ]
+                },
+                {
+                  "method": "timestamp",
+                  "columns": [
+                    "scanned_at"
+                  ]
+                },
+                {
+                  "method": "timestamps",
+                  "columns": []
+                }
+              ]
+            },
+            {
+              "table": "image_scan_notification_states",
+              "op": "create",
+              "columns": [
+                {
+                  "method": "id",
+                  "columns": []
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "resource_type"
+                  ]
+                },
+                {
+                  "method": "unsignedBigInteger",
+                  "columns": [
+                    "resource_id"
+                  ]
+                },
+                {
+                  "method": "foreignId",
+                  "columns": [
+                    "team_id"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "notified_ids"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "notified_candidates"
+                  ]
+                },
+                {
+                  "method": "jsonb",
+                  "columns": [
+                    "digest_ids"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "is_baseline"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "check_reported"
+                  ]
+                },
+                {
+                  "method": "unsignedSmallInteger",
+                  "columns": [
+                    "held_digests"
+                  ]
+                },
+                {
+                  "method": "unsignedBigInteger",
+                  "columns": [
+                    "baseline_deployment_queue_id"
+                  ]
+                },
+                {
+                  "method": "timestamps",
+                  "columns": []
+                }
+              ]
+            },
+            {
+              "table": "server_settings",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "is_image_scan_enabled"
+                  ]
+                },
+                {
+                  "method": "unsignedInteger",
+                  "columns": [
+                    "image_candidate_scans_today"
+                  ]
+                },
+                {
+                  "method": "date",
+                  "columns": [
+                    "image_candidate_scans_date"
+                  ]
+                }
+              ]
+            },
+            {
+              "table": "teams",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "scan_images_on_new_servers"
+                  ]
+                }
+              ]
+            },
+            {
+              "table": "application_settings",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "is_image_scan_enabled"
+                  ]
+                },
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "image_builds_by_team"
+                  ]
+                }
+              ]
+            },
+            {
+              "table": "applications",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "json",
+                  "columns": [
+                    "docker_compose_image_overrides"
+                  ]
+                }
+              ]
+            },
+            {
+              "table": "telegram_notification_settings",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "text",
+                  "columns": [
+                    "telegram_notifications_image_vulnerabilities_thread_id"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": true,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": [
+          "server_settings",
+          "teams"
+        ]
+      },
+      {
+        "name": "2026_11_15_120000_cascade_database_backup_executions_on_schedule_delete",
+        "summary": {
+          "tables": [
+            {
+              "table": "scheduled_database_backup_executions",
+              "op": "alter",
+              "columns": []
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": true,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_15_130000_backfill_finished_at_of_ended_deployments",
+        "summary": {
+          "tables": [],
+          "has_raw_sql": false,
+          "touches_data": true,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_15_140000_remove_duplicate_environment_variables",
+        "summary": {
+          "tables": [],
+          "has_raw_sql": false,
+          "touches_data": true,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_15_150000_rewrite_websocket_schemes_of_domains",
+        "summary": {
+          "tables": [],
+          "has_raw_sql": false,
+          "touches_data": false,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_15_160000_add_installation_account_to_github_apps_table",
+        "summary": {
+          "tables": [
+            {
+              "table": "github_apps",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "string",
+                  "columns": [
+                    "installation_account"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": false,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_15_170000_add_created_by_invitation_to_users_table",
+        "summary": {
+          "tables": [
+            {
+              "table": "users",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "created_by_invitation"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": true,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": [
+          "users"
+        ]
+      },
+      {
+        "name": "2026_11_16_085347_clear_unchecked_health_check_response_texts",
+        "summary": {
+          "tables": [],
+          "has_raw_sql": false,
+          "touches_data": true,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_16_120000_add_public_ips_to_server_settings_table",
+        "summary": {
+          "tables": [
+            {
+              "table": "server_settings",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "string",
+                  "columns": [
+                    "public_ipv4"
+                  ]
+                },
+                {
+                  "method": "string",
+                  "columns": [
+                    "public_ipv6"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": false,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": [
+          "server_settings"
+        ]
+      },
+      {
+        "name": "2026_11_17_161116_add_is_same_repository_to_application_previews_table",
+        "summary": {
+          "tables": [
+            {
+              "table": "application_previews",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "boolean",
+                  "columns": [
+                    "is_same_repository"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": false,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      },
+      {
+        "name": "2026_11_17_212555_add_variable_fs_path_to_local_file_volumes_table",
+        "summary": {
+          "tables": [
+            {
+              "table": "local_file_volumes",
+              "op": "alter",
+              "columns": [
+                {
+                  "method": "text",
+                  "columns": [
+                    "variable_fs_path"
+                  ]
+                }
+              ]
+            }
+          ],
+          "has_raw_sql": false,
+          "touches_data": false,
+          "touches_encryption": false,
+          "destructive": false
+        },
+        "mapped_tables": []
+      }
+    ],
+    "actions": [
+      {
+        "id": "regenerate_route_inventory",
+        "layer": "a",
+        "description": "regenerate compat/api/upstream-routes.json"
+      },
+      {
+        "id": "regenerate_migration_inventory",
+        "layer": "a",
+        "description": "regenerate compat/baseline/supported-migrations.txt"
+      },
+      {
+        "id": "update_schema_mapping:server_settings",
+        "layer": "b",
+        "description": "update the Rust column set / serializers for `server_settings` (Alter: boolean:is_image_scan_enabled, unsignedInteger:image_candidate_scans_today, date:image_candidate_scans_date)"
+      },
+      {
+        "id": "update_schema_mapping:teams",
+        "layer": "b",
+        "description": "update the Rust column set / serializers for `teams` (Alter: boolean:scan_images_on_new_servers)"
+      },
+      {
+        "id": "update_schema_mapping:users",
+        "layer": "b",
+        "description": "update the Rust column set / serializers for `users` (Alter: boolean:created_by_invitation)"
+      },
+      {
+        "id": "update_schema_mapping:server_settings",
+        "layer": "b",
+        "description": "update the Rust column set / serializers for `server_settings` (Alter: string:public_ipv4, string:public_ipv6)"
+      },
+      {
+        "id": "review_component:api.auth-chain",
+        "layer": "d",
+        "description": "port behaviour change into api.auth-chain (path app/Http/Kernel.php; path app/Http/Middleware/ApiSensitiveData.php; path app/Http/Middleware/TrustProxies.php)"
+      },
+      {
+        "id": "review_component:api.teams",
+        "layer": "d",
+        "description": "port behaviour change into api.teams (table teams)"
+      },
+      {
+        "id": "review_component:api.misc",
+        "layer": "d",
+        "description": "port behaviour change into api.misc (upstream test tests/Feature/HealthcheckVersionHeaderTest.php)"
+      },
+      {
+        "id": "review_component:api.route-inventory",
+        "layer": "d",
+        "description": "port behaviour change into api.route-inventory (path app/Http/Kernel.php)"
+      },
+      {
+        "id": "review_component:db.schema-guard",
+        "layer": "d",
+        "description": "port behaviour change into db.schema-guard (path database/migrations/2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications.php; path database/migrations/2026_10_29_100000_create_image_scanning_tables.php; path database/migrations/2026_11_15_120000_cascade_database_backup_executions_on_schedule_delete.php; path database/migrations/2026_11_15_130000_backfill_finished_at_of_ended_deployments.php; path database/migrations/2026_11_15_140000_remove_duplicate_environment_variables.php; path database/migrations/2026_11_15_150000_rewrite_websocket_schemes_of_domains.php; path database/migrations/2026_11_15_160000_add_installation_account_to_github_apps_table.php; path database/migrations/2026_11_15_170000_add_created_by_invitation_to_users_table.php; path database/migrations/2026_11_16_085347_clear_unchecked_health_check_response_texts.php; path database/migrations/2026_11_16_120000_add_public_ips_to_server_settings_table.php; path database/migrations/2026_11_17_161116_add_is_same_repository_to_application_previews_table.php; path database/migrations/2026_11_17_212555_add_variable_fs_path_to_local_file_volumes_table.php)"
+      },
+      {
+        "id": "review_component:api.private-keys",
+        "layer": "d",
+        "description": "port behaviour change into api.private-keys (upstream test tests/Feature/Security/ApiSensitiveFieldsTest.php)"
+      },
+      {
+        "id": "review_component:ui.session",
+        "layer": "d",
+        "description": "port behaviour change into ui.session (path app/Http/Middleware/UseSessionTeamApiToken.php; path app/Providers/FortifyServiceProvider.php; path config/session.php; table teams; table users)"
+      },
+      {
+        "id": "review_component:api.servers",
+        "layer": "d",
+        "description": "port behaviour change into api.servers (path app/Actions/Server/DeleteServer.php; path app/Http/Controllers/Api/ServersController.php; path app/Models/Server.php; path app/Models/ServerSetting.php; path app/Models/SharedEnvironmentVariable.php; path app/Models/StandaloneDocker.php; table server_settings; table server_settings)"
+      },
+      {
+        "id": "review_component:ui.styles",
+        "layer": "d",
+        "description": "port behaviour change into ui.styles (path resources/css/app.css)"
+      },
+      {
+        "id": "review_component:ui.frontend",
+        "layer": "d",
+        "description": "port behaviour change into ui.frontend (path resources/views/components/forms/env-var-input.blade.php; path resources/views/components/forms/monaco-editor.blade.php; path resources/views/components/modal-confirmation.blade.php; path resources/views/components/server/sidebar.blade.php; path resources/views/components/server/status-summary.blade.php; path resources/views/components/top-breadcrumb.blade.php; path resources/views/livewire/project/application/general.blade.php; path resources/views/livewire/server/navbar.blade.php; path resources/views/livewire/server/new/by-ip.blade.php; path resources/views/livewire/server/security/patches.blade.php; path resources/views/livewire/server/show.blade.php; path resources/views/livewire/storage/server-endpoint-fields.blade.php; path resources/views/livewire/team/member.blade.php)"
+      },
+      {
+        "id": "review_component:ui.read-models",
+        "layer": "d",
+        "description": "port behaviour change into ui.read-models (path app/Livewire/Server/Delete.php; path app/Livewire/Server/Show.php; path app/Livewire/Team/Member.php; table server_settings; table teams; table server_settings)"
+      },
+      {
+        "id": "review_component:remote.execution",
+        "layer": "d",
+        "description": "port behaviour change into remote.execution (path app/Helpers/SshMultiplexingHelper.php; path app/Traits/SshRetryable.php; path bootstrap/helpers/remoteProcess.php)"
+      },
+      {
+        "id": "review_component:server.validation",
+        "layer": "d",
+        "description": "port behaviour change into server.validation (path app/Actions/Server/ValidateServer.php; path app/Livewire/Server/ValidateAndInstall.php; table server_settings; table server_settings)"
+      },
+      {
+        "id": "review_component:databases.standalone",
+        "layer": "d",
+        "description": "port behaviour change into databases.standalone (path app/Actions/Database/RestartDatabase.php; path app/Actions/Database/StartClickhouse.php; path app/Actions/Database/StartDragonfly.php; path app/Actions/Database/StartKeydb.php; path app/Actions/Database/StartMariadb.php; path app/Actions/Database/StartMongodb.php; path app/Actions/Database/StartMysql.php; path app/Actions/Database/StartPostgresql.php; path app/Actions/Database/StartRedis.php; path app/Http/Controllers/Api/DatabasesController.php; path app/Jobs/DeleteResourceJob.php; path app/Livewire/Project/Database/Heading.php; path app/Livewire/Project/Shared/Danger.php; path app/Models/StandalonePostgresql.php; path app/Traits/HasDatabaseHealthCheck.php; path app/Traits/HasSecretManager.php; path resources/views/livewire/project/database/backup-edit/general.blade.php; path resources/views/livewire/project/database/backup-edit/retention.blade.php; path resources/views/livewire/project/database/backup/execution-history.blade.php; path resources/views/livewire/project/database/backup/execution.blade.php; path resources/views/livewire/project/database/backup/index.blade.php; path resources/views/livewire/project/database/heading.blade.php; path resources/views/livewire/project/database/postgresql/general.blade.php; path resources/views/livewire/project/database/scheduled-backups.blade.php; path resources/views/livewire/project/new/select.blade.php)"
+      }
+    ],
+    "validation": [
+      [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-api"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-compat"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-db"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-domain"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-jobs"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-port"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-remote"
+      ]
+    ],
+    "escalation": {
+      "reasons": [
+        "high risk: requires explicit human approval before integration",
+        "161 behaviour-relevant files are not covered by the mapping registry"
+      ],
+      "decision_required": "approve or reject the generated patch and assign the semantic port of the listed components"
+    },
+    "mapping_coverage": 0.2222222222222222,
+    "unresolved_questions": [
+      "some files matched no classification rule; extend PATH_RULES"
+    ]
+  },
+  "branch": null,
+  "base_commit": null,
+  "worktree": null,
+  "generated_files": [],
+  "patch_file": null,
+  "prompt_pack": null,
+  "attempts": [],
+  "verdict": null,
+  "recommended_action": "analysis only: re-run with generation to produce a patch",
+  "started_at": "2026-11-28T17:00:11Z",
+  "updated_at": "2026-11-28T17:00:22Z"
+}

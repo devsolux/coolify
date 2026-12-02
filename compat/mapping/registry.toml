@@ -1,0 +1,529 @@
+# Upstream → coolify-rs traceability registry (schema in crates/coolify-port/src/mapping.rs).
+#
+# status: planned | partial | implemented | verified
+#   verified = implemented + differential tests against the reference pass.
+# Path globs: `*` within a segment, `**` across segments.
+# Review this file whenever module boundaries change (docs/MIGRATION_STRATEGY.md §4).
+
+schema_version = 1
+
+[[component]]
+id = "api.auth-chain"
+title = "API authentication, token team, API enabled, IP allowlist, sensitive flag, abilities"
+status = "verified"
+upstream.paths = [
+  "app/Http/Middleware/ApiAbility.php",
+  "app/Http/Middleware/ApiAllowed.php",
+  "app/Http/Middleware/ApiIpAllowed.php",
+  "app/Http/Middleware/ApiSensitiveData.php",
+  "app/Http/Middleware/EnsureTokenBelongsToCurrentTeamMember.php",
+  "app/Http/Middleware/Authenticate.php",
+  "app/Http/Middleware/TrustProxies.php",
+  "app/Models/PersonalAccessToken.php",
+  "app/Http/Kernel.php",
+  "config/sanctum.php",
+  "app/Exceptions/Handler.php",
+]
+upstream.symbols = [
+  "app/Models/User.php::createToken()",
+  "app/Models/User.php::isAdminOfTeam()",
+  "app/Models/User.php::teams()",
+  "bootstrap/helpers/api.php::getTeamIdFromToken()",
+  "bootstrap/helpers/api.php::invalidTokenResponse()",
+  "bootstrap/helpers/shared.php::checkIPAgainstAllowlist()",
+  "bootstrap/helpers/auth.php::client_ip()",
+  "bootstrap/helpers/shared.php::isCloudflareIp()",
+  "bootstrap/helpers/shared.php::ipMatch()",
+]
+upstream.tables = ["personal_access_tokens", "team_user", "instance_settings"]
+upstream.tests = [
+  "tests/Feature/Authorization/Api*.php",
+  "tests/Feature/Authorization/LegacyMemberTokenTest.php",
+  "tests/Feature/ApiToken*.php",
+  "tests/Feature/Security/IpAllowlistTest.php",
+  "tests/Feature/Security/ApiTokenCreationSecurityTest.php",
+]
+rust.paths = [
+  "crates/coolify-api/src/auth.rs",
+  "crates/coolify-api/src/ip.rs",
+  "crates/coolify-db/src/auth.rs",
+  "crates/coolify-db/src/instance.rs",
+  "crates/coolify-compat/src/sanctum.rs",
+  "crates/coolify-domain/src/access.rs",
+]
+rust.tests = ["crates/coolify-api/tests/auth_chain.rs", "compat/diff/differential.py"]
+rust.packages = ["coolify-api", "coolify-db", "coolify-compat", "coolify-domain"]
+contracts = ["docs/API_COMPATIBILITY.md#2-routing-and-middleware-static"]
+divergences = [
+  "X-Forwarded-For trusted only from COOLIFY_RS_TRUSTED_PROXIES (upstream trusts all proxies)",
+  "CF-Connecting-IP honoured for Cloudflare peers (upstream main 80ce0efe7); cloud-mode rule not applicable",
+  "no rate limiting (upstream throttle:api)",
+  "audit events for auth failures are not written",
+]
+
+[[component]]
+id = "api.teams"
+title = "Teams REST API (token-team scoped)"
+status = "verified"
+upstream.paths = ["app/Http/Controllers/Api/TeamController.php", "app/Policies/TeamPolicy.php"]
+upstream.symbols = ["app/Models/Team.php::casts()", "app/Models/Team.php::members()"]
+upstream.routes = ["GET api/v1/teams*", "GET api/v1/team*", "PATCH api/v1/team"]
+upstream.tables = ["teams", "team_user"]
+upstream.tests = ["tests/Feature/Api/Team*.php"]
+rust.paths = ["crates/coolify-api/src/routes/teams.rs", "crates/coolify-db/src/teams.rs", "crates/coolify-db/src/records.rs"]
+rust.tests = ["crates/coolify-api/tests/projects.rs", "compat/diff/differential.py"]
+rust.packages = ["coolify-api", "coolify-db"]
+contracts = ["docs/API_COMPATIBILITY.md#teams-teamcontroller--hides-custom_server_limit-pivot"]
+
+[[component]]
+id = "api.projects"
+title = "Projects and environments REST API"
+status = "verified"
+upstream.paths = [
+  "app/Http/Controllers/Api/ProjectController.php",
+  "app/Models/Project.php",
+  "app/Models/Environment.php",
+  "app/Models/ProjectSetting.php",
+  "app/Policies/ProjectPolicy.php",
+  "app/Policies/EnvironmentPolicy.php",
+  "app/Traits/HasSafeStringAttribute.php",
+]
+upstream.symbols = [
+  "app/Support/ValidationPatterns.php::nameRules()",
+  "app/Support/ValidationPatterns.php::descriptionRules()",
+  "app/Support/ValidationPatterns.php::nameMessages()",
+  "app/Support/ValidationPatterns.php::descriptionMessages()",
+  "app/Support/ValidationPatterns.php::combinedMessages()",
+  "bootstrap/helpers/api.php::serializeApiResponse()",
+  "bootstrap/helpers/api.php::validateIncomingRequest()",
+  "bootstrap/helpers/shared.php::new_public_id()",
+]
+upstream.routes = ["GET api/v1/projects*", "POST api/v1/projects*", "PATCH api/v1/projects*", "DELETE api/v1/projects*"]
+upstream.tables = ["projects", "environments", "project_settings"]
+upstream.tests = ["tests/Feature/Api/EnvironmentUpdateApiTest.php", "tests/Feature/Api/Project*Test.php", "tests/Feature/ResourceAccessConsistencyTest.php"]
+rust.paths = [
+  "crates/coolify-api/src/routes/projects.rs",
+  "crates/coolify-api/src/validation.rs",
+  "crates/coolify-api/src/serialize.rs",
+  "crates/coolify-api/src/input.rs",
+  "crates/coolify-db/src/projects.rs",
+  "crates/coolify-domain/src/naming.rs",
+]
+rust.tests = ["crates/coolify-api/tests/projects.rs", "compat/diff/differential.py"]
+rust.packages = ["coolify-api", "coolify-db", "coolify-domain"]
+contracts = ["docs/API_COMPATIBILITY.md#projects-and-environments-projectcontroller"]
+divergences = [
+  "environment details with resources return 501 until application/database/service serialization is ported",
+  "audit events (api.project.environment_*) are not written",
+  "multi-row writes are transactional (upstream: model hooks without a transaction)",
+]
+
+[[component]]
+id = "api.misc"
+title = "Health, version, disable API"
+status = "verified"
+upstream.symbols = [
+  "app/Http/Controllers/Api/OtherController.php::healthcheck()",
+  "app/Http/Controllers/Api/OtherController.php::version()",
+  "app/Http/Controllers/Api/OtherController.php::disable_api()",
+  "app/Http/Controllers/Api/OtherController.php::post_required()",
+]
+upstream.routes = ["GET api/health", "GET api/v1/health", "GET api/v1/version", "GET api/v1/disable", "POST api/v1/disable"]
+upstream.tests = ["tests/Feature/HealthcheckVersionHeaderTest.php", "tests/Feature/Api/StateChangingRoutesUsePostTest.php"]
+rust.paths = ["crates/coolify-api/src/routes/misc.rs", "crates/coolify-api/src/fallback.rs"]
+rust.packages = ["coolify-api"]
+
+[[component]]
+id = "api.route-inventory"
+title = "Upstream route inventory (layer A) and route contract test"
+status = "verified"
+upstream.paths = ["routes/api.php", "app/Http/Kernel.php", "app/Providers/RouteServiceProvider.php"]
+rust.paths = ["compat/api/upstream-routes.json", "crates/coolify-api/tests/route_inventory.rs", "crates/coolify-port/src/php/routes.rs"]
+rust.packages = ["coolify-api", "coolify-port"]
+
+[[component]]
+id = "db.schema-guard"
+title = "Supported upstream migrations (layer A) and startup schema guard"
+status = "implemented"
+upstream.paths = ["database/migrations/**"]
+rust.paths = ["compat/baseline/supported-migrations.txt", "crates/coolify-db/src/schema.rs"]
+rust.packages = ["coolify-db"]
+
+[[component]]
+id = "compat.encryption"
+title = "Laravel encrypter (APP_KEY, AES-256-CBC + HMAC)"
+status = "verified"
+upstream.paths = ["config/app.php", "app/Console/Commands/ReencryptWithAppKey.php", "app/Casts/EncryptedArrayCast.php"]
+rust.paths = ["crates/coolify-compat/src/encrypter.rs", "crates/coolify-compat/src/php_serialize.rs"]
+rust.tests = ["crates/coolify-compat/tests/laravel_interop.rs", "scripts/verify-encrypter-interop.sh"]
+rust.packages = ["coolify-compat"]
+
+# ---- planned (not yet ported; listed so classification knows their scope) ----
+
+[[component]]
+id = "api.servers.subroutes"
+title = "Server sub-routes (resources, domains, proxy, Sentinel, registries, transfers)"
+status = "planned"
+upstream.paths = ["app/Http/Controllers/Api/Server*.php", "app/Policies/ServerPolicy.php"]
+upstream.tables = ["swarm_dockers"]
+
+[[component]]
+id = "api.private-keys"
+title = "Private keys REST API"
+status = "verified"
+upstream.paths = ["app/Http/Controllers/Api/SecurityController.php", "app/Models/PrivateKey.php", "app/Policies/PrivateKeyPolicy.php"]
+upstream.symbols = [
+  "bootstrap/helpers/shared.php::formatPrivateKey()",
+  "bootstrap/helpers/shared.php::generate_random_name()",
+  "bootstrap/helpers/shared.php::customApiValidator()",
+]
+upstream.routes = ["GET api/v1/security/keys*", "POST api/v1/security/keys", "PATCH api/v1/security/keys/{uuid}", "DELETE api/v1/security/keys/{uuid}"]
+upstream.tables = ["private_keys"]
+upstream.tests = ["tests/Feature/Api/PrivateKey*Test.php", "tests/Feature/PrivateKeyFingerprintTeamScopeTest.php", "tests/Feature/Security/ApiSensitiveFieldsTest.php"]
+rust.paths = ["crates/coolify-api/src/routes/private_keys.rs", "crates/coolify-db/src/private_keys.rs", "crates/coolify-compat/src/sshkey.rs"]
+rust.tests = ["crates/coolify-api/tests/private_keys.rs", "crates/coolify-compat/tests/sshkey_interop.rs", "compat/diff/differential.py"]
+rust.packages = ["coolify-api", "coolify-db", "coolify-compat"]
+divergences = [
+  "PuTTY and PKCS#8 EC keys are rejected (phpseclib accepts them)",
+  "generated names use different words than nubs/random-name-generator",
+  "invalid key on PATCH returns 422 JSON even without Accept: application/json (upstream redirects)",
+  "keys are not written to storage/app/ssh/keys (upstream rewrites them before each SSH use)",
+]
+
+[[component]]
+id = "ui.session"
+title = "Browser sessions (Fortify-compatible login, TOTP) and the /ui/api bridge"
+status = "implemented"
+upstream.paths = [
+  "app/Providers/FortifyServiceProvider.php",
+  "config/fortify.php",
+  "app/Http/Middleware/UseSessionTeamApiToken.php",
+  "app/Http/Middleware/RequireTeamTwoFactor.php",
+  "app/Http/Middleware/DecideWhatToDoWithUser.php",
+  "config/session.php",
+  "config/hashing.php",
+]
+upstream.symbols = [
+  "app/Models/User.php::resolveStoredTeam()",
+  "app/Models/User.php::currentTeam()",
+  "app/Providers/RouteServiceProvider.php::configureRateLimiting()",
+]
+upstream.tables = ["users", "team_user", "teams"]
+rust.paths = ["crates/coolify-api/src/session.rs", "crates/coolify-db/src/users.rs", "crates/coolify-compat/src/password.rs", "crates/coolify-compat/src/totp.rs"]
+rust.tests = ["crates/coolify-api/tests/ui_session.rs"]
+rust.packages = ["coolify-api", "coolify-db", "coolify-compat"]
+divergences = [
+  "sessions are in memory (lost on restart), not in the upstream sessions table",
+  "no registration, password reset, 2FA enrollment, recovery codes, passkeys or OAuth yet",
+]
+
+[[component]]
+id = "api.servers"
+title = "Servers API: list, show, create, update, delete (records only)"
+status = "verified"
+upstream.paths = [
+  "app/Http/Controllers/Api/ServersController.php",
+  "app/Models/Server.php",
+  "app/Models/ServerSetting.php",
+  "app/Models/StandaloneDocker.php",
+  "app/Models/SharedEnvironmentVariable.php",
+  "app/Rules/ValidServerIp.php",
+  "app/Rules/ValidHostname.php",
+  "app/Http/Controllers/Api/Concerns/RequiresDeployAbility.php",
+  "app/Actions/Server/DeleteServer.php",
+  "vendor/poliander/cron/src/Cron/CronExpression.php",
+]
+upstream.symbols = [
+  "bootstrap/helpers/api.php::removeServerProxySecrets()",
+  "bootstrap/helpers/shared.php::normalizeIpAddress()",
+  "bootstrap/helpers/shared.php::validate_cron_expression()",
+  "bootstrap/helpers/shared.php::validate_timezone()",
+  "bootstrap/helpers/shared.php::shouldSkipPasswordConfirmation()",
+  "app/Models/Team.php::createServerWithinLimit()",
+  "app/Models/ServerSetting.php::generateSentinelToken()",
+  "app/Models/ServerSetting.php::generateSentinelUrl()",
+]
+upstream.tables = ["servers", "server_settings", "standalone_dockers", "shared_environment_variables", "notification_throttles"]
+rust.paths = [
+  "crates/coolify-api/src/routes/servers.rs",
+  "crates/coolify-db/src/servers.rs",
+  "crates/coolify-api/src/laravel_url.rs",
+  "crates/coolify-compat/src/cron.rs",
+  "crates/coolify-compat/src/timezones.rs",
+]
+rust.tests = ["crates/coolify-api/tests/servers.rs"]
+rust.packages = ["coolify-api", "coolify-db", "coolify-compat"]
+divergences = [
+  "instant_validate, proxy type changes, force deletes with resources, provider deletes and ?resources answer 501",
+  "Sentinel URL fallback trusts X-Forwarded-* only from trusted proxies",
+  "generated server names use different words than nubs/random-name-generator",
+  "the force delete runs in the request, not in a queued DeleteServer job",
+]
+
+[[component]]
+id = "ui.styles"
+title = "Vendored upstream stylesheet, fonts and icon set"
+status = "verified"
+upstream.paths = [
+  "resources/css/app.css",
+  "resources/css/fonts.css",
+  "resources/css/utilities.css",
+  "resources/fonts/**",
+  "resources/views/components/reicon.blade.php",
+]
+rust.paths = ["frontend/src/upstream/**", "frontend/scripts/gen-reicons.mjs"]
+rust.packages = []
+
+[[component]]
+id = "ui.frontend"
+title = "Web UI: Svelte ports of upstream layouts, navigation and pages"
+status = "implemented"
+upstream.paths = [
+  "resources/views/layouts/app.blade.php",
+  "resources/views/components/navbar.blade.php",
+  "resources/views/components/top-breadcrumb.blade.php",
+  "resources/views/components/top-user-menu.blade.php",
+  "resources/views/livewire/switch-team.blade.php",
+  "resources/views/auth/login.blade.php",
+  "resources/views/auth/two-factor-challenge.blade.php",
+  "resources/views/livewire/dashboard.blade.php",
+  "resources/views/livewire/project/index.blade.php",
+  "resources/views/livewire/project/show.blade.php",
+  "resources/views/livewire/project/edit.blade.php",
+  "resources/views/livewire/project/environment-edit.blade.php",
+  "resources/views/livewire/project/resource/index.blade.php",
+  "resources/views/livewire/security/private-key/index.blade.php",
+  "resources/views/livewire/security/private-key/show.blade.php",
+  "resources/views/livewire/security/private-key/create.blade.php",
+  "resources/views/livewire/team/index.blade.php",
+  "resources/views/livewire/team/member/index.blade.php",
+  "resources/views/livewire/team/member.blade.php",
+  "resources/views/livewire/server/index.blade.php",
+  "resources/views/livewire/server/create.blade.php",
+  "resources/views/livewire/server/new/by-ip.blade.php",
+  "resources/views/livewire/server/show.blade.php",
+  "resources/views/livewire/server/delete.blade.php",
+  "resources/views/livewire/server/navbar.blade.php",
+  "resources/views/components/server/sidebar.blade.php",
+  "resources/views/components/server/status-summary.blade.php",
+  "resources/views/components/theme-controls.blade.php",
+  "resources/views/components/forms/**",
+  "resources/views/components/modal-input.blade.php",
+  "resources/views/components/modal-confirmation.blade.php",
+  "resources/views/components/toast.blade.php",
+  # v4.7.5 pages.
+  "resources/views/livewire/security/private-key/partials/key-field.blade.php",
+  "resources/views/livewire/security/private-key/rotate.blade.php",
+  "resources/views/livewire/server/security/patches.blade.php",
+  "resources/views/livewire/server/security/host-key.blade.php",
+  "resources/views/livewire/server/sentinel.blade.php",
+  "resources/views/livewire/server/partials/force-disabled-callout.blade.php",
+  "resources/views/components/server/remove-unused-packages-button.blade.php",
+  "resources/views/livewire/project/service/import-backup.blade.php",
+  "resources/views/livewire/project/service/volume-backup/index.blade.php",
+  "resources/views/livewire/project/shared/resource-operations.blade.php",
+  "resources/views/livewire/project/application/general.blade.php",
+  "resources/views/livewire/settings-backup.blade.php",
+  "resources/views/livewire/star-toggle.blade.php",
+  "resources/views/livewire/partials/smtp-server-picker.blade.php",
+  "resources/views/livewire/storage/server-endpoint-fields.blade.php",
+  "resources/views/livewire/storage/sftp-login-fields.blade.php",
+  "resources/views/components/backup-s3-storage.blade.php",
+]
+rust.paths = ["frontend/src/**"]
+rust.packages = []
+divergences = [
+  "no canvas views, global search, project icons, team avatars, invitations or custom color themes",
+  "environments with resources say resources are not available yet instead of listing them",
+  "list views remember table/grid per browser (upstream stores it per user)",
+]
+
+[[component]]
+id = "ui.read-models"
+title = "Session-guarded /ui read models and writes for the ported pages"
+status = "verified"
+upstream.paths = [
+  "app/Livewire/Dashboard.php",
+  "app/Livewire/Project/Show.php",
+  "app/Livewire/Security/PrivateKey/Index.php",
+  "app/Livewire/Team/Index.php",
+  "app/Livewire/Team/Member.php",
+  "app/Actions/User/RevokeUserTeamTokens.php",
+  "app/Livewire/Server/Index.php",
+  "app/Livewire/Server/New/ByIp.php",
+  "app/Livewire/Server/Show.php",
+  "app/Livewire/Server/Delete.php",
+  # v4.7.5 pages.
+  "app/Livewire/Security/PrivateKey/Show.php",
+  "app/Livewire/Security/PrivateKey/Rotate.php",
+  "app/Livewire/Server/Security/Patches.php",
+  "app/Livewire/Concerns/ManagesServerPackageUpdates.php",
+  "app/Livewire/Project/Service/ImportBackup.php",
+  "app/Livewire/Project/CloneMe.php",
+  "app/Livewire/Project/Shared/ResourceOperations.php",
+  "app/Livewire/StarToggle.php",
+]
+upstream.symbols = [
+  "app/Models/PrivateKey.php::generateNewKeyPair()",
+  "app/Models/PrivateKey.php::cleanupUnusedKeys()",
+  "bootstrap/helpers/shared.php::generateSSHKey()",
+]
+upstream.tables = ["projects", "environments", "servers", "server_settings", "private_keys", "teams", "team_user", "personal_access_tokens"]
+rust.paths = [
+  "crates/coolify-api/src/ui.rs",
+  "crates/coolify-db/src/dashboard.rs",
+  "crates/coolify-db/src/teams.rs",
+  "crates/coolify-compat/src/sshkey.rs",
+  "crates/coolify-api/src/ui_private_key.rs",
+  "crates/coolify-api/src/ui_key_rotation.rs",
+  "crates/coolify-api/src/ui_server_patches.rs",
+  "crates/coolify-api/src/ui_shared/operations.rs",
+  "crates/coolify-api/src/ui_stars.rs",
+  "crates/coolify-jobs/src/server_ops/patches.rs",
+]
+rust.tests = ["crates/coolify-api/tests/ui_pages.rs", "crates/coolify-api/tests/ui_pages_4_7_5.rs", "crates/coolify-api/tests/ui_stars.rs"]
+rust.packages = ["coolify-api", "coolify-db", "coolify-compat", "coolify-jobs"]
+divergences = [
+  "server status omits the Traefik-outdated and Sentinel checks (Attention required comes only from a stopped proxy)",
+  "audit events (auditLog, Auditable) are not written, as for every coolify-rs write",
+]
+
+[[component]]
+id = "deployment.engine"
+title = "Application deployment engine"
+status = "planned"
+upstream.paths = ["app/Jobs/ApplicationDeploymentJob.php", "app/Traits/ExecuteRemoteCommand.php", "bootstrap/helpers/applications.php", "app/Http/Controllers/Api/DeployController.php"]
+upstream.tables = ["application_deployment_queues", "applications", "application_settings"]
+
+[[component]]
+id = "remote.execution"
+title = "SSH remote execution (instant_remote_process), sudo rewrite, retries"
+status = "verified"
+upstream.paths = ["bootstrap/helpers/remoteProcess.php", "app/Helpers/SshMultiplexingHelper.php", "bootstrap/helpers/sudo.php", "app/Helpers/SshRetryHandler.php", "app/Traits/SshRetryable.php"]
+rust.paths = ["crates/coolify-remote/src/**", "compat/testing-host/**", "scripts/testing-host-up.sh"]
+rust.tests = ["crates/coolify-remote/tests/fake_ssh.rs", "crates/coolify-remote/tests/live_ssh.rs"]
+rust.packages = ["coolify-remote"]
+divergences = [
+  "host keys pinned per server on first use instead of StrictHostKeyChecking=no (ADR 0009)",
+  "key files exist only for the length of a command; no ControlMaster multiplexing yet",
+  "system ssh spawned with an argv array, cleared environment, -F /dev/null, BatchMode, no agent or forwarding",
+  "stdout/stderr capped at 16 MiB / 1 MiB",
+]
+
+[[component]]
+id = "server.validation"
+title = "Server validation: POST /servers/{uuid}/validate, ValidateServer, the Livewire validation dialog"
+status = "verified"
+upstream.paths = [
+  "app/Actions/Server/ValidateServer.php",
+  "app/Actions/Server/ValidatePrerequisites.php",
+  "app/Livewire/Server/ValidateAndInstall.php",
+  "resources/views/livewire/server/validate-and-install.blade.php",
+  "resources/views/components/process-dialog.blade.php",
+  "resources/views/components/checkpoint-item.blade.php",
+  "app/Services/Security/SensitiveDataRedactor.php",
+  "config/purify.php",
+]
+upstream.symbols = [
+  "app/Http/Controllers/Api/ServersController.php::validate_server()",
+  "app/Models/Server.php::validateConnection()",
+  "app/Models/Server.php::validateOS()",
+  "app/Models/Server.php::supportedOsFromOsRelease()",
+  "app/Models/Server.php::validateDockerEngine()",
+  "app/Models/Server.php::validateDockerCompose()",
+  "app/Models/Server.php::validateDockerEngineVersion()",
+  "app/Models/Server.php::dockerEngineVersionError()",
+  "app/Models/Server.php::setValidationLogsAttribute()",
+  "bootstrap/helpers/docker.php::parseDockerEngineVersion()",
+  "bootstrap/helpers/docker.php::dockerEngineVersionFromJson()",
+  "bootstrap/helpers/docker.php::checkMinimumDockerEngineVersion()",
+]
+upstream.tables = ["servers", "server_settings", "private_keys"]
+rust.paths = [
+  "crates/coolify-jobs/src/**",
+  "crates/coolify-compat/src/redact.rs",
+  "crates/coolify-compat/src/purify.rs",
+  "frontend/src/components/ValidateServer.svelte",
+  "frontend/src/components/ProcessDialog.svelte",
+  "frontend/src/components/CheckpointItem.svelte",
+]
+rust.tests = ["crates/coolify-api/tests/validate.rs", "compat/diff/validate_diff.py"]
+rust.packages = ["coolify-jobs", "coolify-compat", "coolify-api"]
+divergences = [
+  "install=true and servers linked to Vultr/DigitalOcean/Hostinger answer 501",
+  "jobs run in-process (lost on restart); one validation per server at a time",
+  "the UI does not install, does not ask before revalidating, and starts neither the proxy nor Sentinel afterwards",
+  "Reachable/Unreachable notifications and audit_events rows are not written",
+]
+
+[[component]]
+id = "databases.standalone"
+title = "Standalone databases (all engines but SQLite): API, lifecycle jobs, status checks and the UI pages"
+status = "verified"
+upstream.paths = [
+  "app/Http/Controllers/Api/DatabasesController.php",
+  "app/Models/StandalonePostgresql.php",
+  "app/Actions/Database/StartDatabase.php",
+  "app/Actions/Database/StartPostgresql.php",
+  "app/Actions/Database/StartRedis.php",
+  "app/Actions/Database/StartKeydb.php",
+  "app/Actions/Database/StartDragonfly.php",
+  "app/Actions/Database/StartMongodb.php",
+  "app/Actions/Database/StartMysql.php",
+  "app/Actions/Database/StartMariadb.php",
+  "app/Actions/Database/StartClickhouse.php",
+  "app/Livewire/Project/Database/*/General.php",
+  "app/Traits/HasSecretManager.php",
+  "app/Actions/Database/StopDatabase.php",
+  "app/Actions/Database/RestartDatabase.php",
+  "app/Jobs/DatabaseStartJob.php",
+  "app/Jobs/DeleteResourceJob.php",
+  "app/Services/DatabaseStartCommandExecutor.php",
+  "app/Services/ResourceStatusRefresher.php",
+  "app/Actions/Docker/GetContainersStatus.php",
+  "app/Traits/ExecutesDatabaseStartCommands.php",
+  "app/Traits/HasDatabaseHealthCheck.php",
+  "app/Livewire/Project/Resource/Index.php",
+  "app/Livewire/Project/Resource/Create.php",
+  "app/Livewire/Project/New/Select.php",
+  "app/Livewire/Project/Database/Configuration.php",
+  "app/Livewire/Project/Database/Heading.php",
+  "app/Livewire/Project/Database/Postgresql/General.php",
+  "app/Livewire/Project/Shared/Danger.php",
+  "resources/views/livewire/project/resource/index.blade.php",
+  "resources/views/livewire/project/new/select.blade.php",
+  "resources/views/livewire/project/database/**",
+  "resources/views/components/database/configuration-sidebar.blade.php",
+  "vendor/symfony/yaml/Dumper.php",
+  "vendor/symfony/yaml/Inline.php",
+  "vendor/symfony/yaml/Escaper.php",
+]
+upstream.symbols = [
+  "bootstrap/helpers/databases.php::create_standalone_*()",
+  "bootstrap/helpers/docker.php::defaultDatabaseLabels()",
+  "bootstrap/helpers/docker.php::dockerStopCommand()",
+  "bootstrap/helpers/docker.php::serverDockerConfigPrefix()",
+  "bootstrap/helpers/shared.php::queryDatabaseByUuidWithinTeam()",
+  "bootstrap/helpers/shared.php::coolifyDefaultEnvironmentVariables()",
+]
+upstream.tables = ["standalone_postgresqls", "standalone_redis", "standalone_keydbs", "standalone_dragonflies", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs", "standalone_clickhouses", "environment_variables", "local_persistent_volumes", "activity_log", "standalone_dockers"]
+rust.paths = [
+  "crates/coolify-db/src/databases.rs",
+  "crates/coolify-jobs/src/databases/",
+  "crates/coolify-db/src/environment_variables.rs",
+  "crates/coolify-api/src/routes/databases.rs",
+  "crates/coolify-api/src/ui_databases.rs",
+  "crates/coolify-compat/src/yaml.rs",
+  "frontend/src/pages/Database.svelte",
+  "frontend/src/pages/ResourceNew.svelte",
+  "frontend/src/pages/Environment.svelte",
+  "frontend/src/components/Database*.svelte",
+]
+rust.tests = ["crates/coolify-api/tests/databases.rs", "crates/coolify-compat/tests/symfony_yaml.rs", "compat/diff/databases_diff.py"]
+rust.packages = ["coolify-db", "coolify-jobs", "coolify-api", "coolify-compat"]
+divergences = [
+  "SQLite, PATCH, backups, the environment variable endpoints, storages, tags, imports, logs answer 501",
+  "config_hash is stored after every start (upstream: when the database page is open)",
+  "public TCP proxy, SSL and init script upload are not ported (501, disabled in the UI)",
+  "jobs run in-process; no Docker cleanup after stop; Str::slug does not transliterate non-ASCII",
+]

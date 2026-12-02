@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "run_id": "run-f75136586-4559d21b4",
+  "upstream_from": "f7513658637c19635dbcded93fa60f3fd330ffed",
+  "upstream_to": "4559d21b4ca19f2d005d602c588671494094dbda",
+  "stage": "validated",
+  "commits": [
+    {
+      "sha": "4559d21b4ca19f2d005d602c588671494094dbda",
+      "subject": "fix(api): save is_auto_deploy_enabled when creating Docker image and Dockerfile applications",
+      "categories": [
+        "tests",
+        "api_change"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    }
+  ],
+  "plan": {
+    "schema_version": 1,
+    "upstream_from": "f7513658637c19635dbcded93fa60f3fd330ffed",
+    "upstream_to": "4559d21b4ca19f2d005d602c588671494094dbda",
+    "commits": [
+      "4559d21b4ca19f2d005d602c588671494094dbda"
+    ],
+    "categories": [
+      "tests",
+      "api_change"
+    ],
+    "security_sensitive": false,
+    "risk": "medium",
+    "risk_reasons": [
+      "category ApiChange"
+    ],
+    "affected_components": [],
+    "unmapped_files": [
+      "app/Http/Controllers/Api/ApplicationsController.php"
+    ],
+    "route_diff": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "migrations": [],
+    "actions": [
+      {
+        "id": "regenerate_route_inventory",
+        "layer": "a",
+        "description": "regenerate compat/api/upstream-routes.json"
+      }
+    ],
+    "validation": [
+      [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-api"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-db"
+      ]
+    ],
+    "escalation": null,
+    "mapping_coverage": 0.0,
+    "unresolved_questions": []
+  },
+  "branch": "port/run-f75136586-4559d21b4",
+  "base_commit": "3fe14c9de699d70e3622938229c893d04f820dc4",
+  "worktree": null,
+  "generated_files": [
+    "compat/api/upstream-routes.json"
+  ],
+  "patch_file": null,
+  "prompt_pack": null,
+  "attempts": [
+    {
+      "number": 0,
+      "kind": "initial",
+      "checks": [
+        {
+          "command": [
+            "cargo",
+            "fmt",
+            "--all",
+            "--check"
+          ],
+          "status": "passed",
+          "exit_code": 0,
+          "duration_ms": 321,
+          "output_tail": ""
+        },
+        {
+          "command": [
+            "cargo",
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings"
+          ],
+          "status": "passed",
+          "exit_code": 0,
+          "duration_ms": 2428,
+          "output_tail": "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.29s"
+        },
+        {
+          "command": [
+            "cargo",
+            "test",
+            "-p",
+            "coolify-api"
+          ],
+          "status": "passed",
+          "exit_code": 0,
+          "duration_ms": 8359,
+          "output_tail": "test serialize::tests::team_order_observed_on_reference ... ok\ntest input::tests::trims_and_nulls_and_merges_query ... ok\ntest input::tests::mirrors_validate_incoming_request ... ok\ntest validation::tests::boolean_messages ... ok\ntest fallback::tests::knows_upstream_routes ... ok\ntest validation::tests::nullable_skips_rules_but_absent_required_fails ... ok\ntest validation::tests::reproduces_reference_messages ... ok\n\ntest      Running tests/auth_chain.rs (./target/port/debug/deps\nrunning 9 tests\ntest authenti     Running tests/projects.rs (./target/port/debug/deps/projects-00200438f6292edc)\n     Running tests/route_inventory.rs (./target/port/debug/deps/route_inventory-98bbf52b5cd5223a)\n   Doc-tests coolify_api\nsabled_and_ip_allowlist ... ok\ntest abilities_are_enforced ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s\n\n\nrunning 6 tests\ntest read_only_mode_refuses_writes ... ok\ntest validation_messages_match_upstream ... ok\ntest environments ... ok\ntest project_lifecycle ... ok\ntest resources_block_deletion_unless_soft_deleted ... ok\ntest teams_are_token_scoped ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s\n\n\nrunning 2 tests\ntest coverage_summary ... ok\ntest ported_routes_match_upstream_inventory ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+        },
+        {
+          "command": [
+            "cargo",
+            "test",
+            "-p",
+            "coolify-db"
+          ],
+          "status": "passed",
+          "exit_code": 0,
+          "duration_ms": 8594,
+          "output_tail": "\nrunning 4 tests\ntest schema::tests::guard_decisions ... ok\ntest records::tests::non_timestamps_untouched ... ok\ntest records::tests::presents_like_laravel ... ok\ntest schema::tests::embedded_list_is_the_4_5_0_baseline ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.89s\n     Running unittests src/lib.rs (./target/port/debug/deps/coolify_db-3380b0ab3cbe6ee3)\n   Doc-tests coolify_db"
+        }
+      ],
+      "verdict": "validated",
+      "tamper_findings": []
+    }
+  ],
+  "verdict": "validated",
+  "recommended_action": "validated: open a draft PR; complete the listed layer C/D actions before merge",
+  "started_at": "2026-10-26T20:52:37Z",
+  "updated_at": "2026-10-26T20:52:57Z"
+}

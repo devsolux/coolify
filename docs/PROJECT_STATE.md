@@ -1,0 +1,49 @@
+# Project State
+
+Verify these claims against the repository before relying on them.
+
+## Release
+
+| | |
+|---|---|
+| Version | `1.0.0` (`Cargo.toml`, `[workspace.package]`) |
+| Takes over | Coolify 4.7.9, tag `v4.7.9` @ `fb4bf6a3671e423e02e93591cd339b80f008d4f3` (`coolify_domain::version::COOLIFY_VERSION`) |
+| Databases `boot` upgrades | Coolify 4.5.3 to 4.7.8; an older database is served read-only |
+| Upstream analysed and integrated up to | `fb4bf6a3…` (`migration/state.json`: `last_analyzed`, `last_integrated`) |
+| Toolchain | Rust 1.99.1 (`rust-toolchain.toml`) |
+
+## Where things are documented
+
+- What is ported, and how it was verified: [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md).
+- Where coolify-rs differs from Coolify: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
+- Contracts: [API_COMPATIBILITY.md](API_COMPATIBILITY.md), [DATABASE_COMPATIBILITY.md](DATABASE_COMPATIBILITY.md),
+  [SECURITY_MODEL.md](SECURITY_MODEL.md).
+- Upstream versions and captured artifacts: [UPSTREAM_BASELINE.md](UPSTREAM_BASELINE.md).
+- Architectural decisions: ADRs 0001–0014 in [decisions/](decisions/).
+- What changed in each release: [releases/](releases/).
+- Upstream migration runs: `migration/ledger/`.
+
+## Evidence (reproduce)
+
+```bash
+docker compose up -d --wait && ./scripts/testing-host-up.sh
+COOLIFY_RS_TEST_SSH=127.0.0.1:2223 COOLIFY_RS_TEST_SSH_KEY=compat/testing-host/secrets/id_ed25519 ./scripts/test.sh
+(cd frontend && npm ci && npm run check && npm run build)   # UI type check and build
+./scripts/reference-up.sh && ./scripts/reference-seed.sh    # official coollabsio/coolify:4.7.9 on 127.0.0.1:18000
+python3 compat/diff/differential.py --tokens compat/reference/secrets/tokens.json
+./scripts/verify-encrypter-interop.sh
+```
+
+Each script in `compat/diff/` says at the top what it needs and compares.
+
+## Open decisions
+
+1. Enabling an AI repair agent (`port.toml`, `[repair].agent_command`) is a security decision
+   (see [SECURITY_MODEL.md](SECURITY_MODEL.md)).
+
+## Local environment notes
+
+- Upstream mirror: `.upstream/coolify.git` (bare; `git fetch --deepen=N` for more history).
+- Reference stack: `docker compose -f compat/reference/compose.yaml down -v` removes it.
+- Dev Postgres: `docker compose down` (data on tmpfs).
+- Test logins for the reference instance: `compat/reference/secrets/ui-login.txt` (git-ignored, throwaway).

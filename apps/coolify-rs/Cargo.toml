@@ -1,0 +1,36 @@
+[package]
+name = "coolify-rs"
+description = "coolify-rs server: upstream-compatible Coolify API on an adopted Coolify database."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+clap.workspace = true
+coolify-api.workspace = true
+coolify-compat.workspace = true
+coolify-db.workspace = true
+coolify-domain.workspace = true
+coolify-jobs.workspace = true
+coolify-plugins.workspace = true
+coolify-remote.workspace = true
+mimalloc = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+coolify-db = { workspace = true, features = ["testing"] }
+sqlx.workspace = true
+
+[lints]
+workspace = true

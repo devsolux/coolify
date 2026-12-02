@@ -1,0 +1,49 @@
+coolify-rs
+Copyright 2026 the coolify-rs contributors
+
+This product is an independent Rust implementation of the behaviour and
+interfaces of Coolify (https://github.com/coollabsio/coolify), which is
+licensed under the Apache License, Version 2.0, copyright Andras Bacsai and
+the Coolify contributors.
+
+The following files are copied or generated from Coolify (Apache-2.0) and
+retain that license; they are unmodified unless noted:
+
+  crates/coolify-port/tests/fixtures/v4.5.0/api.php       (routes/api.php @ v4.5.0)
+  crates/coolify-port/tests/fixtures/v4.5.0/Kernel.php    (app/Http/Kernel.php @ v4.5.0)
+  compat/baseline/upstream-4.5.0-schema.sql               (pg_dump of the schema created by Coolify 4.5.0 migrations)
+  compat/baseline/upstream-4.5.0-migrations.sql           (migration names of Coolify 4.5.0)
+  compat/baseline/upstream-4.5.3-schema.sql               (pg_dump of the schema created by Coolify 4.5.3 migrations)
+  compat/baseline/upstream-4.5.3-migrations.sql           (migration names of Coolify 4.5.3)
+  CLOUDFLARE_RANGES in crates/coolify-api/src/ip.rs       (isCloudflareIp() list, bootstrap/helpers/shared.php)
+  compat/api/upstream-routes.json, compat/api/reference-route-list-4.5.0.json
+  compat/baseline/supported-migrations.txt                (generated from Coolify source)
+
+frontend/src/upstream/ contains files copied from Coolify main @ b5823c7:
+  css/app.css, css/fonts.css, css/utilities.css   (Apache-2.0, Copyright coolLabs Technologies; unmodified)
+  fonts/*.woff2                                    (Inter, Geist Sans, Geist Mono; SIL Open Font License 1.1,
+                                                    see fonts/OFL.txt; unmodified)
+  js/                                              (resources/js: the deploy and environment canvases;
+                                                    Apache-2.0; unmodified)
+frontend/src/upstream/reicons.ts is generated from resources/views/components/reicon.blade.php.
+templates/service-templates-latest.json is Coolify's one-click service catalogue (Apache-2.0), unmodified.
+scripts/install/ (install.sh, upgrade.sh, upgrade-postgres.sh, the Docker Compose files and env.production)
+is derived from Coolify's scripts and other/nightly files (Apache-2.0) and modified to install coolify-rs.
+
+Third-party code shipped with the web UI keeps its own license:
+  frontend/public/js/apexcharts.js                 (ApexCharts 3.49.1, MIT, (c) 2018-2024 ApexCharts)
+The npm and Cargo dependencies built into the binary and the image are listed in frontend/package-lock.json
+and Cargo.lock; each keeps its own license.
+frontend/public/svgs/{discord,telegram,slack,pushover}.svg are copied from Coolify's public/svgs
+(trademarks of their owners, used as navigation icons as upstream does).
+frontend/public/svgs/resources/*.svg (database and source logos) are copied from Coolify's
+public/svgs/resources; the logos are trademarks of their owners.
+The Svelte pages in frontend/src reproduce the markup of Coolify's Blade views.
+
+Validation messages, naming patterns and error strings reproduced in
+crates/coolify-api and crates/coolify-domain are taken from Coolify for
+API compatibility.
+
+"Coolify" is a trademark of its owners; this project is not affiliated with
+or endorsed by coolLabs and does not use Coolify branding or logos. The coolify-rs
+logo and wordmark are original.
