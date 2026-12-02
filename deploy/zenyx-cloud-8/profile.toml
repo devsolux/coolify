@@ -1,0 +1,107 @@
+# Reference server profile: Zenyx Cloud 8.
+#
+# [server] and [recommended] are facts and decisions. Everything under [expected] is generated: do not edit it by hand.
+# It was produced by database-deployer's own generators at the revision in [source], in an Ubuntu 24.04 container with
+# no network, from a copy without .env, with every value on auto and both engines on. A later revision means running
+# them again (compat/dbhost/regen-golden.sh once it exists).
+#
+# Names follow coolify-rs (compat/dbhost/name-map.toml): BACKUP_S3_* instead of STRATO_S3_*.
+
+schema = 1
+
+[server]
+provider = "Zenyx"
+plan = "Cloud 8"
+vcpu = 4
+ram_gb = 8
+ram_mb = 7923           # what the kernel reports (MemTotal); the sizing uses this, not 8192
+disk_gb = 150
+os = "Ubuntu 24.04 LTS"
+virtualization = "kvm"
+
+[source]
+project = "database-deployer"
+revision = "a917bde"
+environment = { DD_TOTAL_RAM_MB = "7923", DD_CPU_COUNT = "4", DD_DISK_GB = "150" }
+generators = ["scripts/capacity-plan.sh", "scripts/generate-mycnf.sh", "scripts/generate-pgconf.sh"]
+
+# Decisions for this server, pre-selected in "Make Database Host". Not generated.
+[recommended]
+mysql = true
+postgresql = true
+postgres_version = 18
+backup_local = true
+backup_s3 = true                                  # BACKUP_SERVER_DAYS auto then becomes 7
+backup_oncalendar = "*-*-* 02:00:00 UTC"
+maintenance_oncalendar = "Sun *-*-* 03:30:00 UTC"
+server_timezone = "UTC"
+
+# The deployer's acceptance rule (tests/run-static-checks.sh): a Cloud 8 leaves room for at least four Redis.
+[acceptance]
+min_left_for_redis_mb = 1000                      # strictly more than this
+min_redis_count = 4
+
+[expected.memory_mb]
+system = 600                                      # SYSTEM_MB: Docker, SSH, health checks
+mysql = 2270
+mysql_buffer_pool = 1920
+postgresql = 1738
+postgres_shared_buffers = 1188
+postgres_budget_connections = 50
+file_cache = 792
+left_for_redis = 2523
+redis_limit = 256                                 # REDIS_MEMORY_MB auto
+redis_count = 9
+
+[expected.sizing]
+swap_mb = 1980
+mysql_expected_databases = 66
+backup_server_days_with_s3 = 7
+backup_server_days_without_s3 = 14
+
+# The server's backup share is a third of what is left after the system, swap and the free 20%,
+# whatever the number of days, so it is the same with and without S3.
+[expected.disk_gb.backups_off_or_s3_only]
+system_images_swap = 12
+kept_free = 30
+backups_on_server = 0
+data = 108
+
+[expected.disk_gb.backups_on_server]
+system_images_swap = 12
+kept_free = 30
+backups_on_server = 36
+data = 72
+
+[expected.mycnf]
+max_connections = 108
+thread_cache_size = 35
+innodb_buffer_pool_size = "1920M"
+innodb_buffer_pool_instances = 1
+innodb_log_buffer_size = "16M"
+innodb_redo_log_capacity = "960M"
+innodb_purge_threads = 2
+table_definition_cache = 15200
+table_open_cache = 17075
+innodb_open_files = 17075
+open_files_limit = 65536
+temptable_max_ram = "480M"
+performance_schema = "OFF"
+performance_schema_digests_size = 10000
+
+[expected.postgresql_conf]
+max_connections = 175
+shared_buffers = "1188MB"
+effective_cache_size = "3565MB"
+work_mem = "9MB"
+maintenance_work_mem = "247MB"
+huge_pages = "try"
+max_worker_processes = 8
+max_parallel_workers = 4
+max_parallel_workers_per_gather = 2
+max_parallel_maintenance_workers = 2
+random_page_cost = "1.1"
+effective_io_concurrency = 200
+max_wal_size = "3GB"
+min_wal_size = "256MB"
+archive_timeout = 60
