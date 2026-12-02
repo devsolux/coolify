@@ -1,13 +1,14 @@
 name: release
 
-# A tag v<version> on main publishes the image ghcr.io/devsolux/coolify-rs:<version> (and :latest) for amd64
-# and arm64, and a GitHub release whose assets are the installer files. The installer's default address is
-# https://github.com/devsolux/coolify-rs/releases/latest/download, so the newest release is what new installs
-# and the Upgrade button get.
+# Started by hand on a release tag v<version> on main, never by pushing the tag: `make release VERSION=x.y.z`
+# tags main and starts it, `make release-publish VERSION=x.y.z` starts it again (or
+# `gh workflow run release.yml --ref v<version>`). It publishes the image ghcr.io/devsolux/coolify-rs:<version>
+# (and :latest) for amd64 and arm64, and a GitHub release whose assets are the installer files. The installer's
+# default address is https://github.com/devsolux/coolify-rs/releases/latest/download, so the newest release is
+# what new installs and the Upgrade button get.
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,6 +28,10 @@ jobs:
       - id: version
         name: tag, Cargo.toml, package.json, versions.json, release notes and branch agree
         run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::start the release on its tag: gh workflow run release.yml --ref v<version>"
+            exit 1
+          fi
           version="${GITHUB_REF_NAME#v}"
           listed=$(jq -r '.coolify.v4.version' scripts/install/versions.json)
           if [ "$version" != "$listed" ]; then

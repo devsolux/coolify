@@ -1,9 +1,9 @@
 name: ci
 
+# Started by hand only (`make github-ci`, or `gh workflow run ci.yml --ref main`). A push starts nothing, so
+# `make check` before every push is the gate.
 on:
-  push:
-    branches: [main, develop]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -98,10 +98,9 @@ jobs:
       - name: build container image
         run: docker build -t coolify-rs:ci .
 
-  # Weekly upstream tracking: analysis only (no generation, no credentials),
+  # Upstream tracking: analysis only (no generation, no credentials),
   # publishes the report as an artifact for human triage.
   upstream-analysis:
-    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
