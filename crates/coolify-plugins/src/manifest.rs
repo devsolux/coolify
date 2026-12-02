@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::PluginError;
 
-/// The plugin interface version this host implements (`coolify-rs:plugin@0.1.x`).
-pub const API_VERSION: &str = "0.1";
+/// The major version of the plugin interface this host implements (`coolify-rs:plugin@1.x`).
+pub const API_VERSION: &str = "1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -505,7 +505,7 @@ name = "Deploy stats"
 version = "1.2.3"
 description = "Counts deployments."
 license = "MIT"
-api = "0.1"
+api = "1"
 
 [capabilities]
 events = ["deployment.succeeded"]
@@ -540,7 +540,8 @@ deploy = true
                 "version = \"1.2\"",
                 "semantic version",
             ),
-            ("api = \"0.1\"", "api = \"0.2\"", "plugin interface"),
+            ("api = \"1\"", "api = \"0.1\"", "plugin interface"),
+            ("api = \"1\"", "api = \"2\"", "plugin interface"),
             (
                 "deployment.succeeded",
                 "deployment.exploded",

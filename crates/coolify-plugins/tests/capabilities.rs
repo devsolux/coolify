@@ -1,7 +1,7 @@
 //! The data capabilities of ADR 0011 (`resources`, `deploy`) against the real host, with recording stand-ins
 //! for the REST API: imports need their grant, the team always comes from the call, deploy needs the
-//! team's consent and is rate limited. Also: 0.1.0 components still load on the 0.1.1 host, and the
-//! portability check of ADR 0012. `crates/coolify-api/tests/plugin_capabilities.rs` runs the same plugins
+//! team's consent and is rate limited. Also: components import the 1.0.0 interfaces, and the portability
+//! check of ADR 0012. `crates/coolify-api/tests/plugin_capabilities.rs` runs the same plugins
 //! against the real API code.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -42,7 +42,7 @@ fn manifest(id: &str, caps: Capabilities) -> Manifest {
     Manifest {
         id: id.into(),
         name: "Test".into(),
-        version: "0.1.0".into(),
+        version: "1.0.0".into(),
         description: "A test plugin.".into(),
         license: "Apache-2.0".into(),
         source: None,
@@ -140,8 +140,8 @@ async fn data_capabilities_need_their_grant() {
     let tdb = TestDb::new("").await;
     let (host, _) = host(&tdb, Limits::default()).await;
     let cases: [(&[&str], bool, &str); 2] = [
-        (&[], true, "coolify-rs:plugin/resources@0.1."),
-        (&["applications"], false, "coolify-rs:plugin/deploy@0.1."),
+        (&[], true, "coolify-rs:plugin/resources@1."),
+        (&["applications"], false, "coolify-rs:plugin/deploy@1."),
     ];
     for (kinds, deploy, refused) in cases {
         let err = host
@@ -172,7 +172,7 @@ async fn data_capabilities_need_their_grant() {
             .await
             .unwrap_err()
             .to_string()
-            .contains("coolify-rs:plugin/resources@0.1.")
+            .contains("coolify-rs:plugin/resources@1.")
     );
     host.install(m, &wasm("inventory"), "file", false, None)
         .await
@@ -475,115 +475,32 @@ async fn deploy_consent_needs_the_capability() {
     tdb.drop_db().await;
 }
 
-/// `coolify-rs:plugin@0.1.1` components, built before `config` existed, load and run on the 0.1.2 host, with
-/// `resources` (which 0.1.1 added) answered as before.
+/// Components built with the SDK import the `coolify-rs:plugin@1.0.0` interfaces, which `check_imports`
+/// links on this 1.x host. A component from before 1.0.0 imports `@0.1.x` and is refused (see the unit
+/// test of `check_imports`).
 #[tokio::test]
-async fn components_built_for_0_1_1_still_load() {
-    let tdb = TestDb::new("").await;
-    let (host, recorder) = host(&tdb, Limits::default()).await;
-    let id = "test/compat-0-1-1";
-    let caps = Capabilities {
-        events: vec!["deployment.failed".into()],
-        storage: true,
-        routes: true,
-        resources: vec!["applications".into()],
-        ..Default::default()
-    };
-    let wasm = wasm("compat_0_1_1");
-    let imports = imports_of(&wasm);
+async fn components_import_the_1_0_0_interfaces() {
+    let imports = imports_of(&wasm("hostile"));
+    let ours: Vec<&String> = imports
+        .iter()
+        .filter(|i| i.starts_with("coolify-rs:plugin/"))
+        .collect();
     assert!(
-        imports
-            .iter()
-            .any(|i| i == "coolify-rs:plugin/resources@0.1.1"),
+        ours.iter()
+            .any(|i| *i == "coolify-rs:plugin/resources@1.0.0"),
         "{imports:?}"
     );
-    host.install(manifest(id, caps), &wasm, "file", false, None)
-        .await
-        .unwrap();
-    host.set_team(id, 4, true, None).await.unwrap();
-    host.call_event(
-        id,
-        Event {
-            kind: "deployment.failed".into(),
-            version: 1,
-            team_id: 4,
-            payload: "{}".into(),
-        },
-    )
-    .await
-    .unwrap();
-    let r = host
-        .handle_request(id, caller(4), request("GET", "/", ""))
-        .await
-        .unwrap();
-    let text = String::from_utf8_lossy(&r.body).into_owned();
-    assert!(text.starts_with("4 deployment.failed {"), "{text}");
-    assert_eq!(
-        recorder.reads.lock().unwrap().as_slice(),
-        [(4, ResourceQuery::All(ResourceKind::Applications))]
-    );
-    let (again, _) = self::host(&tdb, Limits::default()).await;
-    assert_eq!(again.loaded_ids(), [id]);
-    tdb.drop_db().await;
+    assert!(ours.iter().all(|i| i.ends_with("@1.0.0")), "{imports:?}");
 }
 
 /// The component's imports, as the host's check sees them.
 fn imports_of(wasm: &[u8]) -> Vec<String> {
     let host = Host::detached(Settings::default()).unwrap();
-    let caps = Capabilities {
-        events: vec!["deployment.failed".into()],
-        storage: true,
-        routes: true,
-        resources: vec!["applications".into()],
-        ..Default::default()
-    };
-    host.load_detached(manifest("test/imports", caps), wasm)
-        .unwrap()
-}
-
-/// `coolify-rs:plugin@0.1.0` components, built before `resources` and `deploy` existed, load and run on the
-/// current host: wasmtime resolves `@0.1.0` imports to the current 0.1.x interfaces.
-#[tokio::test]
-async fn components_built_for_0_1_0_still_load() {
-    let tdb = TestDb::new("").await;
-    let (host, _) = host(&tdb, Limits::default()).await;
-    let id = "test/compat";
-    let caps = Capabilities {
-        events: vec!["deployment.failed".into()],
-        storage: true,
-        routes: true,
-        ..Default::default()
-    };
-    host.install(
-        manifest(id, caps),
-        &wasm("compat_0_1_0"),
-        "file",
-        false,
-        None,
+    host.load_detached(
+        manifest("test/imports", hostile(&["applications"], true)),
+        wasm,
     )
-    .await
-    .unwrap();
-    host.set_team(id, 4, true, None).await.unwrap();
-    host.call_event(
-        id,
-        Event {
-            kind: "deployment.failed".into(),
-            version: 1,
-            team_id: 4,
-            payload: "{}".into(),
-        },
-    )
-    .await
-    .unwrap();
-    let r = host
-        .handle_request(id, caller(4), request("GET", "/", ""))
-        .await
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&r.body), "4 deployment.failed");
-    // It still loads when the host starts again.
-    let (again, _) = self::host(&tdb, Limits::default()).await;
-    assert_eq!(again.loaded_ids(), [id]);
-    tdb.drop_db().await;
+    .unwrap()
 }
 
 #[tokio::test]

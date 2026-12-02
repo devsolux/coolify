@@ -333,7 +333,7 @@ async fn config_needs_declared_settings() {
         .await
         .unwrap_err()
         .to_string();
-    assert!(err.contains("coolify-rs:plugin/config@0.1."), "{err}");
+    assert!(err.contains("coolify-rs:plugin/config@1."), "{err}");
     assert!(
         coolify_plugins::store::find(host.db(), ID)
             .await
@@ -402,7 +402,7 @@ async fn updates_reconcile_and_uninstall_deletes() {
     // Version 2: `topic` is gone, `server` turned secret, `token` is no longer secret, and `high` is no
     // longer a priority.
     let mut v2 = manifest(ID);
-    v2.version = "0.2.0".into();
+    v2.version = "1.1.0".into();
     v2.settings.retain(|s| s.key != "topic");
     for s in &mut v2.settings {
         match s.key.as_str() {

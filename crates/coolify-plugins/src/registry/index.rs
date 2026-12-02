@@ -314,7 +314,7 @@ pub(crate) mod tests {
                 "version": version,
                 "description": "Counts deployments.",
                 "license": "MIT",
-                "api": "0.1",
+                "api": "1",
                 "capabilities": caps,
             }),
         }
@@ -396,7 +396,7 @@ pub(crate) mod tests {
     #[test]
     fn incompatible_versions_do_not_break_the_index() {
         let mut newer = release("acme/deploy-stats", "2.0.0", serde_json::json!({}));
-        newer.manifest["api"] = "0.2".into();
+        newer.manifest["api"] = "2".into();
         let mut unknown_cap = release("acme/deploy-stats", "1.5.0", serde_json::json!({}));
         unknown_cap.manifest["capabilities"]["servers"] = true.into();
         let i = Index::parse(

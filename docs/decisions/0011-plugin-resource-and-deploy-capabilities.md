@@ -15,7 +15,7 @@ why.
 
 ## Decision
 
-Two new capabilities, each one WIT interface, added to the plugin interface as `coolify-rs:plugin@0.1.1`.
+Two new capabilities, each one WIT interface of the plugin interface (`coolify-rs:plugin@1.0.0`).
 
 ### 1. What every call already guarantees
 
@@ -162,10 +162,9 @@ endpoint, not as a shell.
 
 ### 7. Interface version
 
-The WIT package becomes `coolify-rs:plugin@0.1.1`. The change is additive: two interfaces, nothing
-removed or changed. wasmtime resolves a component's `@0.1.0` imports to the host's `@0.1.1` interfaces,
-and `check_imports` accepts any `0.1.x`. `plugins/testing/compat-0-1-0` is built against a frozen copy of
-the 0.1.0 interface and proves on every test run that 0.1.0 components still load and run.
+`resources` and `deploy` are part of `coolify-rs:plugin@1.0.0`. wasmtime resolves a component's `@1.x`
+imports to the host's 1.x interfaces, and `check_imports` accepts any `1.x`, so a later minor version that
+adds an interface leaves components built for 1.0.0 working.
 
 ## Consequences
 

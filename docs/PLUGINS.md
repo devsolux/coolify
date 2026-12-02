@@ -5,7 +5,8 @@ own data and serve its own API routes, and it can do only what its manifest asks
 [ADR 0010](decisions/0010-plugins.md) explains the design and the security model.
 
 The interface is [`crates/coolify-plugins/wit/plugin.wit`](../crates/coolify-plugins/wit/plugin.wit)
-(`coolify-rs:plugin@0.1.2`; components built for 0.1.0 and 0.1.1 load unchanged). Any language that can build a WebAssembly component can implement it. This
+(`coolify-rs:plugin@1.0.0`; a minor version only adds, so a component built for 1.0.0 loads on every 1.x).
+Any language that can build a WebAssembly component can implement it. This
 guide uses Rust and the SDK in [`plugins/sdk-rust`](../plugins/sdk-rust).
 
 ## First-party plugins
@@ -65,11 +66,11 @@ Next to the component, `plugin.toml` says who the plugin is and what it needs:
 ```toml
 id = "acme/deploy-stats"          # publisher/name; the publisher owns the source repository
 name = "Deploy stats"
-version = "0.1.0"
+version = "1.0.0"
 description = "Counts successful and failed deployments per team."
 license = "Apache-2.0"
 source = "https://github.com/acme/deploy-stats"
-api = "0.1"                       # the plugin interface version
+api = "1"                         # the major version of the plugin interface
 
 [capabilities]
 events = ["deployment.succeeded", "deployment.failed"]
@@ -586,7 +587,7 @@ plugin that is not installed.
 {
   "id": "coolify-rs/deploy-stats",
   "name": "Deploy stats",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Counts successful and failed deployments per team and serves the totals.",
   "license": "Apache-2.0",
   "source": "https://github.com/devsolux/coolify-rs/tree/main/plugins/examples/deploy-stats",
@@ -619,23 +620,23 @@ plugin that is not installed.
       "description": "Counts successful and failed deployments per team and serves the totals.",
       "license": "Apache-2.0",
       "source": "https://github.com/devsolux/coolify-rs",
-      "latest_version": "0.2.0",
+      "latest_version": "1.1.0",
       "capabilities": ["events: deployment.succeeded, deployment.failed", "storage", "routes"],
       "verified": true,
-      "installed_version": "0.1.0",
+      "installed_version": "1.0.0",
       "installed_yanked": false,
       "update_available": true,
       "update_requires_approval": true,
       "pending_update": {
-        "version": "0.2.0",
+        "version": "1.1.0",
         "capabilities": ["events: deployment.succeeded, deployment.failed", "storage", "routes"],
         "added": ["events: deployment.failed"],
         "found_at": "2026-11-06T12:01:00Z"
       },
       "revoked": null,
       "versions": [
-        {"version": "0.2.0", "yanked": false, "compatible": true, "capabilities": ["…"]},
-        {"version": "0.1.0", "yanked": false, "compatible": true, "capabilities": ["…"]}
+        {"version": "1.1.0", "yanked": false, "compatible": true, "capabilities": ["…"]},
+        {"version": "1.0.0", "yanked": false, "compatible": true, "capabilities": ["…"]}
       ]
     }
   ]
@@ -680,7 +681,7 @@ A missing or different `grant` on install, or an update that needs approval, ans
 {
   "message": "Approve the plugin's capabilities by sending them back as grant.",
   "id": "coolify-rs/deploy-stats",
-  "version": "0.2.0",
+  "version": "1.1.0",
   "capabilities": ["events: deployment.succeeded, deployment.failed", "storage", "routes"],
   "added": ["events: deployment.failed"],
   "pending_update": true

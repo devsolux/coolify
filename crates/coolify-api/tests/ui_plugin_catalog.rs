@@ -146,7 +146,7 @@ impl Registry {
                 "version": version,
                 "description": "Counts deployments.",
                 "license": "Apache-2.0",
-                "api": "0.1",
+                "api": "1",
                 "capabilities": {"events": events, "storage": true, "routes": true},
             }),
         }
@@ -239,7 +239,7 @@ async fn catalogue_install_update_and_revocation_through_the_session() {
     );
 
     // Refresh: CSRF, admins only, then the verified index.
-    registry.publish(vec![registry.release("0.1.0", V1)], None);
+    registry.publish(vec![registry.release("1.0.0", V1)], None);
     let (s, _) = root.send(&h, "POST", REFRESH, None, false).await;
     assert_eq!(s.as_u16(), 419);
     let (s, _) = alice.post(&h, REFRESH, json!({})).await;
@@ -258,14 +258,14 @@ async fn catalogue_install_update_and_revocation_through_the_session() {
             &e["capabilities"],
             &e["installed_version"]
         ),
-        (&json!(ID), &json!("0.1.0"), &grant(V1), &Value::Null)
+        (&json!(ID), &json!("1.0.0"), &grant(V1), &Value::Null)
     );
 
     // Install asks for the grant first, then installs a verified plugin.
     let (s, need) = root.post(&h, INSTALL, json!({"id": ID})).await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{need}");
     assert_eq!(need["capabilities"], grant(V1));
-    assert_eq!(need["version"], "0.1.0");
+    assert_eq!(need["version"], "1.0.0");
     assert_eq!(
         need["added"].as_array().unwrap().len(),
         3,
@@ -275,13 +275,13 @@ async fn catalogue_install_update_and_revocation_through_the_session() {
         .post(
             &h,
             INSTALL,
-            json!({"id": ID, "version": "0.1.0", "grant": grant(V1)}),
+            json!({"id": ID, "version": "1.0.0", "grant": grant(V1)}),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{p}");
     assert_eq!(
         (&p["origin"], &p["verified"], &p["version"]),
-        (&json!("registry"), &json!(true), &json!("0.1.0"))
+        (&json!("registry"), &json!(true), &json!("1.0.0"))
     );
     assert_eq!(p["panels"], json!([]));
     let (s, again) = root
@@ -293,7 +293,7 @@ async fn catalogue_install_update_and_revocation_through_the_session() {
 
     // An update that asks for more waits for approval of exactly what it adds.
     registry.publish(
-        vec![registry.release("0.1.0", V1), registry.release("0.2.0", V2)],
+        vec![registry.release("1.0.0", V1), registry.release("1.1.0", V2)],
         None,
     );
     let (_, refreshed) = root.post(&h, REFRESH, json!({})).await;
@@ -311,14 +311,14 @@ async fn catalogue_install_update_and_revocation_through_the_session() {
         StatusCode::FORBIDDEN
     );
     let (s, p) = root
-        .post(&h, UPDATE, json!({"version": "0.2.0", "grant": grant(V2)}))
+        .post(&h, UPDATE, json!({"version": "1.1.0", "grant": grant(V2)}))
         .await;
     assert_eq!(s, StatusCode::OK, "{p}");
-    assert_eq!(p["version"], "0.2.0");
+    assert_eq!(p["version"], "1.1.0");
 
     // Revocation switches it off with the registry's reason, which the settings page shows.
     registry.publish(
-        vec![registry.release("0.1.0", V1), registry.release("0.2.0", V2)],
+        vec![registry.release("1.0.0", V1), registry.release("1.1.0", V2)],
         Some("Sends data to a third party."),
     );
     let (_, refreshed) = root.post(&h, REFRESH, json!({})).await;

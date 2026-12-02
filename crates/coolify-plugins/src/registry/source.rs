@@ -93,13 +93,13 @@ mod tests {
 
     pub(crate) const FILE: &str = r#"
 [[versions]]
-version = "0.1.0"
+version = "1.0.0"
 source = "https://github.com/acme/deploy-stats"
 commit = "0123456789abcdef0123456789abcdef01234567"
 toolchain = "rust 1.99.1"
 builder = "docker.io/library/rust:1.99.1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-url = "https://github.com/acme/deploy-stats/releases/download/v0.1.0/deploy_stats.wasm"
+url = "https://github.com/acme/deploy-stats/releases/download/v1.0.0/deploy_stats.wasm"
 
 [versions.build]
 command = "cargo build --release --locked --target wasm32-wasip2"
@@ -108,10 +108,10 @@ artifact = "target/wasm32-wasip2/release/deploy_stats.wasm"
 [versions.manifest]
 id = "acme/deploy-stats"
 name = "Deploy stats"
-version = "0.1.0"
+version = "1.0.0"
 description = "Counts deployments."
 license = "MIT"
-api = "0.1"
+api = "1"
 
 [versions.manifest.capabilities]
 events = ["deployment.succeeded"]
@@ -149,7 +149,7 @@ storage = true
         assert_eq!(index.plugins[0].id, "acme/deploy-stats");
         assert_eq!(Index::parse(&index.to_bytes()).unwrap(), index);
 
-        let newer = FILE.replace("api = \"0.1\"", "api = \"0.9\"");
+        let newer = FILE.replace("api = \"1\"", "api = \"2\"");
         std::fs::write(acme.join("deploy-stats.toml"), newer).unwrap();
         let err = build_index(dir.path(), now).unwrap_err();
         assert!(err.contains("plugin interface"), "{err}");

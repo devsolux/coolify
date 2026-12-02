@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "alerts"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde",
@@ -24,22 +24,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "compat-0-1-0"
-version = "0.1.0"
-dependencies = [
- "wit-bindgen",
-]
-
-[[package]]
-name = "compat-0-1-1"
-version = "0.1.0"
-dependencies = [
- "wit-bindgen",
-]
-
-[[package]]
 name = "configured"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde_json",
@@ -47,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-rs-plugin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -56,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "delivery-metrics"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde",
@@ -65,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "deploy-board"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde",
@@ -74,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "deploy-chains"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde",
@@ -83,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "deploy-stats"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde",
@@ -113,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "healthchecks"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde",
@@ -128,7 +114,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hostile"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde_json",
@@ -154,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "inventory"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "coolify-rs-plugin",
  "serde_json",

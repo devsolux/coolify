@@ -143,7 +143,7 @@ impl Registry {
                 "version": version,
                 "description": "Counts deployments.",
                 "license": "Apache-2.0",
-                "api": "0.1",
+                "api": "1",
                 "capabilities": {"events": events, "storage": true, "routes": true},
             }),
         }
@@ -182,7 +182,7 @@ async fn catalogue_and_install_need_an_instance_admin_and_a_grant() {
             r#"{"message":"the plugin registry has not been fetched yet; refresh the catalogue first"}"#,
         );
 
-    registry.publish(vec![registry.release("0.1.0", V1)], None);
+    registry.publish(vec![registry.release("1.0.0", V1)], None);
     for token in ["acme_owner_root", "root_read"] {
         let r = h.call("POST", REFRESH, Some(token), None).await;
         assert_eq!(r.status, 403, "{token}: {}", r.body);
@@ -201,14 +201,14 @@ async fn catalogue_and_install_need_an_instance_admin_and_a_grant() {
     assert_eq!(c["index"]["key_id"], signing::DEV_KEY_ID);
     let e = &c["plugins"][0];
     assert_eq!(e["id"], ID);
-    assert_eq!(e["latest_version"], "0.1.0");
+    assert_eq!(e["latest_version"], "1.0.0");
     assert_eq!(e["capabilities"], grant(V1));
     assert_eq!(e["verified"], true);
     assert_eq!(e["installed_version"], Value::Null);
     assert_eq!(e["update_available"], false);
     assert_eq!(e["pending_update"], Value::Null);
     assert_eq!(e["revoked"], Value::Null);
-    assert_eq!(e["versions"][0]["version"], "0.1.0");
+    assert_eq!(e["versions"][0]["version"], "1.0.0");
     assert_eq!(e["versions"][0]["yanked"], false);
 
     let r = h
@@ -226,7 +226,7 @@ async fn catalogue_and_install_need_an_instance_admin_and_a_grant() {
     assert_eq!(r.status, 422, "{}", r.body);
     let need = r.json();
     assert_eq!(need["capabilities"], grant(V1));
-    assert_eq!(need["version"], "0.1.0");
+    assert_eq!(need["version"], "1.0.0");
     assert!(
         coolify_plugins::store::find(&h.tdb.db, ID)
             .await
@@ -246,7 +246,7 @@ async fn catalogue_and_install_need_an_instance_admin_and_a_grant() {
     let p = r.json();
     assert_eq!(p["origin"], "registry");
     assert_eq!(p["verified"], true);
-    assert_eq!(p["version"], "0.1.0");
+    assert_eq!(p["version"], "1.0.0");
 
     let r = h
         .call(
@@ -262,7 +262,7 @@ async fn catalogue_and_install_need_an_instance_admin_and_a_grant() {
         .await;
     assert_eq!(r.status, 404, "{}", r.body);
     let c = h.call("GET", CATALOG, ADMIN, None).await.json();
-    assert_eq!(c["plugins"][0]["installed_version"], "0.1.0");
+    assert_eq!(c["plugins"][0]["installed_version"], "1.0.0");
     h.tdb.drop_db().await;
 }
 
@@ -270,7 +270,7 @@ async fn catalogue_and_install_need_an_instance_admin_and_a_grant() {
 async fn updates_wait_for_approval_and_revocation_switches_off() {
     let registry = Registry::start().await;
     let h = Harness::with_plugin_registry(false, registry.url("/dist")).await;
-    let v1 = registry.release("0.1.0", V1);
+    let v1 = registry.release("1.0.0", V1);
     registry.publish(vec![v1.clone()], None);
     h.call("POST", REFRESH, ADMIN, None).await;
     let r = h
@@ -287,14 +287,14 @@ async fn updates_wait_for_approval_and_revocation_switches_off() {
     assert_eq!(r.status, 409, "{}", r.body);
 
     // A version that asks for one more event kind.
-    let v2 = registry.release("0.2.0", V2);
+    let v2 = registry.release("1.1.0", V2);
     registry.publish(vec![v1.clone(), v2.clone()], None);
     let refreshed = h.call("POST", REFRESH, ADMIN, None).await.json();
     assert_eq!(refreshed["pending_updates"], json!([ID]));
     let e = &h.call("GET", CATALOG, ADMIN, None).await.json()["plugins"][0];
     assert_eq!(e["update_available"], true);
     assert_eq!(e["update_requires_approval"], true);
-    assert_eq!(e["pending_update"]["version"], "0.2.0");
+    assert_eq!(e["pending_update"]["version"], "1.1.0");
     assert_eq!(
         e["pending_update"]["added"],
         json!(["events: deployment.failed"])
@@ -316,17 +316,17 @@ async fn updates_wait_for_approval_and_revocation_switches_off() {
             None,
         )
         .await;
-    assert_eq!(installed.json()["version"], "0.1.0");
+    assert_eq!(installed.json()["version"], "1.0.0");
 
     let r = h
         .call("POST", UPDATE, ADMIN, Some(json!({"grant": grant(V2)})))
         .await;
     assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!(r.json()["version"], "0.2.0");
+    assert_eq!(r.json()["version"], "1.1.0");
     assert_eq!(r.json()["capabilities"], grant(V2));
     let e = &h.call("GET", CATALOG, ADMIN, None).await.json()["plugins"][0];
     assert_eq!(e["pending_update"], Value::Null);
-    assert_eq!(e["installed_version"], "0.2.0");
+    assert_eq!(e["installed_version"], "1.1.0");
 
     // Revoked: switched off with the reason, and it stays off.
     registry.publish(vec![v1, v2], Some("leaks deployment URLs"));
@@ -370,7 +370,7 @@ async fn updates_wait_for_approval_and_revocation_switches_off() {
 async fn tampered_downloads_are_bad_gateway() {
     let registry = Registry::start().await;
     let h = Harness::with_plugin_registry(false, registry.url("/dist")).await;
-    let mut v1 = registry.release("0.1.0", V1);
+    let mut v1 = registry.release("1.0.0", V1);
     v1.sha256 = "0".repeat(64);
     registry.publish(vec![v1], None);
     h.call("POST", REFRESH, ADMIN, None).await;

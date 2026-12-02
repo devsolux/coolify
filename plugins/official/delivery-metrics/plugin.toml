@@ -1,11 +1,11 @@
 id = "coolify-rs/delivery-metrics"
 name = "Delivery metrics"
-version = "0.1.0"
+version = "1.0.0"
 description = "The four DORA metrics per team and per application, with CSV exports of metrics, deployments and inventory."
 license = "Apache-2.0"
 source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/official/delivery-metrics"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
-api = "0.1"
+api = "1"
 
 [capabilities]
 # Only deployments: application.status_changed can't tell an outage from a deliberate stop (README).

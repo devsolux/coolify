@@ -912,7 +912,8 @@ pub(crate) fn check_imports(
     let mut refused = Vec::new();
     for name in imports {
         let (interface, version) = name.split_once('@').unwrap_or((name.as_str(), ""));
-        let ours = |i: &str| interface == i && version.starts_with("0.1.");
+        // Wasmtime links any 1.x import to this host's 1.x interfaces; other majors are not ours.
+        let ours = |i: &str| interface == i && version.starts_with("1.");
         let ok = ALWAYS.iter().any(|i| ours(i))
             || WASI.iter().any(|w| interface.starts_with(w))
             || (granted.storage && ours("coolify-rs:plugin/storage"))
@@ -1282,18 +1283,18 @@ mod tests {
     fn imports_must_be_granted() {
         let none = Capabilities::default();
         let base = names(&[
-            "coolify-rs:plugin/types@0.1.0",
-            "coolify-rs:plugin/log@0.1.0",
+            "coolify-rs:plugin/types@1.0.0",
+            "coolify-rs:plugin/log@1.0.0",
             "wasi:cli/environment@0.2.6",
             "wasi:io/streams@0.2.6",
         ]);
         assert!(check_imports(&base, &none, false).is_ok());
 
-        let with_storage = [base.clone(), names(&["coolify-rs:plugin/storage@0.1.0"])].concat();
+        let with_storage = [base.clone(), names(&["coolify-rs:plugin/storage@1.0.0"])].concat();
         let err = check_imports(&with_storage, &none, false)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("coolify-rs:plugin/storage@0.1.0"), "{err}");
+        assert!(err.contains("coolify-rs:plugin/storage@1.0.0"), "{err}");
         let granted = Capabilities {
             storage: true,
             ..Default::default()
@@ -1301,8 +1302,8 @@ mod tests {
         assert!(check_imports(&with_storage, &granted, false).is_ok());
 
         let data = names(&[
-            "coolify-rs:plugin/resources@0.1.1",
-            "coolify-rs:plugin/deploy@0.1.1",
+            "coolify-rs:plugin/resources@1.0.0",
+            "coolify-rs:plugin/deploy@1.0.0",
         ]);
         let err = check_imports(&data, &granted, true)
             .unwrap_err()
@@ -1316,12 +1317,12 @@ mod tests {
         assert!(check_imports(&data, &with_data, false).is_ok());
 
         // `config` is not a capability: any grant is enough, but only with settings in the manifest.
-        let config = names(&["coolify-rs:plugin/config@0.1.2"]);
+        let config = names(&["coolify-rs:plugin/config@1.0.0"]);
         let err = check_imports(&config, &with_data, false)
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("coolify-rs:plugin/config@0.1.2") && err.contains("[[settings]]"),
+            err.contains("coolify-rs:plugin/config@1.0.0") && err.contains("[[settings]]"),
             "{err}"
         );
         assert!(check_imports(&config, &none, true).is_ok());
@@ -1329,8 +1330,10 @@ mod tests {
         for bad in [
             "wasi:sockets/tcp@0.2.6",
             "wasi:http/outgoing-handler@0.2.6",
-            "coolify-rs:plugin/storage@1.0.0",
-            "coolify-rs:plugin/config@1.0.0",
+            "coolify-rs:plugin/storage@2.0.0",
+            "coolify-rs:plugin/config@2.0.0",
+            "coolify-rs:plugin/types@0.1.2",
+            "coolify-rs:plugin/storage@0.1.0",
             "evil:host/everything",
         ] {
             let err = check_imports(&names(&[bad]), &granted, true)

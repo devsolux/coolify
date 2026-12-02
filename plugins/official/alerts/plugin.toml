@@ -1,11 +1,11 @@
 id = "coolify-rs/alerts"
 name = "Alerts"
-version = "0.1.0"
+version = "1.0.0"
 description = "Sends failed deployments, backups, scheduled tasks, unreachable servers and expiring certificates to ntfy, Google Chat, PagerDuty or Opsgenie."
 license = "Apache-2.0"
 source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/official/alerts"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
-api = "0.1"
+api = "1"
 
 [capabilities]
 # The successes are there to resolve the incidents the failures opened, and for teams that ask for them.

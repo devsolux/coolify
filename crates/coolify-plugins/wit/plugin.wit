@@ -6,9 +6,9 @@
 /// `deploy` deploys that team's applications only, and `config` reads that team's settings only. No function
 /// takes a team: the host knows it from the call.
 ///
-/// 0.1.1 added `resources` and `deploy` (ADR 0011), 0.1.2 added `config` (ADR 0014). Components built against
-/// 0.1.0 and 0.1.1 load unchanged.
-package coolify-rs:plugin@0.1.2;
+/// The version follows Semantic Versioning: a minor version only adds, so a component built against 1.0.0
+/// loads on every 1.x host.
+package coolify-rs:plugin@1.0.0;
 
 interface types {
     /// Something coolify-rs announced, as `notifications` would deliver it to the team.

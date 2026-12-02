@@ -36,7 +36,7 @@ fn manifest(id: &str, caps: Capabilities) -> Manifest {
     Manifest {
         id: id.into(),
         name: "Test".into(),
-        version: "0.1.0".into(),
+        version: "1.0.0".into(),
         description: "A test plugin.".into(),
         license: "Apache-2.0".into(),
         source: None,
@@ -203,7 +203,7 @@ async fn refuses_components_that_import_more_than_granted() {
         .to_string();
     for interface in ["storage", "http", "resources", "deploy"] {
         assert!(
-            err.contains(&format!("coolify-rs:plugin/{interface}@0.1.")),
+            err.contains(&format!("coolify-rs:plugin/{interface}@1.")),
             "{err}"
         );
     }

@@ -18,9 +18,11 @@ decide the plugin model, capabilities, provider plugins, UI panels, and settings
 - **Host:** `crates/coolify-plugins`, using wasmtime with the component model. `runtime.rs` owns the
   engine, `StoreLimits` (memory and tables), epoch deadlines, and the wall-clock timeout. `egress.rs`
   owns the HTTP allow-list, `manifest.rs` the manifest, and `registry*` the signed registry.
-- **Interface:** `crates/coolify-plugins/wit/plugin.wit` (`coolify-rs:plugin@0.1.2`). Components built
-  against 0.1.0 and 0.1.1 must load unchanged; `plugins/testing/compat-0-1-0` and `compat-0-1-1` hold
-  those old interfaces and prove it.
+- **Interface:** `crates/coolify-plugins/wit/plugin.wit` (`coolify-rs:plugin@1.0.0`). It follows
+  Semantic Versioning: a minor version only adds, and components built against an earlier 1.x must load
+  unchanged. When you add to it, bump the minor version and freeze a copy of the previous interface in a
+  `plugins/testing/` fixture whose test proves those components still load. A breaking change is a new
+  major version and needs an ADR.
 - **Guests:** the `plugins/` workspace, separate from the server workspace and built with
   `--target wasm32-wasip2`. It holds `sdk-rust` (the SDK), `official/*` (first-party), `examples/*`,
   and `testing/*` (fixtures, including `hostile`, which must stay contained).

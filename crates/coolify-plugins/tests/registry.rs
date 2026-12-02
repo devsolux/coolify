@@ -130,7 +130,7 @@ impl Server {
                 "version": version,
                 "description": "Counts deployments.",
                 "license": "Apache-2.0",
-                "api": "0.1",
+                "api": "1",
                 "capabilities": caps,
             }),
         }
@@ -169,7 +169,7 @@ fn grant(caps: &serde_json::Value) -> Vec<String> {
         description: "x".into(),
         license: "MIT".into(),
         source: None,
-        api: "0.1".into(),
+        api: "1".into(),
         capabilities: m,
         settings: Vec::new(),
     }
@@ -236,7 +236,7 @@ async fn installs_verified_components_from_a_signed_index() {
     assert!(matches!(err, RegistryError::NoIndex), "{err}");
 
     server.publish(
-        &index(vec![server.release("0.1.0", &component, caps_v1())], None),
+        &index(vec![server.release("1.0.0", &component, caps_v1())], None),
         &dev_secret(),
     );
     let refreshed = registry::refresh(&host).await.unwrap();
@@ -253,7 +253,7 @@ async fn installs_verified_components_from_a_signed_index() {
             capabilities,
             ..
         } => {
-            assert_eq!(version, "0.1.0");
+            assert_eq!(version, "1.0.0");
             assert_eq!(capabilities, grant(&caps_v1()));
         }
         e => panic!("{e}"),
@@ -271,7 +271,7 @@ async fn installs_verified_components_from_a_signed_index() {
         .unwrap();
     assert_eq!(installed.origin, "registry");
     assert!(installed.verified);
-    assert_eq!(installed.version, "0.1.0");
+    assert_eq!(installed.version, "1.0.0");
     host.set_team(ID, 1, true, Some(1)).await.unwrap();
     let r = host.handle_request(ID, caller(), stats()).await.unwrap();
     assert_eq!(r.status, 200);
@@ -287,8 +287,8 @@ async fn installs_verified_components_from_a_signed_index() {
     let catalog = registry::catalog(&host).await.unwrap();
     assert_eq!(catalog.index.unwrap().key_id, signing::DEV_KEY_ID);
     let e = &catalog.plugins[0];
-    assert_eq!(e.installed_version.as_deref(), Some("0.1.0"));
-    assert_eq!(e.latest_version.as_deref(), Some("0.1.0"));
+    assert_eq!(e.installed_version.as_deref(), Some("1.0.0"));
+    assert_eq!(e.latest_version.as_deref(), Some("1.0.0"));
     assert!(!e.update_available);
     tdb.drop_db().await;
 }
@@ -299,11 +299,11 @@ async fn components_must_match_the_index() {
     let tdb = TestDb::new("").await;
     let host = host(&tdb, &server).await;
     let component = wasm("deploy_stats");
-    let release = server.release("0.1.0", &component, caps_v1());
+    let release = server.release("1.0.0", &component, caps_v1());
     // The server now hands out other bytes than the index names.
     let mut swapped = component.clone();
     swapped.extend_from_slice(b"\0trailing");
-    server.put("/components/deploy-stats-0.1.0.wasm", swapped);
+    server.put("/components/deploy-stats-1.0.0.wasm", swapped);
     server.publish(&index(vec![release], None), &dev_secret());
     registry::refresh(&host).await.unwrap();
     let err = registry::install(&host, ID, None, Some(&grant(&caps_v1())), None)
@@ -324,7 +324,7 @@ async fn only_trusted_current_signatures_of_newer_indexes_are_accepted() {
     let server = Server::start().await;
     let tdb = TestDb::new("").await;
     let component = wasm("deploy_stats");
-    let release = server.release("0.1.0", &component, caps_v1());
+    let release = server.release("1.0.0", &component, caps_v1());
 
     // Tampered after signing.
     let first = index(vec![release.clone()], None);
@@ -367,14 +367,14 @@ async fn yanked_versions_are_not_installed() {
     let tdb = TestDb::new("").await;
     let host = host(&tdb, &server).await;
     let component = wasm("deploy_stats");
-    let mut yanked = server.release("0.2.0", &component, caps_v1());
+    let mut yanked = server.release("1.1.0", &component, caps_v1());
     yanked.yanked = true;
-    let good = server.release("0.1.0", &component, caps_v1());
+    let good = server.release("1.0.0", &component, caps_v1());
     server.publish(&index(vec![good, yanked], None), &dev_secret());
     registry::refresh(&host).await.unwrap();
 
     let g = grant(&caps_v1());
-    let err = registry::install(&host, ID, Some("0.2.0"), Some(&g), None)
+    let err = registry::install(&host, ID, Some("1.1.0"), Some(&g), None)
         .await
         .unwrap_err();
     assert!(matches!(err, RegistryError::Yanked { .. }), "{err}");
@@ -386,7 +386,7 @@ async fn yanked_versions_are_not_installed() {
     let installed = registry::install(&host, ID, None, Some(&g), None)
         .await
         .unwrap();
-    assert_eq!(installed.version, "0.1.0");
+    assert_eq!(installed.version, "1.0.0");
     let catalog = registry::catalog(&host).await.unwrap();
     assert!(catalog.plugins[0].versions[0].yanked);
     tdb.drop_db().await;
@@ -398,7 +398,7 @@ async fn revocation_switches_plugins_off_everywhere() {
     let tdb = TestDb::new("").await;
     let host = host(&tdb, &server).await;
     let component = wasm("deploy_stats");
-    let release = server.release("0.1.0", &component, caps_v1());
+    let release = server.release("1.0.0", &component, caps_v1());
     server.publish(&index(vec![release.clone()], None), &dev_secret());
     registry::refresh(&host).await.unwrap();
     registry::install(&host, ID, None, Some(&grant(&caps_v1())), Some(1))
@@ -467,8 +467,8 @@ async fn updates_that_ask_for_more_wait_for_approval() {
     let tdb = TestDb::new("").await;
     let host = host(&tdb, &server).await;
     let component = wasm("deploy_stats");
-    let v010 = server.release("0.1.0", &component, caps_v1());
-    server.publish(&index(vec![v010.clone()], None), &dev_secret());
+    let v100 = server.release("1.0.0", &component, caps_v1());
+    server.publish(&index(vec![v100.clone()], None), &dev_secret());
     registry::refresh(&host).await.unwrap();
     registry::install(&host, ID, None, Some(&grant(&caps_v1())), Some(1))
         .await
@@ -476,9 +476,9 @@ async fn updates_that_ask_for_more_wait_for_approval() {
     host.set_team(ID, 1, true, Some(1)).await.unwrap();
 
     // Same capabilities: the admin updates directly.
-    let v011 = server.release("0.1.1", &component, caps_v1());
+    let v101 = server.release("1.0.1", &component, caps_v1());
     server.publish(
-        &index(vec![v010.clone(), v011.clone()], None),
+        &index(vec![v100.clone(), v101.clone()], None),
         &dev_secret(),
     );
     let r = registry::refresh(&host).await.unwrap();
@@ -489,22 +489,22 @@ async fn updates_that_ask_for_more_wait_for_approval() {
     let updated = registry::update(&host, ID, None, None, Some(1))
         .await
         .unwrap();
-    assert_eq!(updated.version, "0.1.1");
+    assert_eq!(updated.version, "1.0.1");
     let err = registry::update(&host, ID, None, None, Some(1))
         .await
         .unwrap_err();
     assert!(matches!(err, RegistryError::UpToDate { .. }), "{err}");
 
     // More capabilities: a pending update, and the old version keeps running.
-    let v020 = server.release("0.2.0", &component, caps_v2());
-    server.publish(&index(vec![v010, v011, v020], None), &dev_secret());
+    let v110 = server.release("1.1.0", &component, caps_v2());
+    server.publish(&index(vec![v100, v101, v110], None), &dev_secret());
     let r = registry::refresh(&host).await.unwrap();
     assert_eq!(r.pending_updates, [ID]);
     let catalog = registry::catalog(&host).await.unwrap();
     let e = &catalog.plugins[0];
     assert!(e.update_requires_approval);
     let pending = e.pending_update.as_ref().unwrap();
-    assert_eq!(pending.version, "0.2.0");
+    assert_eq!(pending.version, "1.1.0");
     assert_eq!(pending.added, ["events: deployment.failed"]);
 
     let err = registry::update(&host, ID, None, None, Some(1))
@@ -525,7 +525,7 @@ async fn updates_that_ask_for_more_wait_for_approval() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(p.version, "0.1.1");
+    assert_eq!(p.version, "1.0.1");
     assert!(!p.granted.events.contains(&"deployment.failed".to_owned()));
     host.handle_request(ID, caller(), stats()).await.unwrap();
 
@@ -533,7 +533,7 @@ async fn updates_that_ask_for_more_wait_for_approval() {
     let updated = registry::update(&host, ID, None, Some(&grant(&caps_v2())), Some(1))
         .await
         .unwrap();
-    assert_eq!(updated.version, "0.2.0");
+    assert_eq!(updated.version, "1.1.0");
     assert!(
         updated
             .granted
@@ -572,10 +572,10 @@ async fn conformance_check_runs_without_a_database() {
     let narrow = r#"
 id = "test/hostile"
 name = "Hostile"
-version = "0.1.0"
+version = "1.0.0"
 description = "Asks for too little."
 license = "MIT"
-api = "0.1"
+api = "1"
 [capabilities]
 events = ["deployment.succeeded"]
 "#;

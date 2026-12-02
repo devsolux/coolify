@@ -1,11 +1,11 @@
 id = "coolify-rs/deploy-chains"
 name = "Deploy chains"
-version = "0.1.0"
+version = "1.0.0"
 description = "Deploys the applications that depend on an application after it deploys successfully."
 license = "Apache-2.0"
 source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/official/deploy-chains"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
-api = "0.1"
+api = "1"
 
 [capabilities]
 events = ["deployment.succeeded"]

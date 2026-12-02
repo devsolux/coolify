@@ -465,10 +465,10 @@ async fn team_switch_asks_the_team_about_deploy() {
     const MANIFEST: &str = r#"
 id = "test/deployer"
 name = "Deployer"
-version = "0.1.0"
+version = "1.0.0"
 description = "Asks for deploy."
 license = "Apache-2.0"
-api = "0.1"
+api = "1"
 
 [capabilities]
 events = ["deployment.succeeded"]

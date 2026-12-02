@@ -262,7 +262,8 @@ Human review is tiered by risk:
 
 - wasmtime adds about 15 MB to the binary and some build time. Memory is only used while a plugin is
   loaded.
-- The plugin interface has its own version (`coolify-rs:plugin@0.1.x`), separate from Coolify's. Breaking
-  changes need a new major version, and coolify-rs keeps the previous one working for a release.
+- The plugin interface has its own version (`coolify-rs:plugin@1.x`), separate from Coolify's and from
+  coolify-rs's. A minor version only adds; breaking changes need a new major version, and coolify-rs keeps
+  the previous one working for a release.
 - The registry needs maintainers who review. Until it has them, only first-party plugins and
   development-mode plugins exist.

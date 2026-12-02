@@ -39,7 +39,7 @@ team hand it values. The capability summary an admin approves does not mention t
 settings existed still match and a version that adds settings is not an escalation. Reviewers still read
 them: a setting called `password` on a plugin with `http` deserves a question.
 
-### 2. The `config` interface (`coolify-rs:plugin@0.1.2`)
+### 2. The `config` interface (`coolify-rs:plugin@1.0.0`)
 
 ```wit
 interface config {
@@ -53,8 +53,7 @@ for a key the manifest does not declare. A required setting that is unset is non
 handle that (skip the alert and log it). There is no `all`: a plugin knows its keys.
 
 Only a component whose manifest declares settings may import `config`; any other is refused at install and
-at start, like an import outside the grant. 0.1.2 is additive: components built for 0.1.0 and 0.1.1 load
-unchanged (`plugins/testing/compat-0-1-0` and `compat-0-1-1` are frozen to prove it).
+at start, like an import outside the grant.
 
 ### 3. Storage
 
