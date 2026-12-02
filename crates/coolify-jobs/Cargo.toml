@@ -20,7 +20,6 @@ fancy-regex.workspace = true
 hmac.workspace = true
 p256.workspace = true
 p384.workspace = true
-ssh-key.workspace = true
 p521.workspace = true
 lettre.workspace = true
 pulldown-cmark.workspace = true

@@ -253,11 +253,10 @@ fn ed25519_public_key_der(key_pem: &str) -> Option<Vec<u8>> {
         0x20,
     ];
     let seed: &[u8; 32] = der_key.strip_prefix(PREFIX)?.get(..32)?.try_into().ok()?;
-    let keypair = ssh_key::private::Ed25519Keypair::from_seed(seed);
     let mut spki = vec![
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
     ];
-    spki.extend_from_slice(keypair.public.as_ref());
+    spki.extend_from_slice(&coolify_compat::sshkey::ed25519_public_key(seed));
     Some(spki)
 }
 

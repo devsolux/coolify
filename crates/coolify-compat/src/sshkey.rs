@@ -9,8 +9,10 @@
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs8::DecodePrivateKey;
 use rsa::traits::PublicKeyParts;
-use ssh_key::public::{KeyData, RsaPublicKey};
+use ssh_key::private::{Ed25519Keypair, Ed25519PrivateKey, KeypairData};
+use ssh_key::public::{Ed25519PublicKey, KeyData, RsaPublicKey};
 use ssh_key::{HashAlg, Mpint, PrivateKey, PublicKey};
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyInfo {
@@ -41,11 +43,19 @@ pub enum KeyKind {
 pub fn generate(kind: KeyKind) -> Option<String> {
     let mut rng = rand::rngs::OsRng;
     match kind {
-        KeyKind::Ed25519 => PrivateKey::random(&mut rng, ssh_key::Algorithm::Ed25519)
-            .ok()?
-            .to_openssh(ssh_key::LineEnding::LF)
-            .ok()
-            .map(|pem| pem.to_string()),
+        KeyKind::Ed25519 => {
+            use rand::RngCore as _;
+            let mut seed = Zeroizing::new([0u8; 32]);
+            rng.fill_bytes(&mut *seed);
+            let keypair = Ed25519Keypair {
+                public: Ed25519PublicKey(ed25519_public_key(&seed)),
+                private: Ed25519PrivateKey::from_bytes(&seed),
+            };
+            PrivateKey::from(keypair)
+                .to_openssh(ssh_key::LineEnding::LF)
+                .ok()
+                .map(|pem| pem.to_string())
+        }
         KeyKind::Rsa | KeyKind::Rsa4096 => {
             use rsa::pkcs1::EncodeRsaPrivateKey;
             rsa::RsaPrivateKey::new(&mut rng, 4096)
@@ -57,12 +67,29 @@ pub fn generate(kind: KeyKind) -> Option<String> {
     }
 }
 
+/// The Ed25519 public key of a 32-byte private key (the seed).
+///
+/// `ssh-key` is built without its `ed25519` feature, which would pull in a vulnerable
+/// `curve25519-dalek` (RUSTSEC-2026-0620), so Ed25519 math is done here with `ed25519-dalek`.
+pub fn ed25519_public_key(seed: &[u8; 32]) -> [u8; 32] {
+    ed25519_dalek::SigningKey::from_bytes(seed)
+        .verifying_key()
+        .to_bytes()
+}
+
 /// The public key data of an unencrypted private key in a supported format.
 fn key_data(private_key: &str) -> Option<KeyData> {
     let key = private_key.trim();
     if key.contains("BEGIN OPENSSH PRIVATE KEY") {
         let parsed = PrivateKey::from_openssh(key).ok()?;
         if parsed.is_encrypted() {
+            return None;
+        }
+        // Without its `ed25519` feature, `ssh-key` does not check that the public half belongs to
+        // the private half. A key whose halves differ is invalid.
+        if let KeypairData::Ed25519(pair) = parsed.key_data()
+            && ed25519_public_key(&pair.private.to_bytes()) != pair.public.0
+        {
             return None;
         }
         Some(parsed.public_key().key_data().clone())
@@ -274,6 +301,43 @@ mod tests {
             inspect(&ed).map(|i| i.fingerprint)
         );
         assert_eq!(public_key_fingerprint("not a key"), None);
+    }
+
+    /// RFC 8032, section 7.1, test 1.
+    #[test]
+    fn derives_ed25519_public_keys() {
+        let seed: [u8; 32] =
+            hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .expect("hex")
+                .try_into()
+                .expect("32 bytes");
+        assert_eq!(
+            hex::encode(ed25519_public_key(&seed)),
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        );
+    }
+
+    #[test]
+    fn refuses_an_ed25519_key_whose_halves_differ() {
+        let pair = |seed: [u8; 32]| Ed25519Keypair {
+            public: Ed25519PublicKey(ed25519_public_key(&seed)),
+            private: Ed25519PrivateKey::from_bytes(&seed),
+        };
+        let good = PrivateKey::from(pair([1; 32]))
+            .to_openssh(ssh_key::LineEnding::LF)
+            .expect("encode")
+            .to_string();
+        assert!(inspect(&good).is_some());
+        let mismatched = Ed25519Keypair {
+            public: pair([2; 32]).public,
+            private: Ed25519PrivateKey::from_bytes(&[1; 32]),
+        };
+        let bad = PrivateKey::from(mismatched)
+            .to_openssh(ssh_key::LineEnding::LF)
+            .expect("encode")
+            .to_string();
+        assert_eq!(inspect(&bad), None);
+        assert!(validation_error(&bad, false).is_some());
     }
 
     #[test]
