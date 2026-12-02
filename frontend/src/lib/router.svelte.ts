@@ -127,6 +127,9 @@ const routes: { name: string; pattern: string }[] = [
   { name: 'cloud-init-script', pattern: '/security/cloud-init-scripts/:uuid' },
   { name: 'integration-tokens', pattern: '/security/integration-tokens' },
   { name: 'servers', pattern: '/servers' },
+  // coolify-rs database hosts (ADR 0016).
+  { name: 'database-hosts', pattern: '/database-hosts' },
+  { name: 'database-hosts-new', pattern: '/database-hosts/new' },
   { name: 'server-new', pattern: '/servers/new' },
   { name: 'server-new-type', pattern: '/servers/new/:type' },
   { name: 'server-new-type', pattern: '/servers/new/:type/:token' },

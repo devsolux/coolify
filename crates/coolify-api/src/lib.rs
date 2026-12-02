@@ -6,6 +6,7 @@
 
 pub mod audit;
 pub mod auth;
+mod database_hosts;
 pub mod dns;
 pub mod fallback;
 pub mod git_urls;
@@ -37,6 +38,7 @@ pub mod ui_canvas;
 pub mod ui_changelog;
 pub mod ui_database_backups;
 pub mod ui_database_general;
+pub mod ui_database_hosts;
 pub mod ui_database_import;
 pub mod ui_databases;
 pub mod ui_fleet_metrics;

@@ -128,6 +128,20 @@ pages `Server/Transfer` and `Server/TransferFinish`. Differential: `compat/diff/
 | Danger on service pages, application delete with file storages | `Project\Shared\Danger`, `DeleteResourceJob` | rows, directory and volume compared after deletes through both UIs |
 | Swarm settings, rollback start, Refresh GPUs, server status badge | `Application\Swarm`, `Rollback`, `Advanced`, `ServerStatusBadge` | compared, except the badge's warning states |
 
+## Database hosts (coolify-rs's own)
+
+No upstream counterpart: ADR 0016, [DATABASE_HOSTS.md](DATABASE_HOSTS.md). Behind `COOLIFY_RS_DATABASE_HOSTS=on`.
+
+| Part | Status | Evidence |
+|---|---|---|
+| Protocol `coolify-dbhost@1.0.0`, fixed `rpc` script with a base64 heredoc | implemented | `crates/coolify-dbhost` tests |
+| Agent: `agent_info`, preflight (module 00 platform checks), jobs under `systemd-run`, log, `job_follow`, `job_status`, `job_list` | implemented; not yet built for musl or run on a lab host | `apps/coolify-dbhost` tests |
+| Install and update of the agent with the SHA-256 checked on the server | implemented | `preflight_installs_the_agent_and_copies_the_hosts_log`, `a_damaged_upload_replaces_nothing` |
+| Task records, following, resume after a restart | implemented | `crates/coolify-dbhost-control/tests/tasks.rs` |
+| Eligibility, placement, proxy, delete and transfer guards | implemented | `crates/coolify-api/tests/database_hosts.rs` |
+| Pages: Database Hosts, New Database Host, the server's Database Host and Activity | implemented | `ui_database_hosts.rs` endpoints tested; pages checked in a local instance |
+| Enrollment, configuration, engines, backups, restores, health | not started | — |
+
 ## Deploy stream
 
 - `GET /projects/{uuid}/{environment}` with its resources.

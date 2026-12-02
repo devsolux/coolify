@@ -8,8 +8,11 @@ interface Entry extends NavContextItem {
   visible?: boolean;
 }
 
-/** `plugins`: the team has a server panel (coolify-rs plugins, ADR 0013), so the menu has a Plugins entry. */
-export function serverNavContext(s: ServerFacts, active: string, isAdmin: boolean, sub?: string, plugins = false): NavContext {
+/**
+ * `plugins`: the team has a server panel (coolify-rs plugins, ADR 0013), so the menu has a Plugins entry.
+ * `databaseHosts`: the instance has database hosts on (ADR 0016), so the menu has a Database Host entry.
+ */
+export function serverNavContext(s: ServerFacts, active: string, isAdmin: boolean, sub?: string, plugins = false, databaseHosts = false): NavContext {
   const base = `/server/${s.uuid}`;
   const off = !s.functional;
   const canHost = !s.is_build;
@@ -55,6 +58,11 @@ export function serverNavContext(s: ServerFacts, active: string, isAdmin: boolea
         ...(s.functional ? [{ label: 'Vulnerabilities', icon: 'shield-alert', href: `${base}/security/vulnerabilities`, active: sub === 'vulnerabilities' }] : []),
       ] },
     { label: 'Transfer', icon: 'arrow-right', href: `${base}/transfer`, active: active === 'transfer', group: 'Operations', visible: !s.is_localhost && isAdmin, beta: true, disabled: off },
+    { label: 'Database Host', icon: 'database', href: `${base}/database-host`, active: active === 'database-host', group: 'Database Host', visible: databaseHosts && !s.is_localhost,
+      links: [
+        { label: 'Overview', icon: 'settings', href: `${base}/database-host`, active: sub === 'overview' },
+        { label: 'Activity', icon: 'file-content', href: `${base}/database-host/activity`, active: sub === 'activity' },
+      ] },
     { label: 'Plugins', icon: 'browser-code', href: `${base}/plugins`, active: active === 'plugins', group: 'Plugins', visible: plugins },
     { label: 'Danger Zone', icon: 'danger', href: `${base}/danger`, active: active === 'danger', group: 'Danger Zone', visible: !s.is_coolify_host },
   ];

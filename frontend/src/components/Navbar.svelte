@@ -11,6 +11,7 @@
   import BetaBadge from './BetaBadge.svelte';
   import SecurityDot from './imageScan/SecurityDot.svelte';
   import { pluginNav } from '../lib/plugins.svelte';
+  import { hostNav } from '../lib/databaseHosts.svelte';
   import { untrack } from 'svelte';
 
   let { desktop = false }: { desktop?: boolean } = $props();
@@ -24,6 +25,7 @@
       isCloud: session.info?.features.cloud,
       pluginSettings: pluginNav.settings,
       pluginTeam: pluginNav.team,
+      databaseHosts: hostNav.enabled,
     }),
   );
   const leafActive = (l: NavLeaf) => pathIs(router.path, l.active);

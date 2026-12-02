@@ -3979,6 +3979,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::ui_help::routes(state.clone()))
         .merge(crate::ui_terminal::routes(state.clone()))
         .merge(crate::ui_plugins::routes(state.clone()))
+        .merge(crate::ui_database_hosts::routes(state.clone()))
         .merge(image_scan::routes(state.clone()))
         .fallback(crate::fallback::fallback)
         .layer(from_fn_with_state(

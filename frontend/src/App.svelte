@@ -87,16 +87,24 @@
   import SettingsPlugins from './pages/SettingsPlugins.svelte';
   import TeamPlugins from './pages/TeamPlugins.svelte';
   import { pluginNav } from './lib/plugins.svelte';
+  import { hostNav } from './lib/databaseHosts.svelte';
+  import DatabaseHosts from './pages/DatabaseHosts.svelte';
+  import DatabaseHostNew from './pages/DatabaseHostNew.svelte';
 
   session.refresh();
 
-  // coolify-rs plugins (ADR 0013): what the menus and slots show, per user and team.
+  // coolify-rs plugins (ADR 0013) and database hosts (ADR 0016): what the menus and slots show, per user and team.
   $effect(() => {
     const user = session.info?.user.id;
     const team = session.info?.current_team?.id;
     // A forced password reset shows no menus until the new password is set.
-    if (user === undefined || team === undefined || session.info?.force_password_reset) pluginNav.reset();
-    else pluginNav.load();
+    if (user === undefined || team === undefined || session.info?.force_password_reset) {
+      pluginNav.reset();
+      hostNav.reset();
+    } else {
+      pluginNav.load();
+      hostNav.load();
+    }
   });
   setUnauthenticatedHandler(() => {
     session.set(null);
@@ -187,6 +195,8 @@
     servers: 'Servers',
     'server-new': 'New Server',
     'server-new-type': 'New Server',
+    'database-hosts': 'Database Hosts',
+    'database-hosts-new': 'New Database Host',
   };
   $effect(() => {
     const name = router.current.name;
@@ -231,7 +241,7 @@
     'notification-email', 'notification-channel', 'terminal', 'tags',
     'shared-overview', 'shared-team', 'shared-servers', 'shared-server', 'storages', 'storage',
     'cloud-tokens', 'cloud-token', 'cloud-init-scripts', 'cloud-init-script', 'integration-tokens',
-    'servers', 'server-new', 'server-new-type', 'server', 'server-section',
+    'servers', 'server-new', 'server-new-type', 'server', 'server-section', 'database-hosts', 'database-hosts-new',
   ]);
   const teamWideDenied = $derived(!!session.info && !session.coversWholeTeam && teamWidePages.has(router.current.name));
   // `can.access.terminal` on the terminal page of a resource or server.
@@ -415,6 +425,10 @@
       {#key router.path}<SettingsOauth provider={params.provider} />{/key}
     {:else if router.current.name === 'servers'}
       <Servers />
+    {:else if router.current.name === 'database-hosts'}
+      <DatabaseHosts />
+    {:else if router.current.name === 'database-hosts-new'}
+      {#key router.path}<DatabaseHostNew server={router.query('server') ?? ''} />{/key}
     {:else if router.current.name === 'server-new' || router.current.name === 'server-new-type'}
       {#key router.path}<ServerNew type={params.type} token={params.token} />{/key}
     {:else if router.current.name === 'server'}

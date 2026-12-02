@@ -1106,6 +1106,12 @@ async fn delete_server_form(
             "The Coolify host server cannot be deleted.",
         ));
     }
+    crate::database_hosts::refuse(
+        &state,
+        server.id,
+        coolify_dbhost_control::guard::DELETE_REFUSED,
+    )
+    .await?;
     let transferred = server_facts(&server)["transferred"]
         .as_bool()
         .unwrap_or(false);

@@ -3,6 +3,7 @@
   // trigger is rendered by the caller).
   import type { Snippet } from 'svelte';
   import Reicon from './Reicon.svelte';
+  import { trapFocus } from '../lib/focus';
 
   let {
     title,
@@ -31,16 +32,11 @@
     /** Upstream does not focus a field in modals opened through `wireOpen`. */
     focusFirstField?: boolean;
   } = $props();
-
-  // Focus the first field when the dialog opens.
-  function focusFirst(node: HTMLElement) {
-    if (focusFirstField) queueMicrotask(() => node.querySelector<HTMLElement>('input, textarea, select')?.focus());
-  }
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
 
-<div class="fixed inset-0 z-99 overflow-hidden" use:focusFirst>
+<div class="fixed inset-0 z-99 overflow-hidden">
   <div class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
   <div
     role="presentation"
@@ -51,7 +47,9 @@
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      class="application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden {isLarge
+      tabindex="-1"
+      use:trapFocus={focusFirstField}
+      class="outline-none application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden {isLarge
         ? 'lg:w-[95vw]! lg:max-w-7xl!'
         : widthClass ? widthClass : narrow ? 'lg:w-[36rem]!' : 'lg:w-auto lg:min-w-2xl lg:max-w-4xl'} {fixedHeight ? 'sm:h-[40rem]' : ''}"
       style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)"

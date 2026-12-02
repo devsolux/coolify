@@ -68,6 +68,62 @@ const TOKENS: &[(&str, i64, &str, &str, Option<&str>)] = &[
     ("acme_owner_delete", 1, "1", r#"["write","delete"]"#, None),
 ];
 
+/// A transport for database hosts that reaches no server.
+struct NoServers;
+
+impl coolify_dbhost_control::transport::Transport for NoServers {
+    fn run<'a>(
+        &'a self,
+        _: &'a coolify_remote::Target,
+        _: &'a str,
+        _: &'static str,
+        _: std::time::Duration,
+    ) -> coolify_dbhost_control::transport::BoxFuture<
+        'a,
+        Result<String, coolify_dbhost_control::transport::TransportError>,
+    > {
+        Box::pin(async {
+            Err(coolify_dbhost_control::transport::TransportError(
+                "no servers in tests".into(),
+            ))
+        })
+    }
+
+    fn upload<'a>(
+        &'a self,
+        _: &'a coolify_remote::Target,
+        _: &'a std::path::Path,
+        _: &'static str,
+    ) -> coolify_dbhost_control::transport::BoxFuture<
+        'a,
+        Result<(), coolify_dbhost_control::transport::TransportError>,
+    > {
+        Box::pin(async {
+            Err(coolify_dbhost_control::transport::TransportError(
+                "no servers in tests".into(),
+            ))
+        })
+    }
+
+    fn stream<'a>(
+        &'a self,
+        _: &'a coolify_remote::Target,
+        _: &'a str,
+    ) -> coolify_dbhost_control::transport::BoxFuture<
+        'a,
+        Result<
+            coolify_dbhost_control::transport::Output,
+            coolify_dbhost_control::transport::TransportError,
+        >,
+    > {
+        Box::pin(async {
+            Err(coolify_dbhost_control::transport::TransportError(
+                "no servers in tests".into(),
+            ))
+        })
+    }
+}
+
 pub struct Harness {
     pub tdb: TestDb,
     pub app: Router,
@@ -158,11 +214,40 @@ impl Harness {
         Self::build_with(TestDb::new(SEED).await, None, Some(remote), None).await
     }
 
+    /// A harness with database hosts switched on (ADR 0016), their schema created, `extra` applied, and the
+    /// given agent builds. Commands are not configured, so tasks never reach a server.
+    #[allow(dead_code)]
+    pub async fn with_database_hosts(
+        extra: &str,
+        builds: Result<coolify_dbhost_control::bundle::Bundle, String>,
+    ) -> Self {
+        let tdb = TestDb::new(&format!("{SEED}\n{extra}")).await;
+        coolify_dbhost_control::schema::migrate(&tdb.db)
+            .await
+            .unwrap();
+        let hosts = coolify_dbhost_control::DbHosts::new(
+            tdb.db.clone(),
+            std::sync::Arc::new(NoServers),
+            builds,
+        );
+        Self::build_full(tdb, None, None, None, Some(hosts)).await
+    }
+
     async fn build_with(
         tdb: TestDb,
         ui_dir: Option<std::path::PathBuf>,
         remote: Option<coolify_remote::Remote>,
         plugins: Option<(coolify_plugins::Host, bool)>,
+    ) -> Self {
+        Self::build_full(tdb, ui_dir, remote, plugins, None).await
+    }
+
+    async fn build_full(
+        tdb: TestDb,
+        ui_dir: Option<std::path::PathBuf>,
+        remote: Option<coolify_remote::Remote>,
+        plugins: Option<(coolify_plugins::Host, bool)>,
+        dbhosts: Option<coolify_dbhost_control::DbHosts>,
     ) -> Self {
         let mut tokens = Vec::new();
         for (i, (name, user, team, abilities, expires)) in TOKENS.iter().enumerate() {
@@ -192,6 +277,7 @@ impl Harness {
                 remote,
                 allow_unverified_plugins: plugins.as_ref().is_some_and(|(_, a)| *a),
                 plugins: plugins.map(|(h, _)| h),
+                dbhosts,
                 // The suites send many requests that must fail; `ThrottleFailedApiRequests`
                 // has its own tests.
                 failed_api_request_limit: Some(0),

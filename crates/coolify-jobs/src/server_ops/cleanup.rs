@@ -47,6 +47,9 @@ fn ere_escape(v: &str) -> String {
     out
 }
 
+/// The image prune of a database host: only images that no tag names.
+const DANGLING_IMAGE_PRUNE: &str = "docker image prune -f";
+
 /// `buildContainerPruneCommand`.
 fn container_prune_command() -> String {
     "docker ps -a --filter status=created --filter status=exited --filter status=dead --filter label=coolify.managed=true --format '{{.ID}} coolify.proxy={{.Label \"coolify.proxy\"}} coolify.type={{.Label \"coolify.type\"}}' | grep -v -E 'coolify\\.proxy=true |coolify\\.type=(database|application|service)$' | awk '{print $1}' | xargs -r docker rm".to_string()
@@ -323,9 +326,19 @@ pub async fn cleanup_docker(
         }
     }
     c.application_images(&apps, &mut log).await?;
+    // coolify-rs's own rule (ADR 0016): a database host keeps its volumes, its networks and the images its
+    // agent pulled (they carry no Coolify label). When the check itself fails, it is treated as one.
+    let database_host = !matches!(
+        coolify_dbhost_control::guard::is_database_host(srv.db(), srv.id()).await,
+        Ok(false)
+    );
     let mut commands = vec![
         container_prune_command(),
-        image_prune_command(&repos, &helper),
+        if database_host {
+            DANGLING_IMAGE_PRUNE.to_string()
+        } else {
+            image_prune_command(&repos, &helper)
+        },
     ];
     let active = if prune_build_cache_during_deployment {
         None
@@ -347,10 +360,16 @@ pub async fn cleanup_docker(
         })),
     }
     commands.push(coolify_image_cleanup_command(&helper));
-    if volumes {
+    if database_host && (volumes || networks) {
+        log.push(json!({
+            "command": "docker volume prune / docker network prune",
+            "output": coolify_dbhost_control::guard::PRUNE_KEPT,
+        }));
+    }
+    if volumes && !database_host {
         commands.push("docker volume prune -af".to_string());
     }
-    if networks {
+    if networks && !database_host {
         commands.push("docker network prune -f".to_string());
     }
     for command in commands {

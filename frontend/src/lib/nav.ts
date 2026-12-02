@@ -34,6 +34,8 @@ export interface NavContext {
   /** coolify-rs plugins (ADR 0013): the Settings and Team entries, only when there is something to show. */
   pluginSettings?: boolean;
   pluginTeam?: boolean;
+  /** coolify-rs database hosts (ADR 0016): the feature is on for this instance. */
+  databaseHosts?: boolean;
 }
 
 export const navSections: [string, NavItem[]][] = [
@@ -59,6 +61,7 @@ export const navSections: [string, NavItem[]][] = [
     'Infrastructure',
     [
       { label: 'Servers', icon: 'servers', href: '/servers', active: ['server/*', 'servers', 'servers/*'], visible: (c) => c.teamWide !== false, ported: true },
+      { label: 'Database Hosts', icon: 'database', href: '/database-hosts', active: ['database-hosts', 'database-hosts/*'], visible: (c) => c.teamWide !== false && !!c.databaseHosts, ported: true },
       {
         label: 'Integrations',
         icon: 'link',

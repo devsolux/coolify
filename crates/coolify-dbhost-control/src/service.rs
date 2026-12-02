@@ -1,0 +1,563 @@
+//! Tasks on database hosts (ADR 0016, sections 7 and 8).
+//!
+//! A task has a part in coolify-rs (connecting, installing the agent) and a part on the host (the agent's
+//! job). The host is the source of truth: coolify-rs copies the job's lines and state while it follows the
+//! job, resumes from the stored offset after a dropped connection, and after a restart follows every task
+//! that had not ended. A task the host does not know ended with coolify-rs, before it reached the host.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use chrono::Utc;
+use coolify_db::Db;
+use coolify_dbhost::VERSION;
+use coolify_dbhost::jobs::{FollowEvent, JobState, Level, LogEntry};
+use coolify_dbhost::protocol::{Action, Answer, ErrorCode, Reply, Request};
+use coolify_remote::{HostKeyCheck, Target};
+use rand::RngCore as _;
+use tokio::io::AsyncBufReadExt as _;
+
+use crate::agent::{self, CallError};
+use crate::bundle::Bundle;
+use crate::records::{self, Actor, Job, NewJob};
+use crate::transport::{BoxFuture, Output, Transport};
+
+/// How coolify-rs reaches a server: [`Target`]s built the way every other command on it builds them.
+pub trait Targets: Send + Sync {
+    fn target(&self, server_id: i64) -> BoxFuture<'_, Result<Target, String>>;
+}
+
+/// A server runs at most this many tasks that have not ended; the host's locks run them one after another.
+pub const MAX_UNFINISHED: i64 = 10;
+/// A `job_follow` line longer than this is not one the agent wrote.
+const MAX_EVENT_BYTES: usize = 1024 * 1024;
+const COMPONENT: &str = "agent";
+
+pub const STOPPED_UNFINISHED: &str = "The task stopped without finishing.";
+
+/// The waits of following, shortened in tests.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// No event for this long means the connection is gone: the agent writes a heartbeat every 15 s.
+    pub read_timeout: Duration,
+    /// The first wait before reconnecting; it doubles up to `max_backoff`.
+    pub backoff: Duration,
+    pub max_backoff: Duration,
+    /// Connection failures in a row before coolify-rs stops following until someone looks at the task.
+    pub max_failures: u32,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            read_timeout: Duration::from_secs(45),
+            backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(30),
+            max_failures: 12,
+        }
+    }
+}
+
+/// Why a task could not start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("{0}")]
+    Unavailable(String),
+    #[error(
+        "{MAX_UNFINISHED} tasks are already waiting for this server. Start this one when they have finished."
+    )]
+    Busy,
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+}
+
+/// Database hosts in coolify-rs: one per process, shared by the API and the background tasks.
+#[derive(Clone)]
+pub struct DbHosts(Arc<Inner>);
+
+struct Inner {
+    db: Db,
+    transport: Arc<dyn Transport>,
+    bundle: Result<Bundle, String>,
+    targets: OnceLock<Arc<dyn Targets>>,
+    /// Tasks that a task of this process is working on: started here, or being followed.
+    active: Mutex<HashSet<String>>,
+    timing: Timing,
+}
+
+impl std::fmt::Debug for DbHosts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DbHosts")
+            .field("bundle", &self.0.bundle)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Removes a task from the active set when the work on it ends, however it ends.
+struct Hold {
+    hosts: DbHosts,
+    id: String,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.hosts.0.active.lock() {
+            active.remove(&self.id);
+        }
+    }
+}
+
+/// A lowercase UUID v4: the id of a task, and of each request.
+pub fn new_id() -> String {
+    let mut b = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h = hex::encode(b);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
+}
+
+/// Database hosts connect only with a pinned host key that is enforced, and only as root.
+pub fn strict(mut target: Target) -> Result<Target, String> {
+    if target.user != "root" {
+        return Err(
+            "A database host is managed as root, and this server's SSH user is not root.".into(),
+        );
+    }
+    match &mut target.host_key {
+        HostKeyCheck::Off => Err(
+            "This server's SSH host key is not pinned, so coolify-rs does not connect to it as a database host. \
+             Validate the server, and keep host key checking on."
+                .into(),
+        ),
+        HostKeyCheck::Pinned { enforce, .. } => {
+            *enforce = true;
+            Ok(target)
+        }
+    }
+}
+
+fn entry(level: Level, msg: impl Into<String>) -> LogEntry {
+    LogEntry {
+        ts: Utc::now(),
+        level,
+        component: COMPONENT.into(),
+        msg: msg.into(),
+        progress: None,
+    }
+}
+
+/// How one `job_follow` stream ended.
+enum Followed {
+    /// The job ended, and its last lines are copied.
+    Ended,
+    /// The host has no such job.
+    Unknown,
+    /// The stream ended or went quiet; follow again from the stored offset.
+    Dropped,
+}
+
+impl DbHosts {
+    pub fn new(db: Db, transport: Arc<dyn Transport>, bundle: Result<Bundle, String>) -> Self {
+        Self::with_timing(db, transport, bundle, Timing::default())
+    }
+
+    pub fn with_timing(
+        db: Db,
+        transport: Arc<dyn Transport>,
+        bundle: Result<Bundle, String>,
+        timing: Timing,
+    ) -> Self {
+        Self(Arc::new(Inner {
+            db,
+            transport,
+            bundle,
+            targets: OnceLock::new(),
+            active: Mutex::new(HashSet::new()),
+            timing,
+        }))
+    }
+
+    /// Sets how servers are reached; the API sets it once its job runner exists.
+    pub fn set_targets(&self, targets: Arc<dyn Targets>) {
+        let _ = self.0.targets.set(targets);
+    }
+
+    pub fn db(&self) -> &Db {
+        &self.0.db
+    }
+
+    /// The agent builds, or why there are none.
+    pub fn bundle(&self) -> Result<&Bundle, &str> {
+        self.0.bundle.as_ref().map_err(String::as_str)
+    }
+
+    async fn target(&self, server_id: i64) -> Result<Target, String> {
+        let targets = self
+            .0
+            .targets
+            .get()
+            .ok_or("coolify-rs is still starting. Try again in a moment.")?;
+        strict(targets.target(server_id).await?)
+    }
+
+    /// Marks the task as worked on here; `None` when a task of this process already is.
+    fn hold(&self, id: &str) -> Option<Hold> {
+        let mut active = self.0.active.lock().ok()?;
+        active.insert(id.to_owned()).then(|| Hold {
+            hosts: self.clone(),
+            id: id.to_owned(),
+        })
+    }
+
+    /// Starts preflight on a server: installs or updates the agent, then runs the platform checks on the host.
+    /// Answers with the task at once; the work goes on in the background.
+    pub async fn start_preflight(&self, actor: &Actor, server_id: i64) -> Result<Job, StartError> {
+        let db = self.db();
+        if let Err(reason) = self.bundle() {
+            return Err(StartError::Unavailable(format!(
+                "This coolify-rs has no agent builds to install ({reason})."
+            )));
+        }
+        records::delete_expired(db, Utc::now()).await?;
+        if records::unfinished_count(db, server_id).await? >= MAX_UNFINISHED {
+            return Err(StartError::Busy);
+        }
+        let id = new_id();
+        let job = records::insert(
+            db,
+            &NewJob {
+                id: &id,
+                server_id,
+                team_id: actor.team_id,
+                user_id: actor.user_id,
+                action: Action::Preflight.as_str(),
+                summary: serde_json::json!({}),
+            },
+        )
+        .await?;
+        records::audit(
+            db,
+            actor,
+            server_id,
+            Action::Preflight.as_str(),
+            &id,
+            "started",
+        )
+        .await?;
+        if let Some(hold) = self.hold(&id) {
+            let hosts = self.clone();
+            let job = job.clone();
+            tokio::spawn(async move {
+                hosts.run_preflight(&job).await;
+                drop(hold);
+            });
+        }
+        Ok(job)
+    }
+
+    async fn log(&self, id: &str, level: Level, msg: impl Into<String>) {
+        if let Err(e) = records::append(self.db(), id, &[entry(level, msg)], None).await {
+            tracing::warn!(job = id, error = %e, "database hosts: a task line could not be saved");
+        }
+    }
+
+    async fn fail(&self, id: &str, msg: &str) {
+        self.log(id, Level::Error, msg).await;
+        if let Err(e) = records::set_state(self.db(), id, JobState::Failed).await {
+            tracing::warn!(job = id, error = %e, "database hosts: a task could not be marked failed");
+        }
+    }
+
+    async fn run_preflight(&self, job: &Job) {
+        if let Err(msg) = self.preflight_steps(job).await {
+            self.fail(&job.id, &msg).await;
+            return;
+        }
+        self.follow(&job.id).await;
+    }
+
+    /// coolify-rs's part of preflight, up to the job on the host.
+    async fn preflight_steps(&self, job: &Job) -> Result<(), String> {
+        let db = self.db();
+        records::set_state(db, &job.id, JobState::Running)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.log(&job.id, Level::Step, "Agent").await;
+        let target = self.target(job.server_id).await?;
+        let bundle = self.bundle().map_err(str::to_owned)?;
+        let transport = self.0.transport.as_ref();
+        let installed = agent::probe(transport, &target)
+            .await
+            .map_err(|e| e.to_string())?;
+        let Some(build) = bundle.build(&installed.arch) else {
+            return Err(format!(
+                "unsupported architecture {}; the agent is built for x86_64 and aarch64",
+                installed.arch
+            ));
+        };
+        if installed.sha256.as_deref() == Some(build.sha256.as_str()) {
+            self.log(
+                &job.id,
+                Level::Ok,
+                format!("coolify-dbhost {VERSION} is installed"),
+            )
+            .await;
+        } else {
+            let verb = if installed.sha256.is_some() {
+                "updating"
+            } else {
+                "installing"
+            };
+            self.log(
+                &job.id,
+                Level::Info,
+                format!("{verb} coolify-dbhost {VERSION} ({})", build.arch),
+            )
+            .await;
+            agent::install(transport, &target, build)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.log(
+                &job.id,
+                Level::Ok,
+                format!("coolify-dbhost {VERSION} installed"),
+            )
+            .await;
+        }
+        let info = agent::call(
+            transport,
+            &target,
+            &Request::new(new_id(), Action::AgentInfo),
+            "dbhost.agent_info",
+            agent::READ_TIMEOUT,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let Reply::Data(info) = info else {
+            return Err("The agent's answer is not valid.".into());
+        };
+        agent::check_info(&info, build)?;
+
+        let reply = agent::call(
+            transport,
+            &target,
+            &Request::new(job.id.clone(), Action::Preflight),
+            "dbhost.preflight",
+            agent::WRITE_TIMEOUT,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let Reply::Job(host_job) = reply else {
+            return Err("The agent's answer is not valid.".into());
+        };
+        if host_job.id != job.id {
+            return Err("The agent answered for another task.".into());
+        }
+        if !host_job.state.is_final() {
+            records::set_state(db, &job.id, host_job.state)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Follows a task that has not ended unless a task of this process already works on it. The Activity page
+    /// calls this as it polls, so following starts again after coolify-rs gave up on an unreachable host.
+    pub fn ensure_following(&self, job: &Job) {
+        if job.state.is_final() {
+            return;
+        }
+        if let Some(hold) = self.hold(&job.id) {
+            let hosts = self.clone();
+            let id = job.id.clone();
+            tokio::spawn(async move {
+                hosts.follow(&id).await;
+                drop(hold);
+            });
+        }
+    }
+
+    /// After a start: follows every task that had not ended, and deletes the ones past their retention.
+    pub async fn reconcile(&self) -> Result<usize, sqlx::Error> {
+        records::delete_expired(self.db(), Utc::now()).await?;
+        let jobs = records::unfinished(self.db()).await?;
+        for job in &jobs {
+            self.ensure_following(job);
+        }
+        Ok(jobs.len())
+    }
+
+    /// Copies the host's job into the record until it ends, reconnecting when the stream drops.
+    async fn follow(&self, id: &str) {
+        let timing = self.0.timing;
+        let mut failures: u32 = 0;
+        loop {
+            let job = match records::find(self.db(), id).await {
+                Ok(Some(job)) if !job.state.is_final() => job,
+                Ok(_) => return,
+                Err(e) => {
+                    tracing::warn!(job = id, error = %e, "database hosts: a task could not be read");
+                    return;
+                }
+            };
+            match self.follow_once(&job).await {
+                Ok(Followed::Ended) => return,
+                Ok(Followed::Unknown) => {
+                    self.fail(id, STOPPED_UNFINISHED).await;
+                    return;
+                }
+                Ok(Followed::Dropped) => failures = 0,
+                Err(e) => {
+                    failures += 1;
+                    if failures >= timing.max_failures {
+                        tracing::warn!(
+                            job = id,
+                            error = %e,
+                            "database hosts: stopped following a task; it resumes when the task is opened"
+                        );
+                        return;
+                    }
+                }
+            }
+            let wait = timing
+                .backoff
+                .saturating_mul(2u32.saturating_pow(failures.saturating_sub(1)))
+                .min(timing.max_backoff);
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    async fn follow_once(&self, job: &Job) -> Result<Followed, String> {
+        let target = self.target(job.server_id).await?;
+        let request = Request::new(new_id(), Action::JobFollow)
+            .arg("id", job.id.clone())
+            .arg("offset", job.host_offset);
+        let mut events = agent::follow(self.0.transport.as_ref(), &target, &request)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut state = job.state;
+        loop {
+            let line =
+                match tokio::time::timeout(self.0.timing.read_timeout, read_event(&mut events))
+                    .await
+                {
+                    Err(_) | Ok(Ok(None)) => return Ok(Followed::Dropped),
+                    Ok(Err(e)) => return Err(e),
+                    Ok(Ok(Some(line))) => line,
+                };
+            if let Ok(event) = serde_json::from_slice::<FollowEvent>(&line) {
+                match event {
+                    FollowEvent::Log { offset, entry } => {
+                        records::append(self.db(), &job.id, &[entry], Some(offset))
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    FollowEvent::Heartbeat { state: now } => {
+                        if now != state && !now.is_final() {
+                            records::set_state(self.db(), &job.id, now)
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            state = now;
+                        }
+                    }
+                    FollowEvent::End { status } => {
+                        if status.id != job.id {
+                            return Err("The agent answered for another task.".into());
+                        }
+                        records::finish(self.db(), &status)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        return Ok(Followed::Ended);
+                    }
+                }
+                continue;
+            }
+            let answer =
+                std::str::from_utf8(&line).map_err(|_| "The agent's answer is not valid.")?;
+            return match Answer::parse(answer) {
+                Err(e) if e.code == ErrorCode::NotFound => Ok(Followed::Unknown),
+                Err(e) => Err(CallError::Agent(e).to_string()),
+                Ok(_) => Err("The agent's answer is not valid.".into()),
+            };
+        }
+    }
+}
+
+/// The next line of the stream, without its line break; `None` at the end.
+async fn read_event(events: &mut Output) -> Result<Option<Vec<u8>>, String> {
+    let mut line = Vec::new();
+    loop {
+        let buf = events
+            .fill_buf()
+            .await
+            .map_err(|e| format!("Reading from the server failed: {e}"))?;
+        if buf.is_empty() {
+            return Ok(None);
+        }
+        let (take, done) = match buf.iter().position(|b| *b == b'\n') {
+            Some(i) => (i + 1, true),
+            None => (buf.len(), false),
+        };
+        line.extend_from_slice(&buf[..take]);
+        events.consume(take);
+        if line.len() > MAX_EVENT_BYTES {
+            return Err("The agent sent a line that is too long.".into());
+        }
+        if done {
+            line.pop();
+            return Ok(Some(line));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_lowercase_uuid_v4() {
+        let id = new_id();
+        assert!(coolify_dbhost::protocol::is_id(&id), "{id}");
+        assert_eq!(&id[14..15], "4");
+        assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"));
+        assert_ne!(new_id(), id);
+    }
+
+    fn target(user: &str, host_key: HostKeyCheck) -> Target {
+        Target {
+            server_uuid: "s".into(),
+            host: "192.0.2.10".into(),
+            port: 22,
+            user: user.into(),
+            key: coolify_remote::PrivateKey::new("k", String::new()),
+            connection_timeout: None,
+            cloudflare_tunnel: false,
+            force_disabled: false,
+            host_key,
+        }
+    }
+
+    #[test]
+    fn database_hosts_need_root_and_an_enforced_pinned_key() {
+        let pinned = HostKeyCheck::Pinned {
+            keys: "ssh-ed25519 AAAA".into(),
+            enforce: false,
+        };
+        let t = strict(target("root", pinned.clone())).unwrap();
+        assert!(matches!(
+            t.host_key,
+            HostKeyCheck::Pinned { enforce: true, .. }
+        ));
+        assert!(strict(target("root", HostKeyCheck::Off)).is_err());
+        assert!(strict(target("ubuntu", pinned)).is_err());
+    }
+}

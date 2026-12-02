@@ -374,6 +374,63 @@ async fn start_plugins(db: &Db) -> Option<coolify_plugins::Host> {
     }
 }
 
+/// Database hosts (ADR 0016): on only with `COOLIFY_RS_DATABASE_HOSTS=on`, remote execution and a writable
+/// database. While it is off, nothing is created and no command is sent; hosts enrolled earlier keep their
+/// guards, and startup says so.
+async fn start_database_hosts(
+    db: &Db,
+    remote: Option<&Remote>,
+) -> Option<coolify_dbhost_control::DbHosts> {
+    use coolify_dbhost_control::{FLAG_ENV, bundle};
+    if !coolify_dbhost_control::flag_on(env(FLAG_ENV).as_deref()) {
+        match coolify_dbhost_control::guard::host_count(db).await {
+            Ok(0) => {}
+            Ok(hosts) => tracing::warn!(
+                hosts,
+                "database hosts are enrolled while the feature is off ({FLAG_ENV}); \
+                 coolify-rs still keeps Coolify's resources and proxy off them"
+            ),
+            Err(e) => tracing::warn!(error = %e, "could not read the database hosts"),
+        }
+        return None;
+    }
+    if db.ensure_writable().is_err() {
+        tracing::warn!("database hosts are off: the database is read-only");
+        return None;
+    }
+    let Some(remote) = remote else {
+        tracing::warn!("database hosts are off: remote execution is disabled");
+        return None;
+    };
+    if let Err(e) = coolify_dbhost_control::schema::migrate(db).await {
+        tracing::error!(error = %e, "database hosts are off: their schema could not be created");
+        return None;
+    }
+    let dir = env(bundle::DIR_ENV)
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(bundle::DEFAULT_DIR));
+    let builds = bundle::Bundle::load(&dir).map_err(|e| e.to_string());
+    match &builds {
+        Ok(b) => tracing::info!(
+            dir = %dir.display(),
+            arches = ?b.builds().iter().map(|x| x.arch).collect::<Vec<_>>(),
+            "database hosts enabled"
+        ),
+        Err(e) => tracing::warn!(
+            error = %e,
+            "database hosts are on, but there are no agent builds: preflight cannot install the agent ({})",
+            bundle::DIR_ENV
+        ),
+    }
+    Some(coolify_dbhost_control::DbHosts::new(
+        db.clone(),
+        std::sync::Arc::new(coolify_dbhost_control::transport::RemoteTransport::new(
+            remote.clone(),
+        )),
+        builds,
+    ))
+}
+
 struct PluginSink(coolify_plugins::Host);
 
 impl coolify_jobs::notifications::plugin_events::EventSink for PluginSink {
@@ -642,6 +699,7 @@ async fn run() -> Result<()> {
                 }
             };
             let plugins = start_plugins(&db).await;
+            let dbhosts = start_database_hosts(&db, remote.as_ref()).await;
             let state = AppState::with_options(
                 db,
                 coolify_domain::version::COOLIFY_VERSION.to_owned(),
@@ -655,9 +713,22 @@ async fn run() -> Result<()> {
                     plugins,
                     allow_unverified_plugins: env("COOLIFY_RS_ALLOW_UNVERIFIED_PLUGINS")
                         .is_some_and(|v| v == "true"),
+                    dbhosts,
                     failed_api_request_limit: None,
                 },
             );
+            if let Some(hosts) = &state.dbhosts {
+                // Tasks that had not ended when coolify-rs stopped: follow them on (ADR 0016, section 8).
+                match hosts.reconcile().await {
+                    Ok(0) => {}
+                    Ok(following) => {
+                        tracing::info!(following, "database hosts: following tasks again")
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, "database hosts: could not read the unfinished tasks")
+                    }
+                }
+            }
             if seeded.is_some()
                 && let Err(e) = coolify_api::ui_auth::seed_root_user(&state).await
             {

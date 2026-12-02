@@ -1359,6 +1359,8 @@ pub async fn delete(
             "Local server cannot be deleted.",
         ));
     }
+    crate::database_hosts::refuse(&state, s.id, coolify_dbhost_control::guard::DELETE_REFUSED)
+        .await?;
     if from_provider {
         let team_id = s
             .record

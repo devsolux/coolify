@@ -28,6 +28,8 @@ pub async fn delete_removing(
     from: DeleteFrom,
     remove_resources_from_server: bool,
 ) -> Result<(), ApiError> {
+    crate::database_hosts::refuse(state, row.id, coolify_dbhost_control::guard::DELETE_REFUSED)
+        .await?;
     match &state.jobs {
         Some(jobs) => {
             jobs.delete_server(row, from, remove_resources_from_server)

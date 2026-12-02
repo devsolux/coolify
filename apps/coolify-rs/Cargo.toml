@@ -15,6 +15,7 @@ clap.workspace = true
 coolify-api.workspace = true
 coolify-compat.workspace = true
 coolify-db.workspace = true
+coolify-dbhost-control.workspace = true
 coolify-domain.workspace = true
 coolify-jobs.workspace = true
 coolify-plugins.workspace = true

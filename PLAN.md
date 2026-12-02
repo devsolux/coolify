@@ -639,7 +639,7 @@ These are deliberate. They are recorded in `docs/DATABASE_HOSTS.md` and `compat/
 
 | Column | Notes |
 | --- | --- |
-| `host_id` | |
+| `server_id` | Coolify's `servers.id`; with `kind`, the primary key |
 | `kind` | `overview`, `databases`, `backups`, `pitr`, `firewall`, `settings`, `watchdog` or `capacity` |
 | `payload` | jsonb, never with secrets: a secret setting is stored as `{"set": true}` |
 | `observed_at`, `error` | |
@@ -649,18 +649,26 @@ These are deliberate. They are recorded in `docs/DATABASE_HOSTS.md` and `compat/
 | Column | Notes |
 | --- | --- |
 | `id` | The same uuid as on the host |
-| `host_id`, `team_id`, `user_id`, `action` | |
+| `server_id`, `team_id`, `user_id`, `action` | `server_id`, not a host id: the server check runs before there is a host |
 | `summary` | jsonb: the arguments, without secrets |
 | `state`, `exit_code`, `progress` | |
-| `created_at`, `started_at`, `finished_at` | |
-| `log_tail` | The last 200 KiB, as in the console |
-| `log_offset` | |
+| `host_offset` | The byte offset in the host's `log.jsonl` copied so far; following resumes from it |
+| `created_at`, `started_at`, `finished_at` | Index on `(server_id, created_at DESC)` |
+
+**`job_lines`**
+
+| Column | Notes |
+| --- | --- |
+| `job_id`, `seq` | The primary key; `seq` counts from 1 per job, so the UI asks for lines after the last it has |
+| `ts`, `level`, `component`, `msg` | One line of the host's log, as written there (secrets already redacted) |
+
+The whole log is kept for the job's 14 days, instead of a tail: a restore's log is what the operator reads afterwards.
 
 **`audit`**
 
 | Column | Notes |
 | --- | --- |
-| `id`, `host_id`, `team_id`, `user_id` | |
+| `id`, `server_id`, `team_id`, `user_id` | |
 | `action`, `target`, `outcome` | |
 | `ip`, `user_agent`, `created_at` | |
 

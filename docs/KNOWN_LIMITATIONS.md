@@ -167,6 +167,12 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **Server transfer finish checklist.** The S3 step is never tested (it stays "action"), the GitHub App webhook step
   does not ask GitHub for the App's webhook URL (only a received webhook counts), and the GitHub fix action is not
   available.
+- **Database hosts** are coolify-rs's own ([DATABASE_HOSTS.md](DATABASE_HOSTS.md), ADR 0016), and off unless
+  `COOLIFY_RS_DATABASE_HOSTS=on`. With them on, the main menu has Database Hosts and the server menu has Database
+  Host. Coolify has neither. Once their schema exists, a server that is a database host refuses new resources (403),
+  a proxy start or restart, deletion (422) and transfer (422). Validating it does not install or configure Docker,
+  and the Docker cleanup keeps its volumes, its networks and every image a tag names. The refusal names the reason, and it holds even after the
+  feature is switched off. Coolify allows all of these.
 
 ## Databases and services
 

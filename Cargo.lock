@@ -510,6 +510,8 @@ dependencies = [
  "chrono",
  "coolify-compat",
  "coolify-db",
+ "coolify-dbhost",
+ "coolify-dbhost-control",
  "coolify-domain",
  "coolify-jobs",
  "coolify-plugins",
@@ -588,6 +590,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "coolify-dbhost"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml 0.8.23",
+ "zeroize",
+]
+
+[[package]]
+name = "coolify-dbhost-agent"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "coolify-dbhost",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "coolify-dbhost-control"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "coolify-db",
+ "coolify-dbhost",
+ "coolify-dbhost-agent",
+ "coolify-remote",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "coolify-domain"
 version = "1.0.0"
 dependencies = [
@@ -608,6 +658,7 @@ dependencies = [
  "chrono-tz",
  "coolify-compat",
  "coolify-db",
+ "coolify-dbhost-control",
  "coolify-domain",
  "coolify-remote",
  "fancy-regex",
@@ -708,6 +759,7 @@ dependencies = [
  "coolify-api",
  "coolify-compat",
  "coolify-db",
+ "coolify-dbhost-control",
  "coolify-domain",
  "coolify-jobs",
  "coolify-plugins",
@@ -5085,6 +5137,9 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "zerotrie"

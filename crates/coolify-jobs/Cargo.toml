@@ -14,6 +14,7 @@ chrono.workspace = true
 chrono-tz.workspace = true
 coolify-compat.workspace = true
 coolify-db.workspace = true
+coolify-dbhost-control.workspace = true
 coolify-domain.workspace = true
 coolify-remote.workspace = true
 fancy-regex.workspace = true

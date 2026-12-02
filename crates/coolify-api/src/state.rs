@@ -37,6 +37,8 @@ pub struct Inner {
     pub plugins: Option<coolify_plugins::Host>,
     /// `COOLIFY_RS_ALLOW_UNVERIFIED_PLUGINS`: admins may install plugins that are not from the registry.
     pub allow_unverified_plugins: bool,
+    /// Database hosts (ADR 0016); `None` unless `COOLIFY_RS_DATABASE_HOSTS=on`.
+    pub dbhosts: Option<coolify_dbhost_control::DbHosts>,
     /// `ThrottleFailedApiRequests`: the failed API requests of each client.
     pub failed_api_requests: crate::throttle_failed_api::FailedApiRequests,
 }
@@ -51,6 +53,7 @@ pub struct Options {
     pub remote: Option<coolify_remote::Remote>,
     pub plugins: Option<coolify_plugins::Host>,
     pub allow_unverified_plugins: bool,
+    pub dbhosts: Option<coolify_dbhost_control::DbHosts>,
     /// `config('api.failed_request_rate_limit')`; `None` reads `API_FAILED_REQUEST_RATE_LIMIT`
     /// (default 30). 0 turns the throttle of failed API requests off.
     pub failed_api_request_limit: Option<i64>,
@@ -67,6 +70,7 @@ impl Default for Options {
             remote: None,
             plugins: None,
             allow_unverified_plugins: false,
+            dbhosts: None,
             failed_api_request_limit: None,
         }
     }
@@ -95,6 +99,12 @@ impl AppState {
             jobs.set_version(version.clone());
             jobs
         });
+        if let (Some(hosts), Some(jobs)) = (&o.dbhosts, &jobs) {
+            hosts.set_targets(std::sync::Arc::new(crate::database_hosts::JobTargets {
+                db: db.clone(),
+                jobs: jobs.clone(),
+            }));
+        }
         let state = Self(Arc::new(Inner {
             jobs,
             db,
@@ -106,6 +116,7 @@ impl AppState {
             secure_cookies: o.secure_cookies,
             plugins: o.plugins,
             allow_unverified_plugins: o.allow_unverified_plugins,
+            dbhosts: o.dbhosts,
             failed_api_requests: crate::throttle_failed_api::FailedApiRequests::new(
                 o.failed_api_request_limit,
             ),

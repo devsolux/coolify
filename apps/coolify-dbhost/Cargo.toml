@@ -1,0 +1,33 @@
+[package]
+name = "coolify-dbhost-agent"
+description = "The agent coolify-rs installs on a database host (ADR 0016)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "coolify_dbhost_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "coolify-dbhost"
+path = "src/main.rs"
+
+# Static and small: the agent is a musl binary with no C dependencies, so it builds for both Linux targets
+# from any machine (`make dbhost-agent`).
+[dependencies]
+chrono.workspace = true
+coolify-dbhost.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

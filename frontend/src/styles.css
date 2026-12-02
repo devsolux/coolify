@@ -5,7 +5,11 @@
 @source "./";
 
 /* Upstream's highlighted button is `button[isHighlighted]:not(:disabled)`, so a disabled one looks like any other
-   disabled button. The class used here applies in both states. */
-.button.button-highlighted:disabled {
-  @apply bg-none border-neutral-200 text-neutral-300! hover:text-neutral-300! dark:border-white/[0.06] dark:text-fg-faint! dark:hover:text-fg-faint!;
+   disabled button. The class used here applies in both states. It sets its colour with `!important` inside the
+   utilities layer, and a layered `!important` beats an unlayered one, so this sits in the same layer with a
+   more specific selector. */
+@layer utilities {
+  .button.button-highlighted:disabled {
+    @apply bg-none border-neutral-200 text-neutral-300! hover:text-neutral-300! dark:border-white/[0.06] dark:text-fg-faint! dark:hover:text-fg-faint!;
+  }
 }

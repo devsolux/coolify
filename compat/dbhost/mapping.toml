@@ -1,0 +1,249 @@
+# database-deployer → coolify-dbhost traceability (ADR 0016).
+#
+# The port follows database-deployer at `source_rev`. A later deployer change becomes a [[component]] of its own
+# with status "planned", so drift stays visible.
+#
+# status: planned | partial | implemented | verified
+#   implemented = ported with golden or table tests; verified = also run on a lab host.
+# `rust` lists the files that implement the component. Names follow name-map.toml.
+
+schema_version = 1
+source_rev = "a917bde"
+
+[[component]]
+id = "agent.rpc"
+title = "The closed request set and its runner (console-runner.py), over the fixed rpc script"
+status = "partial"
+deployer.paths = ["bin/console-runner.py"]
+deployer.symbols = ["main", "run_read", "run_write", "take", "describe", "purge", "capture", "capture_json"]
+rust = ["crates/coolify-dbhost/src/protocol.rs", "apps/coolify-dbhost/src/rpc.rs"]
+
+[[component]]
+id = "agent.jobs"
+title = "Jobs under systemd-run, their log, follow, status and list"
+status = "implemented"
+deployer.paths = ["bin/console-runner.py", "console/server.py"]
+deployer.symbols = ["run_write", "last_error", "purge"]
+rust = ["crates/coolify-dbhost/src/jobs.rs", "apps/coolify-dbhost/src/job.rs", "apps/coolify-dbhost/src/runner.rs", "apps/coolify-dbhost/src/store.rs", "apps/coolify-dbhost/src/log.rs"]
+
+[[component]]
+id = "common"
+title = "Logging, locks, configuration, defaults, sizing, validation, templates, units, certificates, containers"
+status = "planned"
+deployer.paths = ["lib/common.sh"]
+deployer.symbols = [
+  "log_info", "log_ok", "log_warn", "log_error", "log_step", "die", "require_root", "require_commands",
+  "acquire_lock", "load_env", "known_keys", "env_value", "set_kv", "apply_defaults", "apply_sizing",
+  "s3_configured", "local_enabled", "s3_enabled", "backups_enabled", "backup_targets", "mysql_enabled",
+  "postgres_enabled", "is_source", "is_host_name", "validate_config", "load_repo_config", "publish_runtime",
+  "refresh_firewall", "load_runtime_config", "write_if_changed", "write_in_place", "install_if_changed",
+  "render_template", "install_runtime_script", "install_unit", "reload_units", "install_tools",
+  "install_maintenance", "gen_hex", "ensure_secret_file", "ensure_ca", "ensure_server_cert", "container_exists",
+  "container_running", "container_health", "wait_healthy", "ensure_network", "prefetch_images", "compose_pull",
+  "pull_image", "mysql_root", "mysql_monitor", "wait_for_quiet", "mysql_compose", "mysql_user_databases",
+  "sql_ident", "sql_quote", "valid_project_name", "alert_host", "send_alert", "host_ram_mb", "host_disk_gb",
+  "host_cpus", "clamp",
+]
+rust = []
+
+[[component]]
+id = "deploy"
+title = "Running the modules in order, the summary, status and recover"
+status = "planned"
+deployer.paths = ["deploy.sh"]
+deployer.symbols = ["run", "deploy_all", "show_summary", "status", "recover"]
+rust = []
+
+[[component]]
+id = "capacity"
+title = "The capacity plan and the generated my.cnf and postgresql.conf"
+status = "planned"
+deployer.paths = ["scripts/capacity-plan.sh", "scripts/generate-mycnf.sh", "scripts/generate-pgconf.sh"]
+deployer.symbols = []
+rust = []
+
+[[component]]
+id = "module.preflight.platform"
+title = "Module 00: operating system, resources and tools"
+status = "implemented"
+deployer.paths = ["scripts/00-preflight-check.sh"]
+deployer.symbols = ["fail", "warn", "check_os", "check_resources", "check_commands"]
+rust = ["crates/coolify-dbhost/src/preflight.rs", "apps/coolify-dbhost/src/preflight.rs"]
+
+[[component]]
+id = "module.preflight.config"
+title = "Module 00: ports, DNS, the clock and S3, which need a configuration"
+status = "planned"
+deployer.paths = ["scripts/00-preflight-check.sh"]
+deployer.symbols = [
+  "port_owner", "check_ports", "prepare_env", "local_addresses", "dns_addresses", "check_name", "check_dns",
+  "s3_call", "check_s3", "s3_error", "check_time", "main",
+]
+rust = []
+
+[[component]]
+id = "module.harden"
+title = "Module 01: packages, Docker, ufw, the port guard, fail2ban, sshd, sysctl, swap, THP, earlyoom, time, upgrades"
+status = "planned"
+deployer.paths = [
+  "scripts/01-server-hardening.sh", "bin/db-firewall.sh", "systemd/db-firewall.service",
+  "systemd/docker-firewall.conf", "config/20auto-upgrades", "config/52-database-deployer-unattended-upgrades",
+  "config/90-database-deployer-apt", "config/99-database-deployer.conf", "config/earlyoom",
+  "config/fail2ban-sshd.local.tmpl", "config/modules-bbr.conf", "config/sshd-hardening.conf",
+]
+deployer.symbols = [
+  "apt_run", "wait_for_apt", "apt_update", "installed", "setup_packages", "prepare_docker_repository",
+  "setup_time", "setup_unattended_upgrades", "setup_sysctl", "setup_swap", "disable_telemetry",
+  "setup_memory_protection", "setup_thp", "setup_docker", "configure_daemon", "setup_registry_login",
+  "ssh_ports", "allow_ssh", "setup_ufw", "setup_container_guard", "setup_fail2ban", "has_admin_key",
+  "setup_sshd",
+]
+rust = []
+
+[[component]]
+id = "firewall"
+title = "The port guard (DB-GUARD) and its allow, deny, list and reach commands"
+status = "planned"
+deployer.paths = ["bin/db-firewall.sh"]
+deployer.symbols = [
+  "ipt", "restore", "opened", "limited", "rules", "families", "apply", "status", "remove", "parse_port",
+  "write_rules", "allow", "deny", "list", "reach",
+]
+rust = []
+
+[[component]]
+id = "module.mysql"
+title = "Module 02 and the MySQL library: tools image, TLS, my.cnf, provisioning, procedures, projects"
+status = "planned"
+deployer.paths = [
+  "scripts/02-managed-mysql.sh", "lib/mysql.sh", "compose/mysql/compose.yaml", "compose/mysql/compose.loopback.yaml",
+  "compose/mysql/compose.public.yaml", "compose/mysql/procedures.sql", "compose/mysql/provision.sql.tmpl",
+]
+deployer.symbols = [
+  "create_directories", "create_secrets", "client_cnf", "create_tls", "write_config", "mysql_socket",
+  "wanted_bindings", "active_bindings", "start_mysql", "provision_accounts", "provision_projects",
+  "check_exposure", "disable_mysql", "ensure_mysql_tools", "mysql_tools", "project_dir", "project_names",
+  "project_exists", "valid_prefix", "load_project", "managed_accounts_sql", "grant_escape", "prefix_covers",
+  "project_sql", "drop_project_sql", "apply_project", "write_connection",
+]
+rust = []
+
+[[component]]
+id = "module.postgresql"
+title = "Module 03 and the PostgreSQL library: image, configuration, provisioning, projects, archiving, PITR"
+status = "planned"
+deployer.paths = [
+  "scripts/03-managed-postgresql.sh", "lib/postgresql.sh", "compose/postgresql/Dockerfile",
+  "compose/postgresql/compose.yaml", "compose/postgresql/compose.loopback.yaml",
+  "compose/postgresql/compose.public.yaml", "compose/postgresql/pg_hba.conf", "compose/postgresql/provision.sql",
+]
+deployer.symbols = [
+  "pg_image", "pg_data_dir", "pg_repo_dir", "pg_compose", "pg_psql", "pg_query", "pg_user_databases",
+  "pg_database_options", "pg_dump_database", "pg_dump_globals", "pg_build_image", "pg_conf", "pg_validate_conf",
+  "pg_pgbackrest_conf", "pg_reload", "pg_apply_restart", "pg_project_dir", "pg_project_names",
+  "pg_project_exists", "load_pg_project", "apply_pg_project", "pg_apply_all", "pg_create_project",
+  "pg_rotate_project", "pg_project_databases", "pg_drop_project", "pg_list_json", "pg_test_project", "pgbr_repos",
+  "pgbr", "pg_configure_archiving", "pg_backup_physical", "pg_pitr_window", "pg_pitr_dump", "pg_pitr_cluster",
+  "pg_archive_health", "pg_restore_globals", "pg_restore_as",
+]
+rust = []
+
+[[component]]
+id = "module.redis"
+title = "Module 04 and the Redis library: configuration, ACLs, TLS, memory, ports"
+status = "planned"
+deployer.paths = ["scripts/04-redis.sh", "lib/redis.sh", "compose/redis/compose.yaml.tmpl", "compose/redis/compose.public.yaml.tmpl"]
+deployer.symbols = [
+  "redis_dir", "redis_container", "redis_names", "redis_exists", "load_redis", "save_redis_registry",
+  "redis_conf", "redis_compose", "redis_admin", "redis_apply", "write_redis_connection", "redis_create",
+  "redis_resize", "redis_rotate", "redis_next_port", "redis_allow", "redis_deny", "redis_drop", "redis_save",
+  "redis_client", "redis_test", "redis_used", "redis_list_json",
+]
+rust = []
+
+[[component]]
+id = "projects"
+title = "db-project: create, list, show, test, rotate, allow, deny, delete, export, import"
+status = "planned"
+deployer.paths = ["bin/db-project.sh"]
+deployer.symbols = [
+  "valid_engine", "project_databases", "check_conflicts", "create_mysql", "project_size", "mysql_list_json",
+  "rotate_mysql", "as_user", "expect_denied", "test_mysql", "create", "list_json", "all_json", "list_all",
+  "resolve_database", "export_database", "dump_database", "import_database", "list", "show", "test_engine",
+  "rotate", "allow", "deny", "delete", "safety_copy", "apply",
+]
+rust = []
+
+[[component]]
+id = "module.backups"
+title = "Module 05, the backup library and db-backup: key, repositories, runs, manifest 3, retention, checks"
+status = "planned"
+deployer.paths = [
+  "scripts/05-backups.sh", "lib/backup.sh", "bin/db-backup.sh", "systemd/db-backup.service",
+  "systemd/db-backup.timer", "systemd/db-backup-verify.service", "systemd/db-backup-verify.timer",
+]
+deployer.symbols = [
+  "setup_key", "setup_repositories", "setup_postgresql", "disable_backups", "restic_local_dir",
+  "primary_repository", "ensure_restic", "s3_repository", "restic", "s3_reachable", "repository_state",
+  "ensure_key", "ensure_repository", "snapshots", "list_runs", "latest_run", "snapshot_of", "read_manifest",
+  "server_tag", "check_owner", "begin_run", "add_item", "store_stream", "store_directory", "store_manifest",
+  "retention_drop_ids", "apply_retention", "free_percent", "free_space", "excluded", "mysql_dump",
+  "database_options", "managed_mysql_meta", "dump_accounts", "unpause_all", "pause_containers", "backup_files",
+  "backup_managed_mysql", "backup_managed_postgresql", "backup_redis", "sync_s3", "retention", "run_backup",
+  "list_json", "show_backup", "pitr_json", "test_restore", "test_pitr", "verify_backup",
+]
+rust = []
+
+[[component]]
+id = "restore"
+title = "db-restore: every part, point in time, copies, accounts, files, safety copies and undo"
+status = "planned"
+deployer.paths = ["bin/db-restore.sh"]
+deployer.symbols = [
+  "select_run", "begin_safety", "end_safety", "safety_stream", "import_stream", "check_full", "extract_section",
+  "binlog_position", "check_until", "replay_binlogs", "restore_managed_database", "undo_managed_database",
+  "load_managed_database", "restore_managed_full", "pg_restore_roles", "restore_postgresql_database",
+  "restore_postgresql_server", "prepare_file", "import_managed_database", "load_file_database",
+  "import_postgresql_database", "restore_redis", "restore_files", "restore_one", "restore_everything",
+]
+rust = []
+
+[[component]]
+id = "module.monitoring"
+title = "Module 06, the watchdog and alerts: checks, thresholds, alert state, payloads"
+status = "planned"
+deployer.paths = [
+  "scripts/06-monitoring.sh", "bin/db-watchdog.sh", "bin/db-alert.sh", "systemd/db-watchdog.service",
+  "systemd/db-watchdog.timer", "systemd/db-alert@.service", "config/journald-database-deployer.conf",
+]
+deployer.symbols = [
+  "install_journald", "install_watchdog", "test_alert", "raise", "resolve", "in_maintenance", "check_docker",
+  "check_containers", "check_memory", "check_mysql", "check_postgresql", "check_redis", "check_backup",
+  "check_disk", "check_certificates", "check_firewall", "check_timers", "check_reboot", "check_escrow",
+]
+rust = []
+
+[[component]]
+id = "maintenance"
+title = "db-maintenance: the weekly window, guarded restarts, certificate renewal, cleanup"
+status = "planned"
+deployer.paths = ["bin/db-maintenance.sh", "systemd/db-maintenance.service", "systemd/db-maintenance.timer"]
+deployer.symbols = [
+  "backup_is_fresh", "restart_reason", "may_restart", "mysql_check_tables", "mysql_rotate_logs",
+  "mysql_pull_patch", "mysql_restart", "maintain_mysql", "pg_long_transactions", "maintain_postgresql",
+  "maintain_redis", "renew_certificates", "check_ca", "cleanup",
+]
+rust = []
+
+[[component]]
+id = "console"
+title = "Module 07 and the web console: not ported, coolify-rs's UI replaces them"
+status = "implemented"
+deployer.paths = [
+  "scripts/07-console.sh", "bin/db-console.py", "console/server.py", "console/static/app.js",
+  "console/static/app.css", "console/static/index.html", "compose/console/Caddyfile.tmpl",
+  "compose/console/Dockerfile", "compose/console/compose.yaml", "compose/console/compose.local.yaml",
+  "compose/console/compose.proxy.yaml", "systemd/db-console@.path", "systemd/db-console@.service",
+]
+deployer.symbols = []
+rust = ["crates/coolify-api/src/ui_database_hosts.rs", "frontend/src/pages/DatabaseHosts.svelte"]

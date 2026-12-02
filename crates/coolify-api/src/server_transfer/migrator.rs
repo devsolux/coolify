@@ -530,6 +530,11 @@ pub async fn start(
     target_url: &str,
     target_token: &str,
 ) -> Result<(), String> {
+    match coolify_dbhost_control::guard::is_database_host(&state.db, server_id).await {
+        Ok(false) => {}
+        Ok(true) => return Err(coolify_dbhost_control::guard::TRANSFER_REFUSED.into()),
+        Err(e) => return Err(e.to_string()),
+    }
     let target = validate_instance_url(state, target_url)
         .await
         .map_err(|e| e.text())?;

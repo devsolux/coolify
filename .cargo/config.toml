@@ -1,0 +1,8 @@
+# The database host agent (apps/coolify-dbhost) is a static musl binary for both Linux architectures. It links
+# with Rust's own lld and musl's self-contained startup files, so it builds from any machine without a C cross
+# toolchain (scripts/dbhost-agent.sh). Nothing else in the workspace targets musl.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"

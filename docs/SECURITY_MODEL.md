@@ -136,6 +136,23 @@ only), a compromised or hostile managed server, a network attacker between the c
 Residual risks: OpenSSH client vulnerabilities (keep the system package updated); TOFU accepts whatever key the
 first connection sees; background jobs are lost on restart; `audit_events` rows are not written yet.
 
+### Database hosts (ADR 0016)
+
+The agent `coolify-dbhost` is root on a database host. The host trusts coolify-rs's SSH key, and coolify-rs treats
+every answer from the host as untrusted input.
+
+| Threat | Control |
+|---|---|
+| Shell injection through a request | Every call sends the same script, `exec …/coolify-dbhost rpc` with the request as base64 in a quoted heredoc. Base64 has no character the heredoc interprets and cannot hold its delimiter (unit test). Install scripts are built from constant paths only. |
+| A request outside the closed set | The agent accepts only the actions it knows and checks every field again. |
+| sudo rewriting the heredoc | A database host must connect as root. A non-root target is refused before any command. |
+| Talking to an impersonated host | Host key checking must be on with a pinned key. `Off` is refused, and `warn` is raised to `enforce` for these calls. |
+| A replaced or damaged agent | The binary is uploaded beside the agent, its SHA-256 is computed on the server and compared, and only a match is moved into place. Every task checks the agent's protocol and hash first. |
+| A hostile host flooding coolify-rs | Answers and log lines are size-capped, read with deadlines, and parsed strictly. A follow stream without an event for 45 s is dropped. |
+| Secrets at rest in coolify-rs | None are stored. Requests carry secrets inside the base64 body, never in argv. Task summaries hold arguments without secrets. |
+| Coolify putting a proxy or resources on a host | Placement, proxy, delete and transfer guards. They hold even while the feature is off. |
+| Coolify's server jobs changing a host under its databases | Validation does not install or reconfigure Docker on a host. The Docker cleanup keeps its volumes, networks and tagged images. If coolify-rs cannot tell whether a server is a host, it acts as if it were one. |
+
 ## 8. Rules for contributors and automation
 
 - Never log secret values; types holding secrets must not derive `Debug`.

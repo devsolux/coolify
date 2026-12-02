@@ -565,6 +565,13 @@ async fn steps(jobs: &Jobs, server_id: i64, tries: u32) -> Result<(), String> {
             )
             .await;
         }
+        // coolify-rs's own rule (ADR 0016): the agent installs and configures Docker on a database host.
+        if !matches!(
+            coolify_dbhost_control::guard::is_database_host(srv.db(), srv.id()).await,
+            Ok(false)
+        ) {
+            return set_logs(&srv, coolify_dbhost_control::guard::DOCKER_INSTALL_REFUSED).await;
+        }
         if let Err(e) = install_docker(&srv, &os).await {
             tracing::warn!(server_id, error = %e, "installing Docker failed");
         }

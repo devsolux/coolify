@@ -19,7 +19,8 @@ Verify these claims against the repository before relying on them.
 - Contracts: [API_COMPATIBILITY.md](API_COMPATIBILITY.md), [DATABASE_COMPATIBILITY.md](DATABASE_COMPATIBILITY.md),
   [SECURITY_MODEL.md](SECURITY_MODEL.md).
 - Upstream versions and captured artifacts: [UPSTREAM_BASELINE.md](UPSTREAM_BASELINE.md).
-- Architectural decisions: ADRs 0001–0014 in [decisions/](decisions/).
+- Architectural decisions: ADRs 0001–0016 in [decisions/](decisions/).
+- Database hosts (coolify-rs's own, in development behind a flag): [DATABASE_HOSTS.md](DATABASE_HOSTS.md).
 - What changed in each release: [releases/](releases/).
 - Upstream migration runs: `migration/ledger/`.
 
@@ -40,6 +41,8 @@ Each script in `compat/diff/` says at the top what it needs and compares.
 
 1. Enabling an AI repair agent (`port.toml`, `[repair].agent_command`) is a security decision
    (see [SECURITY_MODEL.md](SECURITY_MODEL.md)).
+2. The foundation of database hosts still needs a check on a lab host: a real Ubuntu 24.04 server, run by
+   systemd, where the server check installs the agent and passes.
 
 ## Local environment notes
 

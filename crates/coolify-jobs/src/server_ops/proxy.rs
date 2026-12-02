@@ -430,6 +430,7 @@ pub async fn start_proxy(
     {
         return Ok(());
     }
+    refuse_on_database_host(srv).await?;
     let configuration = get_proxy_configuration(srv, false).await?;
     if configuration.is_empty() {
         return Err("Configuration is not synced".to_string());
@@ -516,9 +517,19 @@ pub async fn stop_proxy(
     Ok(())
 }
 
+/// coolify-rs's own rule (ADR 0016): no Coolify proxy on a database host, with the feature on or off.
+async fn refuse_on_database_host(srv: &Srv) -> Result<(), String> {
+    match coolify_dbhost_control::guard::is_database_host(srv.db(), srv.id()).await {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(coolify_dbhost_control::guard::PROXY_REFUSED.to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// `RestartProxyJob::handle` and `buildRestartCommands`.
 pub async fn restart_proxy(jobs: &Jobs, server_id: i64) -> Result<(), String> {
     let mut srv = Srv::load(jobs, server_id).await?;
+    refuse_on_database_host(&srv).await?;
     let lock = format!("restart-proxy-{}", srv.row.uuid);
     if !super::MARKS.add(lock.clone(), std::time::Duration::from_secs(120)) {
         return Ok(());

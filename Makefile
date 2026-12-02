@@ -55,7 +55,7 @@ SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.ke
 	git-check github-check github-auth require-repo require-origin require-clean require-main \
 	require-pushed require-version git-init git-main github-initial-commit github-repo-create \
 	github-remote-ssh github-verify github-bootstrap github-pull github-push github-ci github-runs \
-	registry-review registry-publish release-check release release-publish
+	registry-review registry-publish release-check release release-publish dbhost-agent
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -92,6 +92,9 @@ check-frontend: ## Type-check and build the web UI from a clean install
 	cd frontend && npm ci && npm run check && npm run build
 
 check: check-rust check-plugins check-frontend ## Every check a change needs before it is pushed
+
+dbhost-agent: toolchain ## Build the database host agent for x86_64 and aarch64 Linux into target/dbhost-agent
+	./scripts/dbhost-agent.sh
 
 # ---------------------------------------------------------------------------------------------
 # Preconditions.

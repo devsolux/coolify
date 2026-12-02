@@ -93,6 +93,7 @@ schema of v4.7.9 as `boot` builds it.
 | Preserve identifiers | Yes: same `id`, `uuid`, team 0 / server 0 / instance settings 0 conventions. |
 | Preserve secrets | Yes: Laravel encrypter implemented and verified both directions with APP_KEY (+ APP_PREVIOUS_KEYS). |
 | Rollback | `upgrade.sh` takes a database backup before `boot` runs migrations; data written via the API is upstream-compatible by construction. |
+| coolify-rs's own data | Each feature that needs it has a schema of its own: `coolify_rs_plugins` (ADR 0013) and `coolify_rs_dbhosts` (ADR 0016). Each is created at startup with `CREATE … IF NOT EXISTS`, only while its feature is on and the database is writable. None has a foreign key into Coolify's tables or changes them, so Coolify can take the database back with these schemas left in place. |
 
 ### Schema version guard
 

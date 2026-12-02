@@ -29,6 +29,7 @@
   import ServerGithubRunners from './ServerGithubRunners.svelte';
   import ServerPlugins from './ServerPlugins.svelte';
   import ServerVulnerabilities from './ServerVulnerabilities.svelte';
+  import ServerDatabaseHost from './ServerDatabaseHost.svelte';
   import { router } from '../lib/router.svelte';
 
   let { uuid, section, sub }: { uuid: string; section: string; sub?: string } = $props();
@@ -65,6 +66,9 @@
     'github-runners': ServerGithubRunners,
     // coolify-rs plugins (ADR 0013); the page itself goes home when the team has no server panel.
     plugins: ServerPlugins,
+    // coolify-rs database hosts (ADR 0016); the page itself goes home while the feature is off.
+    'database-host': ServerDatabaseHost,
+    'database-host/activity': ServerDatabaseHost,
   };
   const Page = $derived(pages[sub ? `${section}/${sub}` : section]);
   // A path routes/web.php does not have, also `/security` (`redirect(route('dashboard'))`), goes home.
