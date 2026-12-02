@@ -7,20 +7,20 @@ Verify claims in those documents against the code and tests before relying on th
 
 ## Branches and releases
 
-- `develop` is the default branch. Work happens on a feature branch cut from `develop`, and goes back into `develop`
-  through a pull request once CI passes.
-- `main` holds released code only. A release merges `develop` into `main`, then tags `main` as `v<version>`.
+- `main` is the only branch, locally and on GitHub. Commit to `main` once `make check` passes, and push it
+  (`make github-push`). Never force push or rewrite published history.
+- The GitHub workflows start only by hand, never on a push or a tag: `make github-ci` runs CI on the pushed `main`,
+  and `make release` starts the release. Because a push starts nothing, `make check` before every push is the gate.
 - Versions follow [Semantic Versioning](https://semver.org). The Coolify release a coolify-rs release takes over is
   separate: `coolify_domain::version::COOLIFY_VERSION`, stated in each release's notes. Porting a new Coolify release
   changes it and is at least a minor release; one that drops support for a Coolify release is a major release.
-- To release: set the version in `Cargo.toml` (`[workspace.package]`), `frontend/package.json` (`npm version
-  <version> --no-git-tag-version` in `frontend/`) and `coolify.v4.version` (and `nightly`) in
-  `scripts/install/versions.json`; write `docs/releases/v<version>.md`; merge into `main`, then push the tag.
-  `.github/workflows/release.yml` checks that they agree, builds and pushes the amd64 and arm64 image to
-  `ghcr.io/devsolux/coolify-rs`, and publishes the GitHub release with the installer files, which is where installs and
-  upgrades fetch them from.
-- After the release, fast-forward `develop` to `main` (`git merge --ff-only main` on `develop`), so `develop` has the
-  release merge commit and the two never diverge.
+- To release: set the version in `Cargo.toml` (`[workspace.package]`; build once so `Cargo.lock` follows),
+  `frontend/package.json` (`npm version <version> --no-git-tag-version` in `frontend/`) and `coolify.v4.version` (and
+  `nightly`) in `scripts/install/versions.json`; write `docs/releases/v<version>.md`; commit and push `main`. Then
+  `make release VERSION=<version>` checks that they agree and that `make check` passes, tags `main` as `v<version>`,
+  pushes the tag and starts `.github/workflows/release.yml`. That workflow checks them again, builds and pushes the
+  amd64 and arm64 image to `ghcr.io/devsolux/coolify-rs`, and publishes the GitHub release with the installer files,
+  which is where installs and upgrades fetch them from.
 
 ## Porting a feature (vertical slice)
 

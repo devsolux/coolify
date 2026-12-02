@@ -1,10 +1,16 @@
-# coolify · git and GitHub helpers. Everything else is a pnpm script (see AGENTS.md).
+# coolify-rs · checks, commits, pushes and releases, as CONTRIBUTING.md describes them.
 #
-# `main` is the only branch, here and on GitHub. These targets never force push, never rewrite
-# history and never skip a hook. Works with the GNU Make 3.81 that macOS ships.
+# `main` is the only branch, here and on GitHub. A change is checked here (make check), committed to
+# main and pushed. The GitHub workflows start only by hand: CI with `make github-ci`, a release with
+# `make release VERSION=x.y.z`. A push or a tag starts nothing.
+#
+# These targets never force push, never rewrite history and never skip a hook. Works with the GNU
+# Make 3.81 that macOS ships.
 #
 #   make help
-#   make github-push GITHUB_COMMIT_MSG='<scope>: <what changed>'
+#   make check
+#   make github-push MSG='Keep backups until the retention date' WHY='Upstream keeps them ...'
+#   make release VERSION=1.0.1
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -16,26 +22,78 @@ GITHUB_REPO ?= coolify
 GITHUB_FULL ?= $(GITHUB_ORG)/$(GITHUB_REPO)
 # Used by github-remote-ssh, when origin is added by hand instead of by `gh repo create`.
 GIT_REMOTE_SSH ?= git@github.com:$(GITHUB_FULL).git
+MAIN ?= main
 
-# Commit subject for github-push: `<scope>: <what changed>`, where the scope is one of the
-# types the commit-msg hook accepts (scripts/check-commit-msg.ts).
-GITHUB_COMMIT_MSG ?=
-export GITHUB_COMMIT_MSG
+# Arguments, given on the command line only (`:=`, so a VERSION in the environment is ignored):
+#   github-push: the commit's imperative subject (MSG) and the body explaining why (WHY)
+#   release*:    the version being released (VERSION=x.y.z)
+MSG :=
+WHY :=
+export MSG WHY
+VERSION :=
 
-# What `check` and `github-push` run. Both must pass before anything is committed or pushed.
-CHECKS ?= pnpm check && pnpm check:workflows
-CHECKS_PASSED ?= pnpm check, pnpm check:workflows
-RUN_CHECKS = if ! ( $(CHECKS) ); then echo "error: the checks failed; nothing was committed or pushed"; exit 1; fi
+# The pinned Rust toolchain. A cargo earlier on PATH (Homebrew, a distribution) ignores
+# rust-toolchain.toml, so rustup's copy of the pinned toolchain goes first when it is installed.
+TOOLCHAIN     := $(shell sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+RUSTUP_DIR    := $(or $(RUSTUP_HOME),$(HOME)/.rustup)
+TOOLCHAIN_BIN := $(firstword $(wildcard $(RUSTUP_DIR)/toolchains/$(TOOLCHAIN)-*/bin))
+ifneq ($(TOOLCHAIN_BIN),)
+export PATH := $(TOOLCHAIN_BIN):$(PATH)
+endif
 
-.PHONY: help check git-check github-check github-auth git-init git-main require-repo \
-	require-main require-origin github-initial-commit github-repo-create github-remote-ssh \
-	github-verify github-pull github-push github-bootstrap github-workflow
+# What github-push and release run first. CI does not start on a push, so this is the gate.
+CHECKS = $(MAKE) --no-print-directory check
+RUN_CHECKS = if ! $(CHECKS); then echo "error: the checks failed; nothing was committed, tagged or pushed"; exit 1; fi
+
+# Paths github-push refuses to commit. Test fixtures are deliberate and excluded.
+SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.key' '*.keystore' '*.jks' \
+	'id_rsa' '*/id_rsa' 'id_ed25519' '*/id_ed25519' '.claude/settings.local.json' \
+	':!*.env.example' ':!crates/*/tests/fixtures/*'
+
+.PHONY: help toolchain check check-rust check-plugins check-frontend \
+	git-check github-check github-auth require-repo require-origin require-clean require-main \
+	require-pushed require-version git-init git-main github-initial-commit github-repo-create \
+	github-remote-ssh github-verify github-bootstrap github-pull github-push github-ci github-runs \
+	release-check release release-publish
 
 help: ## Show the targets
-	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-check: ## Run every check a commit needs (pnpm check and the workflow secret allow-list)
-	@$(STRICT); $(RUN_CHECKS)
+# ---------------------------------------------------------------------------------------------
+# Checks: what CI's rust and frontend jobs run. See AGENTS.md.
+
+toolchain: ## Check that the pinned Rust toolchain and its wasm32-wasip2 target are in use
+	@$(STRICT); \
+	have=$$(cargo --version | awk '{ print $$2 }'); \
+	if [ "$$have" != "$(TOOLCHAIN)" ]; then \
+	  echo "error: cargo $$have is first on PATH, but rust-toolchain.toml pins $(TOOLCHAIN). Install it with:"; \
+	  echo "  rustup toolchain install $(TOOLCHAIN) --component rustfmt,clippy --target wasm32-wasip2"; \
+	  echo "and this Makefile puts it first on PATH."; \
+	  exit 1; \
+	fi; \
+	if [ ! -d "$$(rustc --print sysroot)/lib/rustlib/wasm32-wasip2" ]; then \
+	  echo "error: the wasm32-wasip2 target is missing; plugins/ and the plugin tests need it. Install it with:"; \
+	  echo "  rustup target add wasm32-wasip2 --toolchain $(TOOLCHAIN)"; \
+	  exit 1; \
+	fi; \
+	echo "Rust $(TOOLCHAIN) with wasm32-wasip2."
+
+check-rust: toolchain ## fmt, clippy -D warnings and every test, on the dev Postgres (./scripts/test.sh; needs Docker)
+	./scripts/test.sh
+	@if [ -z "$${COOLIFY_RS_TEST_SSH:-}" ]; then \
+	  echo "note: COOLIFY_RS_TEST_SSH is not set, so the live SSH tests returned early (AGENTS.md shows how to run them)."; \
+	fi
+
+check-plugins: toolchain ## clippy -D warnings for the plugins workspace (wasm32-wasip2)
+	cd plugins && cargo clippy --target wasm32-wasip2 --all-targets --locked -- -D warnings
+
+check-frontend: ## Type-check and build the web UI from a clean install
+	cd frontend && npm ci && npm run check && npm run build
+
+check: check-rust check-plugins check-frontend ## Every check a change needs before it is pushed
+
+# ---------------------------------------------------------------------------------------------
+# Preconditions.
 
 git-check:
 	@command -v git >/dev/null 2>&1 || { echo "error: git is required"; exit 1; }
@@ -48,66 +106,86 @@ require-repo: git-check
 	@# A lock is either a running git command or what an interrupted one left behind. Only a
 	@# person can tell which, so nothing is removed here.
 	@if test -f "$$(git rev-parse --git-dir)/index.lock"; then \
-		echo "error: $$(git rev-parse --git-dir)/index.lock exists. Wait for the other git command, or remove the file if none is running."; \
-		exit 1; \
-	fi
-
-require-main: require-repo
-	@BRANCH=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true); \
-	if [ "$$BRANCH" != "main" ]; then \
-		echo "error: main is the only branch; refusing on '$${BRANCH:-detached HEAD}'"; \
-		exit 1; \
+	  echo "error: $$(git rev-parse --git-dir)/index.lock exists. Wait for the other git command, or remove the file if none is running."; \
+	  exit 1; \
 	fi
 
 require-origin: require-repo
 	@git remote get-url origin >/dev/null 2>&1 || { echo "error: no origin remote (run: make github-repo-create or make github-remote-ssh)"; exit 1; }
+
+require-clean: require-repo
+	@if [ -n "$$(git status --porcelain)" ]; then echo "error: the worktree has uncommitted changes; commit them first (make github-push)"; exit 1; fi
+
+require-main: require-repo
+	@BRANCH=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true); \
+	if [ "$$BRANCH" != "$(MAIN)" ]; then \
+	  echo "error: $(MAIN) is the only branch; refusing on '$${BRANCH:-detached HEAD}'"; \
+	  exit 1; \
+	fi
+
+# The commit a workflow or a release is about is the one on GitHub.
+require-pushed: require-main require-origin
+	@$(STRICT); \
+	git fetch --quiet origin $(MAIN); \
+	if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse refs/remotes/origin/$(MAIN))" ]; then \
+	  echo "error: $(MAIN) and origin/$(MAIN) differ; push first (make github-push) or pull (make github-pull)"; \
+	  exit 1; \
+	fi
+
+require-version:
+	@if ! printf '%s' "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$$'; then \
+	  echo "error: give the release as VERSION=<major>.<minor>.<patch>"; exit 1; \
+	fi
+
+# ---------------------------------------------------------------------------------------------
+# Repository setup.
 
 github-auth: github-check ## Sign the GitHub CLI in (interactive, once per machine)
 	gh auth login
 
 git-init: git-check ## Create the repository with main as its branch, if there is none
 	@if git rev-parse --git-dir >/dev/null 2>&1; then \
-		echo "Git repository already initialized."; \
+	  echo "Git repository already initialized."; \
 	else \
-		git init -b main; \
+	  git init -b $(MAIN); \
 	fi
 
 git-main: require-repo ## Make sure the current branch is main (renames only a repository without commits)
 	@BRANCH=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true); \
-	if [ "$$BRANCH" = "main" ]; then \
-		echo "Already on main."; \
+	if [ "$$BRANCH" = "$(MAIN)" ]; then \
+	  echo "Already on $(MAIN)."; \
 	elif ! git rev-parse --verify --quiet HEAD >/dev/null; then \
-		git symbolic-ref HEAD refs/heads/main; \
-		echo "Branch set to main (no commits yet)."; \
+	  git symbolic-ref HEAD refs/heads/$(MAIN); \
+	  echo "Branch set to $(MAIN) (no commits yet)."; \
 	else \
-		echo "error: on '$${BRANCH:-detached HEAD}', and the repository has commits. Bring the work to main with a fast-forward or a merge; a branch is not renamed over main."; \
-		exit 1; \
+	  echo "error: on '$${BRANCH:-detached HEAD}', and the repository has commits. Bring the work to $(MAIN) with a fast-forward or a merge; a branch is not renamed over $(MAIN)."; \
+	  exit 1; \
 	fi
 
 github-initial-commit: require-main ## First commit, only when there is no history yet
 	@if git rev-parse --verify --quiet HEAD >/dev/null; then \
-		echo "Repository already has commits; skipping the initial commit."; \
+	  echo "Repository already has commits; skipping the initial commit."; \
 	else \
-		$(STRICT); \
-		git add -A; \
-		if git diff --cached --quiet; then \
-			echo "error: nothing to commit"; exit 1; \
-		fi; \
-		git commit -m "chore: initial commit"; \
+	  $(STRICT); \
+	  git add -A; \
+	  if git diff --cached --quiet; then \
+	    echo "error: nothing to commit"; exit 1; \
+	  fi; \
+	  git commit -m "Initial commit"; \
 	fi
 
 github-repo-create: github-check require-main ## Create the private repository on GitHub and push main
 	@if git remote get-url origin >/dev/null 2>&1; then \
-		echo "Remote origin already exists:"; \
-		git remote -v; \
-		echo "Skipping gh repo create. Run: make github-push"; \
+	  echo "Remote origin already exists:"; \
+	  git remote -v; \
+	  echo "Skipping gh repo create. Run: make github-push"; \
 	else \
-		gh repo create "$(GITHUB_FULL)" --private --source=. --remote=origin --push; \
+	  gh repo create "$(GITHUB_FULL)" --private --source=. --remote=origin --push; \
 	fi
 
 github-remote-ssh: require-repo ## Add origin over SSH by hand (only if origin is missing)
 	@if git remote get-url origin >/dev/null 2>&1; then \
-		echo "error: origin is already set:"; git remote -v; exit 1; \
+	  echo "error: origin is already set:"; git remote -v; exit 1; \
 	fi
 	git remote add origin "$(GIT_REMOTE_SSH)"
 	@echo "Added origin $(GIT_REMOTE_SSH). Next: make github-push"
@@ -115,80 +193,14 @@ github-remote-ssh: require-repo ## Add origin over SSH by hand (only if origin i
 github-verify: require-repo ## Show remotes and branches; fail if any branch but main exists
 	@echo "=== remotes ==="; git remote -v
 	@echo "=== branches ==="; git branch -a
-	@if git remote get-url origin >/dev/null 2>&1; then git fetch --prune origin; fi
+	@if git remote get-url origin >/dev/null 2>&1; then git fetch --prune --quiet origin; fi
 	@EXTRA=$$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes \
-		| grep -v -e '^main$$' -e '^origin/main$$' -e '^origin/HEAD$$' -e '^origin$$' || true); \
+	  | grep -v -e '^$(MAIN)$$' -e '^origin/$(MAIN)$$' -e '^origin/HEAD$$' -e '^origin$$' || true); \
 	if [ -n "$$EXTRA" ]; then \
-		echo "error: main is the only branch, but these exist:"; echo "$$EXTRA" | sed 's/^/  /'; \
-		exit 1; \
+	  echo "error: $(MAIN) is the only branch, but these exist:"; echo "$$EXTRA" | sed 's/^/  /'; \
+	  exit 1; \
 	fi
-	@echo "main is the only branch."
-
-# Brings origin/main into the local main.
-# - Same commit, or local commits ahead: nothing to do.
-# - GitHub is ahead: fast-forward.
-# - Both have commits the other lacks: a normal merge. Never a rebase, never a reset.
-# - The worktree must be clean before anything is changed.
-github-pull: require-main require-origin ## Bring origin/main into main (fast-forward, else a normal merge)
-	@$(STRICT); \
-	git fetch origin main 2>/dev/null || { echo "origin has no main yet; nothing to pull."; exit 0; }; \
-	LOCAL=$$(git rev-parse --verify --quiet HEAD || true); \
-	REMOTE=$$(git rev-parse --verify --quiet refs/remotes/origin/main || true); \
-	if [ -z "$$REMOTE" ]; then \
-		echo "origin has no main yet; nothing to pull."; \
-	elif [ "$$LOCAL" = "$$REMOTE" ]; then \
-		echo "Already up to date ($$LOCAL)."; \
-	elif [ -n "$$LOCAL" ] && git merge-base --is-ancestor "$$REMOTE" "$$LOCAL"; then \
-		echo "main already contains origin/main; nothing to pull."; \
-	elif [ -n "$$(git status --porcelain)" ]; then \
-		echo "error: origin/main has new commits, but the worktree is not clean. Commit first (make github-push does both)."; \
-		exit 1; \
-	elif [ -z "$$LOCAL" ] || git merge-base --is-ancestor "$$LOCAL" "$$REMOTE"; then \
-		git merge --ff-only refs/remotes/origin/main; \
-		echo "Fast-forwarded main to $$REMOTE."; \
-	else \
-		git merge --no-edit refs/remotes/origin/main; \
-		echo "Merged origin/main into main. Run the checks before pushing."; \
-	fi
-
-# Runs every check, commits everything that changed, and pushes main.
-# - Refuses on any branch but main, and without a commit message when there is something to
-#   commit.
-# - The hooks run (format, lint, secrets scan, commit message). Nothing is skipped.
-# - A rejected push is integrated with a fast-forward or a normal merge, checked again and
-#   pushed again. It is never forced.
-github-push: github-check require-main require-origin ## Check, commit and push main: GITHUB_COMMIT_MSG='<scope>: <what changed>'
-	@if [ -n "$$(git status --porcelain)" ] && [ -z "$$GITHUB_COMMIT_MSG" ]; then \
-		echo "error: there are changes to commit. Usage: make github-push GITHUB_COMMIT_MSG='<scope>: <what changed>'"; \
-		exit 1; \
-	fi
-	@$(STRICT); $(RUN_CHECKS)
-	@$(STRICT); \
-	if [ -n "$$(git status --porcelain)" ]; then \
-		git add -A; \
-		SECRETS=$$(git diff --cached --name-only -- '.env' '.env.*' '*.pem' '*.p12' '*.p8' '*.key' '*.keystore' '*.jks' ':!.env.example'); \
-		if [ -n "$$SECRETS" ]; then \
-			git reset --quiet; \
-			echo "error: refusing to commit files that hold secrets:"; echo "$$SECRETS" | sed 's/^/  /'; \
-			exit 1; \
-		fi; \
-		git commit -m "$$GITHUB_COMMIT_MSG" -m "Checks passed: $(CHECKS_PASSED)"; \
-	else \
-		echo "Nothing to commit."; \
-	fi
-	@$(STRICT); \
-	if git push -u origin main; then \
-		exit 0; \
-	fi; \
-	echo "Push rejected. Integrating origin/main (fast-forward or a normal merge)."; \
-	git fetch origin main; \
-	if git merge-base --is-ancestor HEAD refs/remotes/origin/main; then \
-		git merge --ff-only refs/remotes/origin/main; \
-	else \
-		git merge --no-edit refs/remotes/origin/main; \
-	fi; \
-	$(RUN_CHECKS); \
-	git push -u origin main
+	@echo "$(MAIN) is the only branch."
 
 # Sequential on purpose (safe with make -j): init, main, first commit, create on GitHub, verify.
 github-bootstrap: ## New machine or new repository: init, first commit, create on GitHub, verify
@@ -199,18 +211,116 @@ github-bootstrap: ## New machine or new repository: init, first commit, create o
 	@$(MAKE) github-repo-create
 	@$(MAKE) github-verify
 
-# CI and Security start on every push to main (ADR 0121). This starts one again on GitHub for the
-# pushed main:
-#   make github-workflow                        (CI)
-#   make github-workflow WORKFLOW=security.yml
-WORKFLOW ?= ci.yml
+# ---------------------------------------------------------------------------------------------
+# Day to day.
 
-github-workflow: github-check require-main require-origin ## Start a workflow on GitHub for the pushed main: WORKFLOW=ci.yml|security.yml
+# Brings origin/main into the local main.
+# - Same commit, or local commits ahead: nothing to do.
+# - GitHub is ahead: fast-forward.
+# - Both have commits the other lacks: a normal merge. Never a rebase, never a reset.
+# - The worktree must be clean before anything is changed.
+github-pull: require-main require-origin ## Bring origin/main into main (fast-forward, else a normal merge)
 	@$(STRICT); \
-	git fetch --quiet origin main; \
-	if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse refs/remotes/origin/main)" ]; then \
-		echo "error: main and origin/main differ; the workflow would not check this commit. Run: make github-push"; \
-		exit 1; \
+	git fetch --quiet origin $(MAIN) 2>/dev/null || { echo "origin has no $(MAIN) yet; nothing to pull."; exit 0; }; \
+	LOCAL=$$(git rev-parse --verify --quiet HEAD || true); \
+	REMOTE=$$(git rev-parse --verify --quiet refs/remotes/origin/$(MAIN) || true); \
+	if [ -z "$$REMOTE" ]; then \
+	  echo "origin has no $(MAIN) yet; nothing to pull."; \
+	elif [ "$$LOCAL" = "$$REMOTE" ]; then \
+	  echo "Already up to date ($$LOCAL)."; \
+	elif [ -n "$$LOCAL" ] && git merge-base --is-ancestor "$$REMOTE" "$$LOCAL"; then \
+	  echo "$(MAIN) already contains origin/$(MAIN); nothing to pull."; \
+	elif [ -n "$$(git status --porcelain)" ]; then \
+	  echo "error: origin/$(MAIN) has new commits, but the worktree is not clean. Commit first (make github-push does both)."; \
+	  exit 1; \
+	elif [ -z "$$LOCAL" ] || git merge-base --is-ancestor "$$LOCAL" "$$REMOTE"; then \
+	  git merge --ff-only refs/remotes/origin/$(MAIN); \
+	  echo "Fast-forwarded $(MAIN) to $$REMOTE."; \
+	else \
+	  git merge --no-edit refs/remotes/origin/$(MAIN); \
+	  echo "Merged origin/$(MAIN) into $(MAIN). Run make check before pushing."; \
+	fi
+
+# Runs every check, commits everything that changed, and pushes main.
+# - Refuses on any branch but main, and without MSG and WHY when there is something to commit.
+# - Refuses to commit files that look like secrets. Hooks run; nothing is skipped.
+# - A rejected push is integrated with a fast-forward or a normal merge, checked again and pushed
+#   again. It is never forced.
+# - The push starts no workflow; make github-ci does, when asked.
+github-push: require-main require-origin ## Check, commit and push main: MSG='<imperative subject>' WHY='<why>'
+	@if [ -n "$$(git status --porcelain)" ] && { [ -z "$$MSG" ] || [ -z "$$WHY" ]; }; then \
+	  echo "error: there are changes to commit. Usage: make github-push MSG='<imperative subject>' WHY='<why the change is needed>'"; \
+	  exit 1; \
+	fi
+	@$(STRICT); $(RUN_CHECKS)
+	@$(STRICT); \
+	if [ -n "$$(git status --porcelain)" ]; then \
+	  git add -A; \
+	  SECRETS=$$(git diff --cached --name-only -- $(SECRET_PATHS)); \
+	  if [ -n "$$SECRETS" ]; then \
+	    git reset --quiet; \
+	    echo "error: refusing to commit files that hold secrets:"; echo "$$SECRETS" | sed 's/^/  /'; \
+	    exit 1; \
+	  fi; \
+	  git diff --cached --stat; \
+	  git commit -m "$$MSG" -m "$$WHY"; \
+	else \
+	  echo "Nothing to commit."; \
+	fi
+	@$(STRICT); \
+	if git push -u origin $(MAIN); then \
+	  exit 0; \
 	fi; \
-	gh workflow run "$(WORKFLOW)" --ref main; \
-	echo "Started $(WORKFLOW) for $$(git rev-parse --short HEAD). Watch it with: gh run watch"
+	echo "Push rejected. Integrating origin/$(MAIN) (fast-forward or a normal merge)."; \
+	git fetch origin $(MAIN); \
+	if git merge-base --is-ancestor HEAD refs/remotes/origin/$(MAIN); then \
+	  git merge --ff-only refs/remotes/origin/$(MAIN); \
+	else \
+	  git merge --no-edit refs/remotes/origin/$(MAIN); \
+	fi; \
+	$(RUN_CHECKS); \
+	git push -u origin $(MAIN)
+
+github-ci: github-check require-pushed ## Start CI on GitHub for the pushed main (it never starts on its own)
+	@$(STRICT); \
+	gh workflow run ci.yml --ref $(MAIN); \
+	echo "Started CI for $$(git rev-parse --short HEAD). Follow it with: make github-runs, or gh run watch"
+
+github-runs: github-check require-repo ## Show the latest workflow runs on GitHub
+	gh run list --limit 10
+
+# ---------------------------------------------------------------------------------------------
+# Releases (CONTRIBUTING.md, "Branches and releases"). Before `make release`, set VERSION in
+# Cargo.toml (then build, so Cargo.lock follows), frontend/package.json
+# (`npm version <version> --no-git-tag-version`) and scripts/install/versions.json, write
+# docs/releases/v<version>.md, and commit and push main.
+
+release-check: require-version ## Check that the version files and release notes all say VERSION
+	@$(STRICT); \
+	v="$(VERSION)"; fail=0; \
+	agree() { if [ "$$2" != "$$v" ]; then echo "  $$1 says '$$2'"; fail=1; fi; }; \
+	agree "Cargo.toml [workspace.package]" "$$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"; \
+	agree "Cargo.lock (coolify-rs)" "$$(awk '/^name = "coolify-rs"$$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)"; \
+	agree "frontend/package.json" "$$(node -p "require('./frontend/package.json').version")"; \
+	agree "scripts/install/versions.json coolify.v4" "$$(node -p "require('./scripts/install/versions.json').coolify.v4.version")"; \
+	agree "scripts/install/versions.json coolify.nightly" "$$(node -p "require('./scripts/install/versions.json').coolify.nightly.version")"; \
+	if [ ! -s "docs/releases/v$$v.md" ]; then echo "  docs/releases/v$$v.md is missing or empty"; fail=1; fi; \
+	if [ "$$fail" -ne 0 ]; then echo "error: the release files do not all say $$v (see above)"; exit 1; fi; \
+	echo "The version files and release notes all say $$v."
+
+release: github-check require-version require-clean require-pushed release-check ## Check, tag main as vVERSION, push the tag and start the release workflow
+	@$(STRICT); \
+	if git rev-parse --verify --quiet "refs/tags/v$(VERSION)" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/v$(VERSION)" >/dev/null; then \
+	  echo "error: v$(VERSION) is already tagged (make release-publish VERSION=$(VERSION) starts its workflow again)"; exit 1; \
+	fi
+	@$(STRICT); $(RUN_CHECKS)
+	@$(STRICT); \
+	git tag -a "v$(VERSION)" -m "coolify-rs $(VERSION)"; \
+	git push origin "refs/tags/v$(VERSION)"; \
+	$(MAKE) --no-print-directory release-publish VERSION=$(VERSION)
+
+release-publish: github-check require-version require-origin ## Start the release workflow for the pushed tag vVERSION (again)
+	@$(STRICT); \
+	git ls-remote --exit-code --tags origin "refs/tags/v$(VERSION)" >/dev/null || { echo "error: origin has no tag v$(VERSION); run make release VERSION=$(VERSION)"; exit 1; }; \
+	gh workflow run release.yml --ref "v$(VERSION)"; \
+	echo "Started the release workflow for v$(VERSION). Follow it with: make github-runs, or gh run watch"
