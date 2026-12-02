@@ -356,14 +356,9 @@ impl Remote {
         entries
             .flatten()
             .filter(|e| {
-                let name = e.file_name();
-                let name = name.to_string_lossy();
-                // A scan file belongs to a scan that is running.
-                if name.starts_with("scan_") {
-                    return false;
-                }
-                let owner = known_hosts_file_owner(&name).unwrap_or(name.as_ref());
-                !live_server_uuids.contains(owner)
+                // Only known_hosts files of servers: a scan file belongs to a scan that is running.
+                known_hosts_file_owner(&e.file_name().to_string_lossy())
+                    .is_some_and(|owner| !live_server_uuids.contains(owner))
             })
             .filter(|e| std::fs::remove_file(e.path()).is_ok())
             .count()

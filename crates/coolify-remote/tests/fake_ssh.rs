@@ -334,25 +334,24 @@ fn prunes_pins_of_servers_that_are_gone() {
     let remote = Remote::new(RemoteConfig::new(&data)).unwrap_or_else(|e| panic!("{e}"));
     let pins = data.join("ssh/known_hosts");
     for name in [
-        "kept",
-        "gone1",
-        "gone2",
         "known_hosts_kept_0123456789abcdef",
         "known_hosts_gone1_0123456789abcdef",
+        "known_hosts_gone2_fedcba9876543210",
         "scan_gone1_a1b2c3d4",
+        "not-a-pin",
     ] {
         std::fs::write(pins.join(name), "x").unwrap_or_else(|_| unreachable!());
     }
     let live = ["kept".to_owned()].into_iter().collect();
-    assert_eq!(remote.retain_host_keys(&live), 3);
-    assert!(pins.join("kept").exists() && !pins.join("gone1").exists());
+    assert_eq!(remote.retain_host_keys(&live), 2);
     assert!(pins.join("known_hosts_kept_0123456789abcdef").exists());
     assert!(!pins.join("known_hosts_gone1_0123456789abcdef").exists());
-    // A scan that is running keeps its file.
+    assert!(!pins.join("known_hosts_gone2_fedcba9876543210").exists());
+    // A scan that is running keeps its file, and a file that is no server's is left alone.
     assert!(pins.join("scan_gone1_a1b2c3d4").exists());
+    assert!(pins.join("not-a-pin").exists());
 
     remote.forget_host_key("kept");
-    assert!(!pins.join("kept").exists());
     assert!(!pins.join("known_hosts_kept_0123456789abcdef").exists());
 }
 

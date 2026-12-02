@@ -262,7 +262,7 @@ async fn changing_the_address_drops_the_pinned_host_key() {
         .canonicalize()
         .unwrap()
         .join("data/ssh/known_hosts")
-        .join(&uuid);
+        .join(format!("known_hosts_{uuid}_0123456789abcdef"));
 
     std::fs::write(&pin, "x").unwrap();
     let r = h
@@ -284,8 +284,6 @@ async fn changing_the_address_drops_the_pinned_host_key() {
     .execute(h.tdb.db.pool())
     .await
     .unwrap();
-    let hashed = pin.with_file_name(format!("known_hosts_{uuid}_0123456789abcdef"));
-    std::fs::write(&hashed, "x").unwrap();
     let r = h
         .call(
             "PATCH",
@@ -310,6 +308,7 @@ async fn changing_the_address_drops_the_pinned_host_key() {
         Some("ssh-ed25519 AAAA"),
         "another change keeps the pinned key"
     );
+    assert!(pin.exists(), "another change keeps the pin");
     let r = h
         .call(
             "PATCH",
@@ -322,7 +321,6 @@ async fn changing_the_address_drops_the_pinned_host_key() {
     assert!(!pin.exists());
     // `Server::saved` -> `forgetSshHostKey('address_changed')`: the pinned and the pending key go.
     assert_eq!(pinned(&h, uuid.clone()).await, (None, None, None));
-    assert!(!hashed.exists());
     let forgotten: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events WHERE event = 'server.ssh_host_key.forgotten'",
     )
