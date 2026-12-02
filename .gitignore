@@ -11,3 +11,4 @@
 __pycache__/
 /compat/ui/node_modules
 /compat/ui/shots/
+.DS_Store
