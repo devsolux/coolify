@@ -40,6 +40,18 @@ frontend/public/svgs/resources/*.svg (database and source logos) are copied from
 public/svgs/resources; the logos are trademarks of their owners.
 The Svelte pages in frontend/src reproduce the markup of Coolify's Blade views.
 
+The agent guides in .claude/ are adapted from the Agents Skills collection
+(https://byokg.com/public/rooms/Skills, MIT; the source names no copyright holder):
+  .claude/skills/apple-design/                     (design/design-apple; references/code-audit.md and
+                                                    cross-platform.md unmodified, liquid-glass.md curated
+                                                    with links rewritten; Apple's Human Interface Guidelines
+                                                    are linked, not copied)
+  .claude/skills/tauri-2/SKILL.md                  (engineering-desktop-app-engineer, modified)
+  .claude/skills/frontend/SKILL.md                 (engineering-frontend-developer, rewritten)
+  .claude/agents/rust-refactoring-specialist.md    (engineering-rust-refactoring-specialist, modified)
+  .claude/agents/webassembly-engineer.md           (engineering-webassembly-engineer, modified)
+  .claude/agents/ui-finish-gate-reviewer.md        (design-ui-finish-gate-reviewer, modified)
+
 Validation messages, naming patterns and error strings reproduced in
 crates/coolify-api and crates/coolify-domain are taken from Coolify for
 API compatibility.
