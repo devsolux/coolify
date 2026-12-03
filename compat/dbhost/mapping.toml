@@ -114,7 +114,8 @@ rust = []
 [[component]]
 id = "module.mysql"
 title = "Module 02 and the MySQL library: tools image, TLS, my.cnf, provisioning, procedures, projects"
-status = "planned"
+# drop_project_sql comes with deleting a project.
+status = "partial"
 deployer.paths = [
   "scripts/02-managed-mysql.sh", "lib/mysql.sh", "compose/mysql/compose.yaml", "compose/mysql/compose.loopback.yaml",
   "compose/mysql/compose.public.yaml", "compose/mysql/procedures.sql", "compose/mysql/provision.sql.tmpl",
@@ -126,7 +127,10 @@ deployer.symbols = [
   "project_exists", "valid_prefix", "load_project", "managed_accounts_sql", "grant_escape", "prefix_covers",
   "project_sql", "drop_project_sql", "apply_project", "write_connection",
 ]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/mysql.rs", "apps/coolify-dbhost/src/tls.rs", "apps/coolify-dbhost/src/docker.rs",
+  "apps/coolify-dbhost/assets/mysql/", "crates/coolify-dbhost/src/projects.rs", "crates/coolify-dbhost/src/mycnf.rs",
+]
 
 [[component]]
 id = "module.postgresql"
@@ -164,7 +168,9 @@ rust = []
 [[component]]
 id = "projects"
 title = "db-project: create, list, show, test, rotate, allow, deny, delete, export, import"
-status = "planned"
+# MySQL: create, list, all, show, test and rotate. allow and deny are the Firewall page's rules; delete, export,
+# import and the PostgreSQL and Redis engines come later.
+status = "partial"
 deployer.paths = ["bin/db-project.sh"]
 deployer.symbols = [
   "valid_engine", "project_databases", "check_conflicts", "create_mysql", "project_size", "mysql_list_json",
@@ -172,7 +178,10 @@ deployer.symbols = [
   "resolve_database", "export_database", "dump_database", "import_database", "list", "show", "test_engine",
   "rotate", "allow", "deny", "delete", "safety_copy", "apply",
 ]
-rust = []
+rust = [
+  "crates/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/ops.rs",
+  "apps/coolify-dbhost/src/main.rs",
+]
 
 [[component]]
 id = "module.backups"

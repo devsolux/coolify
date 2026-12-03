@@ -5,6 +5,7 @@
 //! Every external tool is called with an argument array, never through a shell.
 
 pub mod checks;
+pub mod docker;
 pub mod firewall;
 pub mod harden;
 pub mod host;
@@ -12,11 +13,14 @@ pub mod job;
 pub mod lock;
 pub mod lockout;
 pub mod log;
+pub mod mysql;
 pub mod ops;
 pub mod preflight;
+pub mod projects;
 pub mod rpc;
 pub mod runner;
 pub mod settings;
 pub mod store;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod tls;

@@ -32,6 +32,7 @@
 //!   addresses, to allow them.
 //! - `POST` and `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` (owners and admins): opens a
 //!   port to some addresses, or closes it. 202 with the task.
+//! - The Databases page: `databases`, `projects` and their checks, in [`databases`].
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -50,6 +51,8 @@ use coolify_dbhost_control::service::{Task, new_id};
 use coolify_dbhost_control::{DbHosts, StartError};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+mod databases;
 
 use crate::audit::Meta;
 use crate::auth::AuthCtx;
@@ -93,6 +96,30 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route(
             "/ui/database-hosts/{server}/firewall/rules",
             post(firewall_allow).delete(firewall_deny),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases",
+            get(databases::list),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/{engine}",
+            get(databases::show),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/{engine}/test",
+            post(databases::test),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/{engine}/password",
+            post(databases::password),
+        )
+        .route(
+            "/ui/database-hosts/{server}/projects/check",
+            post(databases::check),
+        )
+        .route(
+            "/ui/database-hosts/{server}/projects",
+            post(databases::create),
         )
         .route_layer(from_fn_with_state(state, crate::session::ui_guard))
 }

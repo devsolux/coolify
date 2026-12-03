@@ -38,3 +38,5 @@ pub const CA_HOST_PATH: &str = "/data/client/ca.pem";
 pub const CA_CONTAINER_PATH: &str = "/etc/ssl/certs/coolify-dbhost-ca.pem";
 /// The Docker network the engines and the applications that use them share.
 pub const NETWORK: &str = "databases";
+/// The host's own id, named in `managed.cluster` and in the public part of `connection.env`.
+pub const CLUSTER_ID_FILE: &str = "/etc/coolify-dbhost/cluster-id";

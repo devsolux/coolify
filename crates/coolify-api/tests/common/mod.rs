@@ -371,6 +371,7 @@ impl Harness {
             allow,
             set_cookie: None,
             csp: None,
+            cache_control: None,
             body: String::from_utf8(bytes.to_vec()).unwrap(),
         }
     }
@@ -391,6 +392,7 @@ impl Harness {
             allow: None,
             set_cookie: None,
             csp: None,
+            cache_control: None,
             body: String::from_utf8(bytes.to_vec()).unwrap(),
         }
     }
@@ -424,6 +426,10 @@ impl Harness {
             .headers()
             .get("content-security-policy")
             .map(|v| v.to_str().unwrap().to_string());
+        let cache_control = res
+            .headers()
+            .get("cache-control")
+            .map(|v| v.to_str().unwrap().to_string());
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         Resp {
             status,
@@ -431,6 +437,7 @@ impl Harness {
             allow: None,
             set_cookie,
             csp,
+            cache_control,
             body: String::from_utf8(bytes.to_vec()).unwrap(),
         }
     }
@@ -474,6 +481,7 @@ pub struct Resp {
     pub allow: Option<String>,
     pub set_cookie: Option<String>,
     pub csp: Option<String>,
+    pub cache_control: Option<String>,
     pub body: String,
 }
 

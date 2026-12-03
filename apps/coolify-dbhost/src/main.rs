@@ -21,7 +21,13 @@ const USAGE: &str = "usage: coolify-dbhost <command>
 
   version                          the agent's version and protocol
   preflight                        check this server and its settings, changing nothing
-  deploy <component>               run a setup component again (preflight, harden)
+  deploy <component> [--apply-now] run a setup component again (preflight, harden, mysql)
+  project list [--all] [--json]    the projects and their databases; --all: every database
+  project create NAME [ENGINE...] [--prefix PREFIX]
+                                   a database and an account on each engine (mysql by default)
+  project show NAME [ENGINE]       the connection details, password included
+  project test NAME [ENGINE]       the self-test of the project's account
+  project rotate NAME [ENGINE]     a new password, set at once
   capacity [--json]                the memory and disk budget of this server
   firewall list                    published container ports and who can reach them
   firewall allow PORT[/udp] SOURCE...  open a published port for these sources
@@ -57,7 +63,9 @@ fn main() -> ExitCode {
         ["job", "list"] => job_list(&store),
         ["job", "status", id] => job_status(&store, id),
         ["preflight"] => preflight(),
-        ["deploy", module] => deploy(module),
+        ["deploy", module] => deploy(module, false),
+        ["deploy", module, "--apply-now"] => deploy(module, true),
+        ["project", rest @ ..] => project(rest),
         ["capacity"] => capacity(false),
         ["capacity", "--json"] => capacity(true),
         ["firewall", rest @ ..] => firewall(rest),
@@ -162,7 +170,7 @@ fn preflight() -> io::Result<ExitCode> {
 }
 
 /// An operator's run, at the terminal: the lockout guard is off, as it is for database-deployer's `deploy.sh`.
-fn deploy(module: &str) -> io::Result<ExitCode> {
+fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
     let module = coolify_dbhost::config::Module::parse(module)
         .filter(|m| coolify_dbhost_agent::ops::available(*m))
         .ok_or_else(|| io::Error::other(format!("{module} is not a component of this agent")))?;
@@ -186,11 +194,183 @@ fn deploy(module: &str) -> io::Result<ExitCode> {
             })
             .map(exit)
         }
+        coolify_dbhost::config::Module::Mysql => {
+            let log = Terminal {
+                component: coolify_dbhost_agent::mysql::COMPONENT,
+            };
+            let facts = settings::facts(&System);
+            coolify_dbhost_agent::mysql::run(&coolify_dbhost_agent::mysql::Ctx {
+                host: &System,
+                log: &log,
+                config: &config,
+                facts: &facts,
+                apply_now,
+            })
+            .map(exit)
+        }
         _ => {
             let log = Terminal {
                 component: coolify_dbhost_agent::preflight::COMPONENT,
             };
             coolify_dbhost_agent::preflight::run(&System, &log, Some(&config)).map(exit)
+        }
+    }
+}
+
+const PROJECT_USAGE: &str = "usage: coolify-dbhost project list [--all] [--json] | create NAME [ENGINE...] [--prefix PREFIX] | show NAME [ENGINE] | test NAME [ENGINE] | rotate NAME [ENGINE]";
+
+/// The operator's project commands. Changes take the setup lock, as a task from coolify-rs does.
+fn project(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost::projects::{Engine, propose};
+    use coolify_dbhost_agent::{lock, ops, projects};
+    let config = config()?;
+    let engine = |given: Option<&&str>| -> io::Result<Engine> {
+        let e = given.map_or(Some(Engine::Mysql), |e| Engine::parse(e));
+        e.filter(|e| ops::engines(&config).contains(e))
+            .ok_or_else(|| io::Error::other("that engine is not set up on this server"))
+    };
+    let held = || {
+        lock::acquire(
+            paths::SETUP_LOCK,
+            std::time::Duration::from_secs(5),
+            &mut || {},
+        )
+    };
+    let log = Terminal {
+        component: coolify_dbhost_agent::mysql::COMPONENT,
+    };
+    match args {
+        ["list", flags @ ..] if flags.iter().all(|f| matches!(*f, "--all" | "--json")) => {
+            let (all, json) = (flags.contains(&"--all"), flags.contains(&"--json"));
+            let mysql = ops::engines(&config).contains(&Engine::Mysql);
+            let mut out = io::stdout().lock();
+            if all {
+                let list = if mysql {
+                    projects::mysql_all(&System, &config)?
+                } else {
+                    Vec::new()
+                };
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::to_string(&list).map_err(io::Error::other)?
+                    )?;
+                } else {
+                    for d in list {
+                        let bytes = d.bytes.to_string();
+                        writeln!(
+                            out,
+                            "{:<40} {:<10} {:<24} {:<8} {bytes:>14}",
+                            d.database,
+                            d.engine.as_str(),
+                            d.project,
+                            serde_json::to_value(d.kind)
+                                .ok()
+                                .and_then(|v| v.as_str().map(str::to_owned))
+                                .unwrap_or_default(),
+                        )?;
+                    }
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let rows = if mysql {
+                projects::mysql_rows(&System, &config)?
+            } else {
+                Vec::new()
+            };
+            if json {
+                writeln!(
+                    out,
+                    "{}",
+                    serde_json::to_string(&rows).map_err(io::Error::other)?
+                )?;
+            } else {
+                for r in rows {
+                    writeln!(
+                        out,
+                        "{:<24} {:<10} {:<28} {:<24} {}",
+                        r.project,
+                        r.engine.as_str(),
+                        r.name,
+                        r.user,
+                        r.state
+                    )?;
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["create", name, rest @ ..] => {
+            let mut engines = Vec::new();
+            let mut prefix = "";
+            let mut it = rest.iter();
+            while let Some(a) = it.next() {
+                if *a == "--prefix" {
+                    prefix = it.next().copied().unwrap_or_default();
+                } else {
+                    engines.push(
+                        Engine::parse(a)
+                            .ok_or_else(|| io::Error::other(format!("{a} is not an engine")))?,
+                    );
+                }
+            }
+            if engines.is_empty() {
+                engines.push(Engine::Mysql);
+            }
+            let proposal =
+                propose(name, &engines, prefix, &ops::engines(&config)).map_err(|p| {
+                    io::Error::other(
+                        p.into_iter()
+                            .map(|p| p.message)
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    )
+                })?;
+            let _held = held()?;
+            for e in &proposal.engines {
+                if *e != Engine::Mysql {
+                    return Err(io::Error::other(format!(
+                        "this agent cannot create {} databases",
+                        e.title()
+                    )));
+                }
+                let prefix = proposal.mysql.as_ref().map_or("", |m| m.prefix.as_str());
+                projects::create_mysql(&System, &log, &config, &proposal.name, prefix)?;
+                projects::test_mysql(&System, &log, &config, &proposal.name)?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["show", name, rest @ ..] if rest.len() <= 1 => {
+            if engine(rest.first())? != Engine::Mysql || !projects::mysql_exists(&System, name) {
+                return Err(io::Error::other(format!(
+                    "there is no project {name} on that engine"
+                )));
+            }
+            let shown = projects::mysql_show(&System, name)?;
+            print!("{}", shown["env"].as_str().unwrap_or_default());
+            Ok(ExitCode::SUCCESS)
+        }
+        ["test", name, rest @ ..] if rest.len() <= 1 => {
+            if engine(rest.first())? != Engine::Mysql || !projects::mysql_exists(&System, name) {
+                return Err(io::Error::other(format!(
+                    "there is no project {name} on that engine"
+                )));
+            }
+            let _held = held()?;
+            projects::test_mysql(&System, &log, &config, name).map(|()| ExitCode::SUCCESS)
+        }
+        ["rotate", name, rest @ ..] if rest.len() <= 1 => {
+            if engine(rest.first())? != Engine::Mysql || !projects::mysql_exists(&System, name) {
+                return Err(io::Error::other(format!(
+                    "there is no project {name} on that engine"
+                )));
+            }
+            let _held = held()?;
+            projects::rotate_mysql(&System, &log, &config, name).map(|()| ExitCode::SUCCESS)
+        }
+        _ => {
+            eprintln!("{PROJECT_USAGE}");
+            Ok(ExitCode::from(2))
         }
     }
 }

@@ -11,7 +11,7 @@ interface Entry extends NavContextItem {
 /**
  * `plugins`: the team has a server panel (coolify-rs plugins, ADR 0013), so the menu has a Plugins entry.
  * `databaseHosts`: the instance has database hosts on (ADR 0016), so the menu has a Database Host entry;
- * `isHost`: this server is one, so the entry also links its Settings and Firewall.
+ * `isHost`: this server is one, so the entry also links its Databases, Settings and Firewall.
  */
 export function serverNavContext(
   s: ServerFacts,
@@ -72,6 +72,7 @@ export function serverNavContext(
         { label: 'Overview', icon: 'grid', href: `${base}/database-host`, active: sub === 'overview' },
         ...(isHost
           ? [
+              { label: 'Databases', icon: 'database', href: `${base}/database-host/databases`, active: sub === 'databases' },
               { label: 'Settings', icon: 'settings', href: `${base}/database-host/settings`, active: sub === 'settings' },
               { label: 'Firewall', icon: 'shield-star', href: `${base}/database-host/firewall`, active: sub === 'firewall' },
             ]

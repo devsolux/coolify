@@ -457,14 +457,17 @@ async fn enrollment_hardens_the_server_and_makes_the_host_ready() {
     );
 
     let msgs: Vec<&str> = lines.iter().map(|l| l.2.as_str()).collect();
+    // Every component this agent carries runs; MySQL is off, so its component starts nothing.
     assert!(
-        msgs.contains(&"Component 1 of 2 · Server Check"),
+        msgs.contains(&"Component 1 of 3 · Server Check"),
         "{msgs:#?}"
     );
     assert!(
-        msgs.contains(&"Component 2 of 2 · Server Hardening"),
+        msgs.contains(&"Component 2 of 3 · Server Hardening"),
         "{msgs:#?}"
     );
+    assert!(msgs.contains(&"Component 3 of 3 · MySQL"), "{msgs:#?}");
+    assert!(msgs.contains(&"Managed MySQL"), "{msgs:#?}");
     assert_eq!(msgs.last(), Some(&"the database host is set up"));
     assert!(lines.iter().all(|l| !l.2.contains("very-secret")));
     assert!(!done.summary.to_string().contains("very-secret"));

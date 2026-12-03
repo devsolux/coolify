@@ -62,6 +62,16 @@ pub enum Action {
     FirewallDeny,
     /// Writes the first settings and runs the setup components in order.
     Enroll,
+    /// The projects' databases; with `all`, every database of the server too.
+    Databases,
+    /// A project's connection details on one engine. They hold its password: never logged, never stored.
+    DatabaseShow,
+    /// Creates a project's databases.
+    DatabaseCreate,
+    /// Proves what a project's account may and may not do.
+    DatabaseTest,
+    /// Gives a project's account a new password; confirmed with the project's name.
+    DatabaseRotate,
 }
 
 /// How an action answers.
@@ -92,6 +102,11 @@ impl Action {
         Action::FirewallAllow,
         Action::FirewallDeny,
         Action::Enroll,
+        Action::Databases,
+        Action::DatabaseShow,
+        Action::DatabaseCreate,
+        Action::DatabaseTest,
+        Action::DatabaseRotate,
     ];
 
     pub fn kind(self) -> Kind {
@@ -103,14 +118,19 @@ impl Action {
             | Action::SettingsCheck
             | Action::Capacity
             | Action::Firewall
-            | Action::Overview => Kind::Read,
+            | Action::Overview
+            | Action::Databases
+            | Action::DatabaseShow => Kind::Read,
             Action::JobFollow => Kind::Stream,
             Action::Preflight
             | Action::SettingsSet
             | Action::Module
             | Action::FirewallAllow
             | Action::FirewallDeny
-            | Action::Enroll => Kind::Write,
+            | Action::Enroll
+            | Action::DatabaseCreate
+            | Action::DatabaseTest
+            | Action::DatabaseRotate => Kind::Write,
         }
     }
 
@@ -131,6 +151,11 @@ impl Action {
             Action::FirewallAllow => "firewall_allow",
             Action::FirewallDeny => "firewall_deny",
             Action::Enroll => "enroll",
+            Action::Databases => "databases",
+            Action::DatabaseShow => "database_show",
+            Action::DatabaseCreate => "database_create",
+            Action::DatabaseTest => "database_test",
+            Action::DatabaseRotate => "database_rotate",
         }
     }
 
@@ -346,6 +371,49 @@ impl Request {
                 AgentError::invalid(key, format!("{key} must be a whole number of 0 or more."))
             }),
         }
+    }
+
+    /// A list of strings.
+    pub fn strings_arg(&self, key: &str) -> Result<Vec<String>, AgentError> {
+        match self.args.get(key) {
+            None | Some(Value::Null) => Ok(Vec::new()),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|v| {
+                    v.as_str().map(str::to_owned).ok_or_else(|| {
+                        AgentError::invalid(key, format!("{key} must be a list of strings."))
+                    })
+                })
+                .collect(),
+            Some(_) => Err(AgentError::invalid(
+                key,
+                format!("{key} must be a list of strings."),
+            )),
+        }
+    }
+
+    pub fn bool_arg(&self, key: &str) -> Result<bool, AgentError> {
+        match self.args.get(key) {
+            None | Some(Value::Null) => Ok(false),
+            Some(Value::Bool(b)) => Ok(*b),
+            Some(_) => Err(AgentError::invalid(
+                key,
+                format!("{key} must be true or false."),
+            )),
+        }
+    }
+
+    /// Whether the typed confirmation is `expected`, compared in constant time as `confirmed()` does.
+    pub fn confirmed(&self, expected: &str) -> bool {
+        let Some(typed) = self.confirm.as_deref() else {
+            return false;
+        };
+        let (a, b) = (typed.as_bytes(), expected.as_bytes());
+        let mut diff = u8::from(a.len() != b.len());
+        for i in 0..a.len().max(b.len()) {
+            diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+        }
+        diff == 0
     }
 
     /// The `id` argument of a job read: a job id, so it can name a directory.
@@ -619,5 +687,20 @@ mod tests {
         assert!(!is_id("0b9e3c1a5d2f4e8a9c7b1f2e3d4c5b6a"));
         assert!(!is_id("0b9e3c1a-5d2f-4e8a-9c7b-1f2e3d4c5b6g"));
         assert!(!is_id("0b9e3c1a-5d2f-4e8a-9c7b-1f2e3d4c5b6a/"));
+    }
+
+    #[test]
+    fn a_confirmation_must_match_exactly() {
+        let mut r = Request::new(ID, Action::DatabaseRotate);
+        assert!(!r.confirmed("shop"));
+        r.confirm = Some("shop".into());
+        assert!(r.confirmed("shop"));
+        assert!(!r.confirmed("shop-eu"));
+        assert!(!r.confirmed("sho"));
+        r.confirm = Some("Shop".into());
+        assert!(!r.confirmed("shop"));
+        assert_eq!(Action::DatabaseRotate.kind(), Kind::Write);
+        assert_eq!(Action::DatabaseShow.kind(), Kind::Read);
+        assert!(Action::ALL.iter().all(|a| !a.as_str().is_empty()));
     }
 }

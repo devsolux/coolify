@@ -5,8 +5,8 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 [ADR 0016](decisions/0016-database-hosts.md). Coolify has no database hosts: everything on this page is coolify-rs's own.
 
 **Status: in development, off by default.** A server can be checked, set up and hardened as a database host, and
-its settings and firewall changed from the web UI. The agent cannot set up the database engines, backups or health
-checks yet: their settings are kept, and the setup leaves them off.
+its settings and firewall changed from the web UI. The agent sets up the managed MySQL and its projects. It cannot set
+up PostgreSQL, Redis, backups or health checks yet: their settings are kept, and the setup leaves them off.
 
 ## Switching it on
 
@@ -111,6 +111,53 @@ The hardening is database-deployer's module 01, in its order:
 
 The ufw and sshd changes are under the lockout guard.
 
+## Managed MySQL
+
+The MySQL component is database-deployer's module 02, in its order. It runs when `MANAGED_MYSQL_ENABLED` is on;
+turned off, it stops the container and keeps the data in `/data/managed-mysql/data`.
+
+1. The port guard's rules for `MYSQL_TRUSTED_SOURCES` are applied before the port is published. Without the guard
+   (no server hardening yet), the component stops.
+2. The Docker network `databases`, the directories under `/data/managed-mysql`, and the system accounts' passwords
+   (generated once, root-only).
+3. TLS: the host's CA in `/etc/coolify-dbhost/ca`, its certificate in `/data/client/ca.pem` for clients, and a
+   server certificate for `managed-mysql` and `PUBLIC_HOST`.
+4. `my.cnf` from the capacity plan, and the container `managed-mysql` (MySQL 8.4). A changed configuration restarts
+   MySQL in the maintenance window, or at once with `--apply-now`. A changed certificate is reloaded without a
+   restart.
+5. The system accounts and the account procedures of the `managed` schema, then every project in the registry.
+   Each project's account is then tested (below).
+6. The exposure check: MySQL listens on the public port only when other servers may connect, and on nothing else.
+
+The `/data/managed-mysql` layout, the container, the network, the `managed` schema and the internal `deployer_*`
+accounts keep database-deployer's names, so a host's data and its clients look the same.
+
+## Projects
+
+A project is an application's share of the host: on each engine it gets a database and an account of its own, named
+after the project (dashes become underscores). The registry is on the host, in
+`/data/managed-mysql/projects/<name>/`: `project.conf`, the password (root-only) and `connection.env`.
+
+- **Names** have 2 to 24 lower-case letters, digits and dashes, start with a letter, and are not reserved.
+- **Tenant prefix** (MySQL, optional): the project may also create databases whose names start with the prefix,
+  for example `shop_t_acme`, one per tenant. A prefix may not cover another project's database or an existing one.
+- **Accounts** connect over TLS only, have the privileges of database-deployer's projects on their own databases,
+  and nothing on the others or on the server.
+- **Self-test**: after a project is created and on **Test**, the agent connects as the project's account from a
+  container on the `databases` network, as an application does. The account must reach its own database and must be
+  refused everything else: other projects' databases, the system schemas, account management, and connections
+  without TLS. Every refusal must be a privilege or transport error; any other answer fails the test.
+- **New Password** gives the account a new password at once. The project's name must be typed to confirm it, in the
+  web UI and again on the host. Applications that use the old password cannot connect until they get the new one.
+
+## Connecting applications
+
+**Connection** shows a project's details: the public host and port when other servers may connect (only from the
+trusted addresses in Settings), the values for containers on the host itself (attached to the `databases` network),
+the CA certificate to verify the server with, and the whole `connection.env`. The password is masked until you show
+it. coolify-rs reads the details from the host each time, never stores them, answers with `Cache-Control: no-store`,
+and records in the audit log who viewed them.
+
 ## The lockout guard
 
 Before the hardening changes ufw or sshd, the agent saves their files and starts a systemd timer that puts them back
@@ -123,6 +170,10 @@ does it. The Overview then says which change was undone, until the next hardenin
 
 The server menu's **Database Host** has, for a host:
 
+- **Databases**: one row per project and engine, with the state of its container, its size and who may reach it.
+  **Show All Databases** lists every database on the host and the project it belongs to (a project's own, a tenant,
+  or none). Owners and admins create projects (**New Project**, checked as you type), open **Connection**, run
+  **Test**, and give a project a **New Password**.
 - **Overview**: what needs attention first (a change the lockout guard undid, a restart the updates need, backups
   off, figures that are not live), then memory, disk, load and uptime, the capacity plan, and the port guard.
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
@@ -152,7 +203,11 @@ An operator with SSH access can use the agent directly, as root:
 |---|---|
 | `coolify-dbhost version` | The version and protocol. |
 | `coolify-dbhost preflight` | The server check with the current settings; changes nothing. |
-| `coolify-dbhost deploy <component>` | Runs a component again (`preflight`, `harden`). |
+| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`). With `--apply-now`, a changed MySQL configuration restarts MySQL at once. |
+| `coolify-dbhost project list` | The projects and their databases. |
+| `coolify-dbhost project create NAME [ENGINE...] [--prefix PREFIX]` | Creates a project (MySQL when no engine is given), then tests its account. |
+| `coolify-dbhost project show NAME [ENGINE]` | Prints the project's `connection.env`, password included. |
+| `coolify-dbhost project test NAME [ENGINE]`, `rotate NAME [ENGINE]` | The self-test, or a new password. |
 | `coolify-dbhost capacity [--json]` | The memory and disk plan. |
 | `coolify-dbhost firewall list` | Published ports and who can reach them. |
 | `coolify-dbhost firewall allow PORT[/udp] SOURCE...`, `deny PORT[/udp]` | Opens or closes a published port. |
@@ -226,6 +281,12 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `POST /ui/database-hosts/{server}/modules/{module}` | owners and admins | 202 `{job}` |
 | `GET /ui/database-hosts/{server}/firewall/servers` | owners and admins | `{servers}`: the team's other servers, for "Allow Servers" |
 | `POST`, `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` | owners and admins | 202 `{job}` |
+| `GET /ui/database-hosts/{server}/databases?all=` | members | `{data: {rows, engines, available, all?}, observed_at, live, error, host, admin}`; `all=1` adds every database |
+| `GET /ui/database-hosts/{server}/databases/{project}/{engine}` | owners and admins | The connection details, with `Cache-Control: no-store`. Audited as `database_show`. 404 for a project without a database on that engine |
+| `POST /ui/database-hosts/{server}/projects/check` `{name, engines, prefix}` | owners and admins | The names a new project would get, or 422 with `errors` by field |
+| `POST /ui/database-hosts/{server}/projects` `{name, engines, prefix}` | owners and admins | 202 `{job}` (`database_create`) |
+| `POST /ui/database-hosts/{server}/databases/{project}/{engine}/test` | owners and admins | 202 `{job}` (`database_test`) |
+| `POST /ui/database-hosts/{server}/databases/{project}/{engine}/password` `{confirm}` | owners and admins | 202 `{job}` (`database_rotate`). 422 unless `confirm` is the project's name |
 
 A write to a host that is not Ready or Degraded answers 409. A write while the installed agent is not the build
 coolify-rs ships fails and asks to run the server check, which updates it. Secrets go to the agent apart from the
@@ -236,7 +297,7 @@ other settings and are never stored or logged by coolify-rs.
 The `coolify_rs_dbhosts` schema has five tables:
 
 - `hosts`: the enrollment;
-- `observations`: what coolify-rs last read from a host, without secrets;
+- `observations`: what coolify-rs last read from a host, without secrets (the connection details are never kept);
 - `jobs`: the task records, with the byte offset in the server's log that has been copied;
 - `job_lines`: the copied log lines;
 - `audit`: who started what, from which address.

@@ -48,11 +48,19 @@
   }
 
   const close = () => (open = false);
+
+  // Escape closes the panel; when focus was inside it, focus goes back to the trigger instead of the page.
+  function escape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !open) return;
+    const inside = !!panel && panel.contains(document.activeElement);
+    close();
+    if (inside) triggerEl?.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])')?.focus();
+  }
 </script>
 
 <svelte:window
   onclick={(e) => open && root && !root.contains(e.target as Node) && close()}
-  onkeydown={(e) => e.key === 'Escape' && close()}
+  onkeydown={escape}
   onresize={() => open && updatePosition()}
   onscroll={() => open && updatePosition()}
 />

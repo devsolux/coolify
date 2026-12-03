@@ -1,0 +1,5 @@
+# Local access for an SSH tunnel. Enabled with MYSQL_BIND_LOOPBACK=true.
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:3306:3306"

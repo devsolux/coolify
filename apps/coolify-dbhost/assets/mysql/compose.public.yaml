@@ -1,0 +1,6 @@
+# Access from outside for MYSQL_TRUSTED_SOURCES. Enabled when that list is not empty.
+# DB-GUARD in DOCKER-USER passes this port for the listed sources only, as trusted sources do at DigitalOcean.
+services:
+  mysql:
+    ports:
+      - "${MYSQL_PUBLIC_PORT:?MYSQL_PUBLIC_PORT is not set}:3306"

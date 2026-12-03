@@ -9,11 +9,14 @@ use coolify_dbhost::settings::{Mode, Proposal, propose};
 use coolify_dbhost::{access, paths};
 use serde_json::{Value, json};
 
+use coolify_dbhost::config::valid_project_name;
+use coolify_dbhost::projects::{self as rules, Engine};
+
 use crate::host::Host;
-use crate::{firewall, lockout, settings};
+use crate::{docker, firewall, lockout, mysql, projects, settings};
 
 /// The setup components this agent carries. The others are skipped by enrollment and refused as a module.
-pub const AVAILABLE: &[Module] = &[Module::Preflight, Module::Harden];
+pub const AVAILABLE: &[Module] = &[Module::Preflight, Module::Harden, Module::Mysql];
 
 pub fn available(m: Module) -> bool {
     AVAILABLE.contains(&m)
@@ -299,6 +302,139 @@ pub fn sources_arg(r: &Request) -> Result<Vec<String>, AgentError> {
     Ok(list)
 }
 
+/// The engines a project can use on this host: on in the settings, and set up by this agent.
+pub fn engines(c: &Config) -> Vec<Engine> {
+    let mut out = Vec::new();
+    if c.mysql_enabled() && available(Module::Mysql) {
+        out.push(Engine::Mysql);
+    }
+    if c.postgres_enabled() && available(Module::Postgresql) {
+        out.push(Engine::Postgresql);
+    }
+    out
+}
+
+/// The engines this agent can set up at all, on or off.
+pub fn supported() -> Vec<Engine> {
+    Engine::ALL
+        .into_iter()
+        .filter(|e| {
+            available(match e {
+                Engine::Mysql => Module::Mysql,
+                Engine::Postgresql => Module::Postgresql,
+                Engine::Redis => Module::Redis,
+            })
+        })
+        .collect()
+}
+
+/// The `project` and `engine` arguments of a project action: a valid name and an engine this host has.
+pub fn project_args(r: &Request, c: &Config) -> Result<(String, Engine), AgentError> {
+    let name = r.str_arg("project")?;
+    if !valid_project_name(name) {
+        return Err(AgentError::invalid(
+            "project",
+            "That is not a project name.",
+        ));
+    }
+    let engine = Engine::parse(r.str_arg("engine")?).ok_or_else(|| {
+        AgentError::invalid("engine", "The engine is mysql, postgresql or redis.")
+    })?;
+    if !engines(c).contains(&engine) {
+        return Err(AgentError::new(
+            ErrorCode::Refused,
+            format!("{} is not set up on this server.", engine.title()),
+        ));
+    }
+    Ok((name.to_owned(), engine))
+}
+
+/// Whether the project has a database on the engine.
+fn project_exists(host: &dyn Host, name: &str, engine: Engine) -> bool {
+    match engine {
+        Engine::Mysql => projects::mysql_exists(host, name),
+        Engine::Postgresql | Engine::Redis => false,
+    }
+}
+
+fn no_project() -> AgentError {
+    AgentError::new(
+        ErrorCode::NotFound,
+        "This project has no database on that engine.",
+    )
+}
+
+/// `databases`: one row per project and engine, the state of each engine, and with `all` every database.
+pub fn read_databases(host: &dyn Host, r: &Request) -> Result<Value, AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let mut rows = Vec::new();
+    if engines(&c).contains(&Engine::Mysql) {
+        rows.extend(projects::mysql_rows(host, &c).map_err(failed)?);
+    }
+    rows.sort_by(|a, b| (a.project.as_str(), a.engine).cmp(&(b.project.as_str(), b.engine)));
+    let state = |on: bool, container: &str| {
+        if on {
+            docker::health(host, container)
+        } else {
+            "off".to_owned()
+        }
+    };
+    let mysql_on = engines(&c).contains(&Engine::Mysql);
+    let postgres_on = engines(&c).contains(&Engine::Postgresql);
+    let mut out = json!({
+        "rows": rows,
+        "engines": [
+            {"engine": Engine::Mysql, "enabled": mysql_on, "state": state(mysql_on, mysql::CONTAINER)},
+            {"engine": Engine::Postgresql, "enabled": postgres_on, "state": state(postgres_on, "managed-postgresql")},
+        ],
+        "available": engines(&c),
+        "supported": supported(),
+    });
+    if r.bool_arg("all")? {
+        let mut all: Vec<rules::AnyDatabase> = Vec::new();
+        if mysql_on {
+            all.extend(projects::mysql_all(host, &c).map_err(failed)?);
+        }
+        out["all"] = json!(all);
+    }
+    Ok(out)
+}
+
+/// `database_show`: the connection details. They hold the password.
+pub fn read_database_show(host: &dyn Host, r: &Request) -> Result<Value, AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let (name, engine) = project_args(r, &c)?;
+    if !project_exists(host, &name, engine) {
+        return Err(no_project());
+    }
+    match engine {
+        Engine::Mysql => projects::mysql_show(host, &name).map_err(failed),
+        Engine::Postgresql | Engine::Redis => Err(no_project()),
+    }
+}
+
+/// The checked arguments of `database_create`: the name, its engines and the MySQL tenant prefix.
+pub fn create_args(r: &Request, c: &Config) -> Result<rules::Proposal, AgentError> {
+    let name = r.str_arg("name")?;
+    let prefix = match r.args.get("prefix") {
+        None | Some(Value::Null) => "",
+        Some(_) => r.str_arg("prefix")?,
+    };
+    let mut wanted = Vec::new();
+    for e in r.strings_arg("engines")? {
+        wanted.push(
+            Engine::parse(&e)
+                .ok_or_else(|| AgentError::invalid("engines", format!("{e} is not an engine.")))?,
+        );
+    }
+    rules::propose(name, &wanted, prefix, &engines(c)).map_err(|problems| {
+        problems.into_iter().next().map_or_else(
+            || AgentError::new(ErrorCode::Invalid, "The project is not valid."),
+            |p| AgentError::invalid(p.field, p.message),
+        )
+    })
+}
+
 /// What a write must satisfy before it becomes a job. The job checks again when it runs.
 pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<(), AgentError> {
     let needs_host = |host: &dyn Host| {
@@ -359,6 +495,26 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
         Action::FirewallDeny => {
             needs_host(host)?;
             port_arg(r).map(|_| ())
+        }
+        Action::DatabaseCreate => {
+            needs_host(host)?;
+            let (_, c, _) = settings::load(host).map_err(failed)?;
+            create_args(r, &c).map(|_| ())
+        }
+        Action::DatabaseTest | Action::DatabaseRotate => {
+            needs_host(host)?;
+            let (_, c, _) = settings::load(host).map_err(failed)?;
+            let (name, engine) = project_args(r, &c)?;
+            if !project_exists(host, &name, engine) {
+                return Err(no_project());
+            }
+            if r.action == Action::DatabaseRotate && !r.confirmed(&name) {
+                return Err(AgentError::invalid(
+                    "confirm",
+                    "Type the project name to confirm.",
+                ));
+            }
+            Ok(())
         }
         _ => Ok(()),
     }

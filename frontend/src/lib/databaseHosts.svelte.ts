@@ -218,7 +218,71 @@ export interface OverviewData {
   backups: { local: boolean; s3: boolean };
 }
 
+/** A project's database on one engine. */
+export interface DatabaseRow {
+  project: string;
+  engine: string;
+  /** The database, or the container of a Redis. */
+  name: string;
+  prefix: string;
+  user: string;
+  databases: number;
+  /** Bytes of data; null while the engine cannot be read. */
+  bytes: number | null;
+  state: string;
+  memory_mb: number | null;
+  port: number | null;
+  sources: string[];
+}
+
+/** Any database on the server, with the project it belongs to. */
+export interface AnyDatabase {
+  engine: string;
+  database: string;
+  project: string;
+  kind: 'project' | 'tenant' | 'copy' | 'none' | string;
+  bytes: number;
+}
+
+export interface DatabasesData {
+  rows: DatabaseRow[];
+  engines: { engine: string; enabled: boolean; state: string }[];
+  /** The engines a new project can use: on in Settings, and set up by this agent. */
+  available: string[];
+  /** The engines this agent can set up at all. */
+  supported?: string[];
+  all?: AnyDatabase[];
+}
+
+/** The connection details of a project's database. They hold the password. */
+export interface Connection {
+  project: string;
+  engine: string;
+  database: string;
+  user: string;
+  prefix: string;
+  env: string;
+  values: { key: string; value: string }[];
+  ca: string;
+}
+
+/** A new project as the form sends it. */
+export interface ProjectInput {
+  name: string;
+  engines: string[];
+  prefix: string;
+}
+
+/** The names a new project would get. */
+export interface ProjectCheck {
+  name: string;
+  engines: string[];
+  mysql?: { database: string; username: string; prefix: string };
+}
+
 const server = (uuid: string) => `/ui/database-hosts/${encodeURIComponent(uuid)}`;
+const database = (uuid: string, project: string, engine: string) =>
+  `${server(uuid)}/databases/${encodeURIComponent(project)}/${encodeURIComponent(engine)}`;
 
 export const databaseHostsUi = {
   nav: () => request<{ enabled: boolean; admin: boolean; servers: string[] }>('GET', '/ui/database-hosts/nav'),
@@ -249,7 +313,37 @@ export const databaseHostsUi = {
     request<{ job: Job }>('POST', `${server(uuid)}/firewall/rules`, { port, sources }),
   firewallDeny: (uuid: string, port: string) =>
     request<{ job: Job }>('DELETE', `${server(uuid)}/firewall/rules`, { port }),
+  databases: (uuid: string, all: boolean) =>
+    request<Observed<DatabasesData>>('GET', `${server(uuid)}/databases${all ? '?all=1' : ''}`),
+  connection: (uuid: string, project: string, engine: string) =>
+    request<Connection>('GET', database(uuid, project, engine)),
+  projectCheck: (uuid: string, input: ProjectInput) =>
+    request<ProjectCheck>('POST', `${server(uuid)}/projects/check`, input),
+  projectCreate: (uuid: string, input: ProjectInput) =>
+    request<{ job: Job }>('POST', `${server(uuid)}/projects`, input),
+  databaseTest: (uuid: string, project: string, engine: string) =>
+    request<{ job: Job }>('POST', `${database(uuid, project, engine)}/test`),
+  databasePassword: (uuid: string, project: string, engine: string, confirm: string) =>
+    request<{ job: Job }>('POST', `${database(uuid, project, engine)}/password`, { confirm }),
 };
+
+/** An engine's name. */
+export function engineTitle(engine: string): string {
+  return ({ mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' } as Record<string, string>)[engine] ?? engine;
+}
+
+/** Bytes as "512 KB", "1.4 GB"; a dash while the engine cannot be read. */
+export function sizeText(bytes: number | null | undefined): string {
+  if (bytes == null) return '—';
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  let n = bytes;
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i += 1;
+  }
+  return i === 0 ? `${n} bytes` : `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
 
 /** Seconds as "3 days", "5 hours" or "12 minutes". */
 export function uptime(seconds: number | null | undefined): string {
@@ -303,6 +397,9 @@ export function taskName(action: string): string {
     module: 'Run setup again',
     firewall_allow: 'Open port',
     firewall_deny: 'Close port',
+    database_create: 'Create project',
+    database_test: 'Test project account',
+    database_rotate: 'New project password',
   };
   return names[action] ?? action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
@@ -320,6 +417,11 @@ export function taskDetail(job: Job): string {
       return s.port != null ? `${s.port} for ${list(s.sources).join(', ')}` : '';
     case 'firewall_deny':
       return s.port != null ? String(s.port) : '';
+    case 'database_create':
+      return typeof s.name === 'string' ? `${s.name} on ${list(s.engines).map(engineTitle).join(', ')}` : '';
+    case 'database_test':
+    case 'database_rotate':
+      return typeof s.project === 'string' && typeof s.engine === 'string' ? `${s.project} on ${engineTitle(s.engine)}` : '';
     default:
       return '';
   }
@@ -339,6 +441,21 @@ export function jobStateView(state: JobState): { label: string; icon: string; to
     case 'failed':
       return { label: 'Failed', icon: 'alert-circle', tone: 'text-red-600 dark:text-red-400' };
   }
+}
+
+/** How a database container's state reads. */
+export function containerStateView(state: string): { label: string; icon: string; tone: string } {
+  const neutral = 'text-neutral-500 dark:text-fg-dim';
+  const views: Record<string, { label: string; icon: string; tone: string }> = {
+    healthy: { label: 'Healthy', icon: 'check-circle', tone: 'text-emerald-600 dark:text-emerald-400' },
+    none: { label: 'Running', icon: 'check-circle', tone: 'text-emerald-600 dark:text-emerald-400' },
+    starting: { label: 'Starting', icon: 'refresh', tone: neutral },
+    unhealthy: { label: 'Unhealthy', icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400' },
+    stopped: { label: 'Stopped', icon: 'stop', tone: 'text-red-600 dark:text-red-400' },
+    missing: { label: 'Missing', icon: 'alert-circle', tone: 'text-red-600 dark:text-red-400' },
+    off: { label: 'Off', icon: 'stop', tone: neutral },
+  };
+  return views[state] ?? { label: state, icon: 'info-circle', tone: neutral };
 }
 
 /** How a host state reads. */

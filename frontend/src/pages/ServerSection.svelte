@@ -69,6 +69,7 @@
     // coolify-rs database hosts (ADR 0016); the page itself goes home while the feature is off.
     'database-host': ServerDatabaseHost,
     'database-host/activity': ServerDatabaseHost,
+    'database-host/databases': ServerDatabaseHost,
     'database-host/settings': ServerDatabaseHost,
     'database-host/firewall': ServerDatabaseHost,
   };

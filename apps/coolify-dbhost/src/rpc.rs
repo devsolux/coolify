@@ -133,6 +133,8 @@ impl Agent<'_> {
             Action::Capacity => crate::ops::read_capacity(self.host).map(Answer::data),
             Action::Firewall => crate::ops::read_firewall(self.host).map(Answer::data),
             Action::Overview => crate::ops::read_overview(self.host).map(Answer::data),
+            Action::Databases => crate::ops::read_databases(self.host, r).map(Answer::data),
+            Action::DatabaseShow => crate::ops::read_database_show(self.host, r).map(Answer::data),
             other => Err(AgentError::failed(format!(
                 "{} is not a read.",
                 other.as_str()
@@ -482,9 +484,15 @@ mod tests {
         assert_eq!(d["modules"][1]["module"], "harden");
         assert_eq!(d["modules"][1]["available"], true);
         assert_eq!(d["resolved"]["FAIL2BAN_IGNORE_IPS"], "203.0.113.5");
+        // MySQL is set up by this agent; PostgreSQL is not yet, so it is refused while it is on.
         let d = check(json!({}));
         assert_eq!(d["ok"], false);
-        assert_eq!(d["problems"][0]["key"], "MANAGED_MYSQL_ENABLED");
+        assert_eq!(d["problems"][0]["key"], "MANAGED_POSTGRES_ENABLED");
+        let problems = d["problems"].as_array().unwrap();
+        assert!(
+            problems.iter().all(|p| p["key"] != "MANAGED_MYSQL_ENABLED"),
+            "{d}"
+        );
         let mut locked_out = off;
         locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
         assert_eq!(check(locked_out)["problems"][0]["key"], "SSH_ALLOWED_CIDRS");
@@ -519,6 +527,72 @@ mod tests {
         assert_eq!(e.code, ErrorCode::Refused);
         assert!(runner.started.borrow().is_empty());
         assert!(a.store.status(JOB).unwrap().is_none());
+    }
+
+    #[test]
+    fn project_writes_are_checked_before_a_job() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (enrolled_cloud8(), Recorder::default());
+        host.file(
+            coolify_dbhost::paths::HOST_ENV,
+            "PUBLIC_HOST=db.example.com\nMANAGED_MYSQL_ENABLED=true\nMANAGED_POSTGRES_ENABLED=false\n",
+        );
+        host.file(
+            "/data/managed-mysql/projects/shop/project.conf",
+            "TYPE=single\nDATABASE=shop\nUSERNAME=shop\nPREFIX=\n",
+        );
+        let a = agent(root.path(), &host, &runner);
+        let refused = |r: Request| call(&a, &r).unwrap_err();
+
+        let rotate = || {
+            Request::new(JOB, Action::DatabaseRotate)
+                .arg("project", "shop")
+                .arg("engine", "mysql")
+        };
+        let e = refused(rotate());
+        assert_eq!(
+            (e.code, e.field.as_deref()),
+            (ErrorCode::Invalid, Some("confirm"))
+        );
+        let mut wrong = rotate();
+        wrong.confirm = Some("shop2".to_owned());
+        assert_eq!(refused(wrong).field.as_deref(), Some("confirm"));
+
+        let e = refused(
+            Request::new(JOB, Action::DatabaseTest)
+                .arg("project", "shop")
+                .arg("engine", "postgresql"),
+        );
+        assert_eq!(e.code, ErrorCode::Refused, "PostgreSQL is off");
+        let e = refused(
+            Request::new(JOB, Action::DatabaseTest)
+                .arg("project", "blog")
+                .arg("engine", "mysql"),
+        );
+        assert_eq!(e.code, ErrorCode::NotFound);
+        let e = refused(
+            Request::new(JOB, Action::DatabaseCreate)
+                .arg("name", "Shop")
+                .arg("engines", json!(["mysql"])),
+        );
+        assert_eq!(
+            (e.code, e.field.as_deref()),
+            (ErrorCode::Invalid, Some("name"))
+        );
+        let e = refused(
+            Request::new(ID, Action::DatabaseShow)
+                .arg("project", "blog")
+                .arg("engine", "mysql"),
+        );
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert!(runner.started.borrow().is_empty());
+
+        let mut confirmed = rotate();
+        confirmed.confirm = Some("shop".to_owned());
+        let Reply::Job(job) = call(&a, &confirmed).unwrap() else {
+            panic!("a job")
+        };
+        assert_eq!(job.state, JobState::Queued);
     }
 
     #[test]

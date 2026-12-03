@@ -9,3 +9,9 @@ export COOLIFY_RS_TEST_DATABASE_URL="${COOLIFY_RS_TEST_DATABASE_URL:-postgres://
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features "$@"
+# The agent lab of database hosts (compat/dbhost/lab): the agent against real Docker and MySQL. It takes minutes, so it
+# runs only when asked, like the live SSH tests.
+if [[ ${COOLIFY_RS_TEST_DBHOST:-} == 1 ]]; then
+  ./scripts/dbhost-agent.sh >/dev/null
+  compat/dbhost/lab/lab.sh
+fi

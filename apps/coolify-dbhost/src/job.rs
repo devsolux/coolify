@@ -7,13 +7,14 @@ use chrono::Utc;
 use coolify_dbhost::config::{Config, KEYS, Module};
 use coolify_dbhost::jobs::JobState;
 use coolify_dbhost::paths;
+use coolify_dbhost::projects::Engine;
 use coolify_dbhost::protocol::{Action, Request};
 use coolify_dbhost::settings::{Mode, Proposal};
 
 use crate::host::Host;
 use crate::log::{JobLog, Sink as _};
 use crate::store::Store;
-use crate::{firewall, harden, lock, ops, settings};
+use crate::{firewall, harden, lock, ops, projects, settings};
 
 /// The argument `rpc` sets from the connection's `SSH_CONNECTION`, which systemd-run does not pass on.
 pub const SSH_CONNECTION_ARG: &str = "ssh_connection";
@@ -95,11 +96,17 @@ fn component(action: Action, request: &Request) -> &'static str {
         Action::Preflight => crate::preflight::COMPONENT,
         Action::FirewallAllow | Action::FirewallDeny => firewall::COMPONENT,
         Action::Module => match request.str_arg("module").ok().and_then(Module::parse) {
-            Some(Module::Harden) => harden::COMPONENT,
-            Some(Module::Preflight) => crate::preflight::COMPONENT,
-            _ => "setup",
+            Some(m) => module_component(m),
+            None => "setup",
         },
         Action::SettingsSet => "settings",
+        Action::DatabaseCreate | Action::DatabaseTest | Action::DatabaseRotate => {
+            match request.str_arg("engine").ok() {
+                Some("postgresql") => "postgresql",
+                Some("redis") => "redis",
+                _ => crate::mysql::COMPONENT,
+            }
+        }
         _ => "setup",
     }
 }
@@ -108,12 +115,31 @@ fn module_component(m: Module) -> &'static str {
     match m {
         Module::Preflight => crate::preflight::COMPONENT,
         Module::Harden => harden::COMPONENT,
-        Module::Mysql => "mysql",
+        Module::Mysql => crate::mysql::COMPONENT,
         Module::Postgresql => "postgresql",
         Module::Redis => "redis",
         Module::Backups => "backup",
         Module::Monitoring => "monitoring",
     }
+}
+
+fn engine_component(engine: Engine) -> &'static str {
+    match engine {
+        Engine::Mysql => crate::mysql::COMPONENT,
+        Engine::Postgresql => "postgresql",
+        Engine::Redis => "redis",
+    }
+}
+
+fn invalid(e: coolify_dbhost::protocol::AgentError) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, e.message)
+}
+
+fn not_here(engine: Engine) -> io::Error {
+    io::Error::other(format!(
+        "this agent cannot manage {} databases",
+        engine.title()
+    ))
 }
 
 struct Job<'a> {
@@ -270,6 +296,84 @@ impl Job<'_> {
                 }
                 Ok(true)
             }
+            Action::DatabaseCreate => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let proposal = ops::create_args(self.request, &config).map_err(invalid)?;
+                let mut passed = true;
+                for engine in &proposal.engines {
+                    let log = self.log.component(engine_component(*engine));
+                    match engine {
+                        Engine::Mysql => {
+                            let prefix = proposal.mysql.as_ref().map_or("", |m| m.prefix.as_str());
+                            projects::create_mysql(
+                                self.host,
+                                &log,
+                                &config,
+                                &proposal.name,
+                                prefix,
+                            )?;
+                            if let Err(e) =
+                                projects::test_mysql(self.host, &log, &config, &proposal.name)
+                            {
+                                log.error(&e.to_string())?;
+                                log.error(&format!(
+                                    "the self-test of project {} failed",
+                                    proposal.name
+                                ))?;
+                                passed = false;
+                            }
+                        }
+                        Engine::Postgresql | Engine::Redis => {
+                            return Err(io::Error::other(format!(
+                                "this agent cannot create {} databases",
+                                engine.title()
+                            )));
+                        }
+                    }
+                }
+                if passed {
+                    self.log.step("Result")?;
+                    self.log
+                        .ok(&format!("project {} is ready", proposal.name))?;
+                }
+                Ok(passed)
+            }
+            Action::DatabaseTest => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let (name, engine) = ops::project_args(self.request, &config).map_err(invalid)?;
+                let log = self.log.component(engine_component(engine));
+                match engine {
+                    Engine::Mysql => match projects::test_mysql(self.host, &log, &config, &name) {
+                        Ok(()) => Ok(true),
+                        Err(e) => {
+                            log.error(&e.to_string())?;
+                            Ok(false)
+                        }
+                    },
+                    Engine::Postgresql | Engine::Redis => Err(not_here(engine)),
+                }
+            }
+            Action::DatabaseRotate => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let (name, engine) = ops::project_args(self.request, &config).map_err(invalid)?;
+                if !self.request.confirmed(&name) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "the project name was not confirmed",
+                    ));
+                }
+                let log = self.log.component(engine_component(engine));
+                match engine {
+                    Engine::Mysql => {
+                        projects::rotate_mysql(self.host, &log, &config, &name)?;
+                        Ok(true)
+                    }
+                    Engine::Postgresql | Engine::Redis => Err(not_here(engine)),
+                }
+            }
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{} is not a job", other.as_str()),
@@ -297,6 +401,16 @@ impl Job<'_> {
                     ssh_connection: self.ssh_connection(),
                     job: log.id,
                 })?,
+                Module::Mysql => {
+                    let facts = settings::facts(self.host);
+                    crate::mysql::run(&crate::mysql::Ctx {
+                        host: self.host,
+                        log: &log,
+                        config,
+                        facts: &facts,
+                        apply_now: self.request.bool_arg("apply_now").unwrap_or(false),
+                    })?
+                }
                 other => {
                     return Err(io::Error::other(format!(
                         "this agent cannot set up {}",

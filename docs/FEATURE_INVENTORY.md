@@ -144,7 +144,10 @@ No upstream counterpart: ADR 0016, [DATABASE_HOSTS.md](DATABASE_HOSTS.md). Behin
 | Settings, firewall rules and components run again, as tasks | implemented | `tasks.rs`; `a_server_is_checked_enrolled_and_configured` |
 | Profiles from `deploy/` (Zenyx Cloud 8) | implemented | `tests/profiles.rs` checks them against each `profile.toml` |
 | Pages: Database Hosts, New Database Host (five steps), the host's Overview, Settings, Firewall and Activity | implemented | `ui_database_hosts.rs` endpoints tested; pages checked in a local instance with the agent's answers stubbed |
-| Engines, projects, backups, restores, health checks | not started | — |
+| Managed MySQL (module 02): TLS, `my.cnf`, the container, system accounts and procedures, exposure check | implemented; the agent lab (`compat/dbhost/lab`, real Docker and MySQL 8.4) passed on 2026-12-03; not yet run on a real server | `apps/coolify-dbhost` `mysql` tests |
+| MySQL projects: registry, create, tenant prefix, self-test, new password, connection details, all databases | implemented; the agent lab passed on 2026-12-03, with the deployer's tenant contract; not yet run on a real server | `crates/coolify-dbhost` `projects` tests; `apps/coolify-dbhost` `projects` and `rpc` tests; `projects_are_listed_checked_shown_and_changed_by_admins` |
+| Page: the host's Databases, New Project, Connection | implemented | `ui_database_hosts/databases.rs` endpoints tested; page checked in a local instance with a stored read |
+| PostgreSQL and Redis, backups, restores, health checks | not started | — |
 
 ## Deploy stream
 

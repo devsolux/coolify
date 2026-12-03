@@ -14,6 +14,7 @@ pub mod paths;
 pub mod pgconf;
 pub mod preflight;
 pub mod profiles;
+pub mod projects;
 pub mod protocol;
 pub mod settings;
 

@@ -1,0 +1,65 @@
+# Managed MySQL 8.4 LTS for every project. Containers on this server use managed-mysql:3306 on the network "databases".
+# TLS is required everywhere. Port 3306 is never published on a public address. Two optional additions:
+#   compose.loopback.yaml  127.0.0.1:3306 for an SSH tunnel
+#   compose.public.yaml    MYSQL_PUBLIC_PORT for the trusted sources; the firewall drops every other address
+name: managed-mysql
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: managed-mysql
+    hostname: managed-mysql
+    restart: unless-stopped
+    # A clean InnoDB shutdown of a large buffer pool takes time; a kill would force crash recovery.
+    stop_grace_period: 5m
+    oom_score_adj: -700
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_INITDB_SKIP_TZINFO: "1"
+      TZ: UTC
+    volumes:
+      - /data/managed-mysql/data:/var/lib/mysql
+      - /data/managed-mysql/conf/my.cnf:/etc/mysql/conf.d/zz-managed.cnf:ro
+      - /data/managed-mysql/tls/server:/etc/mysql/tls:ro
+      - /data/managed-mysql/logs:/var/log/mysql
+      - /data/managed-mysql/run:/var/run/mysqld
+      - /data/managed-mysql/secrets/clients:/run/mysql-clients:ro
+      - /data/managed-mysql/secrets/mysql_root_password:/run/secrets/mysql_root_password:ro
+    expose:
+      - "3306"
+    networks:
+      databases:
+        aliases:
+          - managed-mysql
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+      nproc: 65535
+    sysctls:
+      net.ipv4.tcp_keepalive_time: 60
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 6
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, SYS_NICE]
+    security_opt:
+      - no-new-privileges:true
+    # TCP instead of the socket: the initialisation server has no network, so it never counts as healthy.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "--defaults-extra-file=/run/mysql-clients/health.cnf", "--connect-timeout=4", "ping", "--silent"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10m
+      start_interval: 2s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+networks:
+  databases:
+    name: databases
+    external: true

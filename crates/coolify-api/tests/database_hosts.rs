@@ -708,9 +708,10 @@ async fn a_server_is_checked_enrolled_and_configured() {
     let setup = setup.json();
     assert_eq!(setup["profile"]["name"], "Zenyx Cloud 8");
     assert_eq!(setup["client"], "203.0.113.5");
-    assert_eq!(setup["available"], json!(["preflight", "harden"]));
+    assert_eq!(setup["available"], json!(["preflight", "harden", "mysql"]));
     assert_eq!(setup["facts"]["ram_mb"], 7923);
-    assert_eq!(setup["values"]["MANAGED_MYSQL_ENABLED"], "false");
+    assert_eq!(setup["values"]["MANAGED_MYSQL_ENABLED"], "true");
+    assert_eq!(setup["values"]["MANAGED_POSTGRES_ENABLED"], "false");
     assert_eq!(setup["values"]["SERVER_TIMEZONE"], "UTC");
     assert!(setup["values"].get("BACKUP_S3_ENABLED").is_none());
 
@@ -747,12 +748,16 @@ async fn a_server_is_checked_enrolled_and_configured() {
         )
         .await;
     assert_eq!(r.status, 422, "{}", r.body);
+    // This agent sets up MySQL; PostgreSQL comes later, so it is refused while it is on.
     assert!(
-        r.json()["errors"]["MANAGED_MYSQL_ENABLED"][0]
+        r.json()["errors"]["MANAGED_POSTGRES_ENABLED"][0]
             .as_str()
             .unwrap()
-            .contains("cannot set up MySQL")
+            .contains("cannot set up PostgreSQL"),
+        "{}",
+        r.body
     );
+    assert!(r.json()["errors"].get("MANAGED_MYSQL_ENABLED").is_none());
     let mut locked_out = values();
     locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
     let r = alice
@@ -984,8 +989,16 @@ async fn a_server_is_checked_enrolled_and_configured() {
         finished(&alice, "ready", &id).await["job"]["state"],
         "succeeded"
     );
+    // MySQL is off in these settings, so its component changes nothing and succeeds.
     let r = alice
         .send("POST", "/ui/database-hosts/ready/modules/mysql", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/postgresql", None)
         .await;
     assert_eq!(r.status, 202, "{}", r.body);
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
@@ -993,7 +1006,7 @@ async fn a_server_is_checked_enrolled_and_configured() {
     assert_eq!(task["job"]["state"], "failed");
     assert_eq!(
         task["lines"].as_array().unwrap().last().unwrap()["msg"],
-        "This agent cannot set up MySQL."
+        "This agent cannot set up PostgreSQL."
     );
 
     // An unreachable host answers with the last read and its age.
@@ -1005,5 +1018,216 @@ async fn a_server_is_checked_enrolled_and_configured() {
     assert_eq!(r.json()["live"], false);
     assert_eq!(r.json()["host"]["state"], "degraded");
     assert_eq!(r.json()["data"]["values"]["PUBLIC_HOST"], "db.example.com");
+    h.finish().await;
+}
+
+/// Checks and enrolls the lab server with `values()`, until its host is ready.
+async fn lab_ready(alice: &Ui<'_>) {
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/preflight",
+            Some(json!({"server": "ready"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts",
+            Some(json!({"server": "ready", "values": values(), "password": common::PASSWORD})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    host_becomes(alice, "ready", "ready").await;
+}
+
+#[tokio::test]
+async fn projects_are_listed_checked_shown_and_changed_by_admins() {
+    const PASSWORD: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    lab_ready(&alice).await;
+
+    // MySQL on, healthy, with the project `shop`.
+    let env = server
+        .host
+        .content(coolify_dbhost::paths::HOST_ENV)
+        .unwrap()
+        .replace("MANAGED_MYSQL_ENABLED=false", "MANAGED_MYSQL_ENABLED=true");
+    let dir = "/data/managed-mysql/projects/shop";
+    server
+        .host
+        .file(coolify_dbhost::paths::HOST_ENV, &env)
+        .file(
+            &format!("{dir}/project.conf"),
+            "TYPE=single\nDATABASE=shop\nUSERNAME=shop\nPREFIX=\n",
+        )
+        .file(&format!("{dir}/password"), PASSWORD)
+        .file(
+            &format!("{dir}/connection.env"),
+            &format!("DB_HOST=managed-mysql\nDB_DATABASE=shop\nDB_USERNAME=shop\nDB_PASSWORD={PASSWORD}\n"),
+        )
+        .answer("docker container inspect -f", 0, "healthy\n")
+        .answer("find /data/managed-mysql/projects", 0, &format!("{dir}\n"));
+
+    // Members see the projects; the connection details are for owners and admins only.
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/databases", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let list = r.json();
+    assert_eq!(list["live"], true);
+    assert_eq!(list["admin"], false);
+    assert_eq!(list["data"]["rows"][0]["project"], "shop");
+    assert_eq!(list["data"]["rows"][0]["engine"], "mysql");
+    assert_eq!(list["data"]["rows"][0]["state"], "healthy");
+    assert_eq!(list["data"]["available"], json!(["mysql"]));
+    assert!(list["data"].get("all").is_none());
+    assert!(!r.body.contains(PASSWORD));
+    let all = bob
+        .send("GET", "/ui/database-hosts/ready/databases?all=1", None)
+        .await
+        .json();
+    assert!(all["data"]["all"].is_array(), "{all}");
+
+    let show = "/ui/database-hosts/ready/databases/shop/mysql";
+    assert_eq!(bob.send("GET", show, None).await.status, 403);
+    let r = alice.send("GET", show, None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(r.json()["database"], "shop");
+    assert!(r.body.contains(PASSWORD));
+    for path in [
+        "/ui/database-hosts/ready/databases/blog/mysql",
+        "/ui/database-hosts/ready/databases/shop/oracle",
+        "/ui/database-hosts/ready/databases/Shop/mysql",
+    ] {
+        assert_eq!(alice.send("GET", path, None).await.status, 404, "{path}");
+    }
+    let audited: Vec<(String, String)> = sqlx::query_as(
+        "SELECT target, outcome FROM coolify_rs_dbhosts.audit WHERE action = 'database_show' \
+         AND server_id = 900 AND user_id = 1 ORDER BY id",
+    )
+    .fetch_all(h.tdb.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        vec![
+            ("shop/mysql".to_owned(), "ok".to_owned()),
+            ("blog/mysql".to_owned(), "failed".to_owned()),
+        ]
+    );
+    // Nothing keeps the details: no observation holds the password.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM coolify_rs_dbhosts.observations WHERE payload::text LIKE '%' || $1 || '%'",
+    )
+    .bind(PASSWORD)
+    .fetch_one(h.tdb.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, 0);
+
+    // A new project is checked as it is typed.
+    let check = |body: Value| {
+        alice.send(
+            "POST",
+            "/ui/database-hosts/ready/projects/check",
+            Some(body),
+        )
+    };
+    let r = check(json!({"name": "blog", "engines": ["mysql"], "prefix": "blog_t_"})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["mysql"]["database"], "blog");
+    assert_eq!(r.json()["mysql"]["prefix"], "blog_t_");
+    let r = check(json!({"name": "Blog", "engines": ["mysql"]})).await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["name"].is_array());
+    let r = check(json!({"name": "blog", "engines": ["postgresql"]})).await;
+    assert_eq!(
+        r.json()["errors"]["engines"][0],
+        "PostgreSQL is not set up on this server."
+    );
+    let r = check(json!({"name": "shop", "engines": ["mysql"]})).await;
+    assert_eq!(
+        r.json()["errors"]["name"][0],
+        "shop already has a MySQL database."
+    );
+    let r = bob
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/projects",
+            Some(json!({"name": "blog", "engines": ["mysql"]})),
+        )
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/projects",
+            Some(json!({"name": "blog", "engines": ["mysql"], "prefix": "blog_t_"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "database_create");
+    assert_eq!(
+        job["summary"],
+        json!({"name": "blog", "engines": ["mysql"], "prefix": "blog_t_"})
+    );
+    finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+
+    // A new password needs the project's name typed, here and again on the server.
+    let password = "/ui/database-hosts/ready/databases/shop/mysql/password";
+    let r = bob
+        .send("POST", password, Some(json!({"confirm": "shop"})))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = alice
+        .send("POST", password, Some(json!({"confirm": "shop2"})))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["confirm"][0],
+        "Type the project name to confirm."
+    );
+    let r = alice
+        .send("POST", password, Some(json!({"confirm": "shop"})))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "database_rotate");
+    assert_eq!(
+        job["summary"],
+        json!({"project": "shop", "engine": "mysql"})
+    );
+    let task = finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+    assert!(
+        !task.to_string().contains("Type the project name"),
+        "the agent saw the confirmation: {task:#}"
+    );
+
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/databases/shop/mysql/test",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    assert_eq!(r.json()["job"]["action"], "database_test");
+    let task = finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
+    assert!(!task.to_string().contains(PASSWORD), "{task:#}");
     h.finish().await;
 }

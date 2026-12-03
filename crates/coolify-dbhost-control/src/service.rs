@@ -87,6 +87,8 @@ pub struct Task {
     pub action: Action,
     pub args: Map<String, Value>,
     pub secrets: Secrets,
+    /// What the user typed to confirm a change that cannot be undone. The agent compares it again.
+    pub confirm: Option<String>,
     /// What the Activity page shows of the arguments: never a secret.
     pub summary: Value,
 }
@@ -106,6 +108,7 @@ impl Task {
             action,
             args: Map::new(),
             secrets: Secrets::default(),
+            confirm: None,
             summary: Value::Object(Map::new()),
         }
     }
@@ -139,6 +142,8 @@ fn op(action: Action) -> &'static str {
         Action::Firewall => "dbhost.firewall",
         Action::Overview => "dbhost.overview",
         Action::Preflight => "dbhost.preflight",
+        Action::Databases => "dbhost.databases",
+        Action::DatabaseShow => "dbhost.database_show",
         _ => "dbhost.write",
     }
 }
@@ -502,6 +507,7 @@ impl DbHosts {
         let mut request = Request::new(job.id.clone(), task.action);
         request.args = task.args;
         request.secrets = task.secrets;
+        request.confirm = task.confirm;
         let reply = match agent::call(
             transport,
             &target,

@@ -41,9 +41,10 @@ Each script in `compat/diff/` says at the top what it needs and compares.
 
 1. Enabling an AI repair agent (`port.toml`, `[repair].agent_command`) is a security decision
    (see [SECURITY_MODEL.md](SECURITY_MODEL.md)).
-2. Database hosts still need a check on a lab host: a real Ubuntu 24.04 server, run by systemd, where the server
-   check installs the agent, the setup hardens the server, and the lockout guard puts back a change that shuts
-   coolify-rs out.
+2. Database hosts still need a check on a real server: an Ubuntu 24.04 host, run by systemd, where the server check
+   installs the agent, the setup hardens the server and starts MySQL, a project's self-test passes, and the lockout
+   guard puts back a change that shuts coolify-rs out. The agent lab (`compat/dbhost/lab`, Docker-in-Docker with real
+   Docker and MySQL 8.4) passed on 2026-12-03; it stubs systemd, ufw and journald.
 
 ## Local environment notes
 
