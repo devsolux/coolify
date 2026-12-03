@@ -87,11 +87,14 @@ The code is runes-only: no `export let`, `$:`, `on:` directives, `createEventDis
 
 ## Dependencies
 
-- Versions are exact and the lockfile is committed; install with `npm ci`. Node.js 24 or newer
+- `package.json` declares caret ranges (`^5.60.0`); the committed lockfile pins what is installed, so
+  install with `npm ci`. Updating and upgrading follow the `dependencies` skill. Node.js 24 or newer
   (`.nvmrc`, `engines`, and `engine-strict` in `.npmrc`).
 - Some packages are held back because a newer version would change what upstream's pages show:
-  - `cobe` 2.0.1, upstream's pin. 2.1.0 rewrote the globe shader, which moves some land dots.
-  - `monaco-editor` 0.52.2. The editor loads Monaco's AMD build from
+  - `cobe` stays exact at `2.0.1`, upstream's pin. 2.1.0 rewrote the globe shader, which moves some land
+    dots. The hold is also listed in `NPM_PINNED` in `scripts/dep-ranges.py`, which would otherwise make
+    it a range.
+  - `monaco-editor` `^0.52.2`, which stays below 0.53. The editor loads Monaco's AMD build from
     `/js/monaco-editor-<version>/min`. 0.53 deprecated that build, and 0.58 removed its worker
     (`min/vs/base/worker/workerMain.js`).
 - To move one of them, compare the rendered output before and after, in light and dark.

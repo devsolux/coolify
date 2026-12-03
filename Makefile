@@ -62,7 +62,7 @@ SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.ke
 	':!*.env.example' ':!crates/*/tests/fixtures/*'
 
 .PHONY: help toolchain check check-rust check-plugins check-frontend \
-	ci image fmt-check hooks upstream-analysis \
+	ci image fmt-check hooks upstream-analysis deps-ranges deps-ranges-check deps-outdated deps-update \
 	security secrets secrets-staged audit trivy-fs trivy-image lint-workflows \
 	git-check github-check github-auth require-repo require-origin require-clean require-main \
 	require-pushed require-version git-init git-main github-initial-commit github-repo-create \
@@ -164,6 +164,29 @@ upstream-analysis: toolchain ## Analyse pending upstream commits (read-only mirr
 	fi
 	cargo run -q --locked -p coolify-port-cli --bin coolify-port -- sync
 	cargo run -q --locked -p coolify-port-cli --bin coolify-port -- run
+
+# ---------------------------------------------------------------------------------------------
+# Dependencies (.claude/skills/dependencies/SKILL.md): ranges in the manifests, exact versions in
+# the lockfiles. An update moves the lockfiles; an upgrade moves a range, one package at a time.
+
+deps-ranges: ## Rewrite pinned versions in every Cargo.toml and package.json as ranges (scripts/dep-ranges.py)
+	python3 -I scripts/dep-ranges.py --write
+
+deps-ranges-check: ## Fail if a Cargo.toml or package.json pins a version (the pre-commit hook)
+	python3 -I scripts/dep-ranges.py --check
+
+deps-outdated: toolchain ## List newer releases: within the ranges, and behind a major version (changes nothing)
+	cargo update --dry-run --verbose
+	cd plugins && cargo update --dry-run --verbose
+	cd frontend && npm outdated || true
+	cd compat/ui && npm outdated || true
+
+deps-update: toolchain ## Take every update within the ranges into the four lockfiles; then make check && make security
+	cargo update
+	cd plugins && cargo update
+	cd frontend && npm update --ignore-scripts --no-audit --no-fund
+	cd compat/ui && npm update --ignore-scripts --no-audit --no-fund
+	@echo "Next: read the lockfile diffs (git diff -- '*.lock' '*package-lock.json'), then make check && make security."
 
 dbhost-agent: toolchain ## Build the database host agent for x86_64 and aarch64 Linux into target/dbhost-agent
 	./scripts/dbhost-agent.sh

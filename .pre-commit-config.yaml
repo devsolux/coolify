@@ -1,7 +1,8 @@
 # Git hooks for coolify-rs (https://pre-commit.com). With no CI on GitHub, they are the gates a commit and a push
 # go through (ADR 0018). Install them once per clone with `make hooks`.
 #
-#   pre-commit  seconds: rustfmt, gitleaks on the staged changes, actionlint and zizmor on changed workflows
+#   pre-commit  seconds: rustfmt, gitleaks on the staged changes, version ranges in changed manifests,
+#               actionlint and zizmor on changed workflows
 #   pre-push    minutes: make check (fmt, clippy, every test, plugins, web UI), unless it already passed on this
 #               working tree, then trivy (scripts/pre-push.sh)
 #
@@ -27,6 +28,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+
+      - id: dep-ranges
+        name: dependency version ranges (scripts/dep-ranges.py)
+        entry: make --no-print-directory deps-ranges-check
+        language: system
+        files: (^|/)(Cargo\.toml|package\.json)$
+        pass_filenames: false
 
       - id: workflows
         name: actionlint and zizmor (.github/workflows)

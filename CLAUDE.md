@@ -12,6 +12,8 @@ name.
 - `apple-design`: design review of plugin panels, pages with no upstream counterpart, or a desktop
   shell. On ported pages, upstream is the design (ADR 0008).
 - `tauri-2`: a Tauri 2 app. There is none yet; adding one starts with an ADR.
+- `dependencies`: updating or upgrading crates, npm packages, toolchains, images or pinned actions, and
+  adding a dependency.
 
 **Subagents** (`.claude/agents/`). Delegate to them with the Agent tool:
 
