@@ -305,4 +305,6 @@ These differences are deliberate.
 - **Onboarding audit events** record one `ui.server.updated` (`proxy`) of upstream's three, with only the name in
   `changes`.
 - **Upstream glitches not reproduced**: the shared variables count lagging one request behind, stale rows in the S3
-  resources table after a move, and a same-server service clone with volumes dying with "Nesting level too deep".
+  resources table after a move, a same-server service clone with volumes dying with "Nesting level too deep", and the
+  runtime log viewer stopping short of the newest line after Follow is clicked in text view (about 190 px in our
+  tests, until new lines arrive): upstream measures the new rows only after the scroll has ended.

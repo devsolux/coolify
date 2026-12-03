@@ -161,6 +161,7 @@
       ...virtualizer.options,
       count: filtered.length,
       scrollMargin,
+      anchorTo: alwaysScroll ? 'end' : 'start',
       getItemKey: (index: number) => filtered[index]?.id ?? index,
     });
     virtualizer._willUpdate();
@@ -174,6 +175,8 @@
       estimateSize: () => (textView ? ESTIMATED_TEXT_ROW_HEIGHT : ESTIMATED_ROW_HEIGHT),
       getItemKey: (index: number) => filtered[index]?.id ?? index,
       overscan: 12,
+      // Follow mode keeps the newest line in view. Otherwise the first line stays at the top.
+      anchorTo: 'start',
       observeElementRect,
       observeElementOffset,
       scrollToFn: elementScroll,
@@ -249,7 +252,6 @@
       failed(e instanceof Error ? e.message : String(e))();
     } finally {
       loading = false;
-      tick().then(updateVirtualizer);
     }
   }
   async function refreshLines() {
@@ -425,7 +427,7 @@
       const el = event.target as HTMLElement;
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
       const overflows = el.scrollHeight - el.clientHeight > 10;
-      if (!alwaysScroll && !followManuallyDisabled && overflows && el.scrollTop > 0 && distanceFromBottom < 10) {
+      if (!alwaysScroll && !followManuallyDisabled && overflows && el.scrollTop > 0 && distanceFromBottom <= 10) {
         alwaysScroll = true;
         updateVirtualizer();
       }
@@ -472,6 +474,15 @@
     if (viewTrigger?.contains(t) || exportTrigger?.contains(t) || panelEl?.contains(t)) return;
     menu = null;
   }
+
+  // `this.$watch('loading', () => this.$nextTick(() => this.updateVirtualizer()))`: every load, also a stream tick
+  // with no new lines, updates the virtualizer, which retries a scroll correction the browser capped.
+  let watchedLoading = false;
+  $effect(() => {
+    if (loading === watchedLoading) return;
+    watchedLoading = loading;
+    tick().then(updateVirtualizer);
+  });
 
   onMount(async () => {
     allLines = numberOfLines === -1;
