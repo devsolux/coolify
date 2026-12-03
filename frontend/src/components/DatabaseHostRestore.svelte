@@ -700,7 +700,7 @@
     server={uuid}
     {job}
     done={isPgServer
-      ? 'The restore finished. The data directory from before is kept on the server until you remove it.'
+      ? 'The restore finished. The data directory from before is kept on the server for a week.'
       : 'The restore finished.'}
     onclose={() => {
       job = null;

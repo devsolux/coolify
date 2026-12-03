@@ -179,11 +179,9 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   and the Docker cleanup keeps its volumes, its networks and every image a tag names. The refusal names the reason, and it holds even after the
   feature is switched off. Coolify allows all of these.
 - **Database hosts, this release:** the agent sets up the server, its firewall, the managed MySQL and PostgreSQL, a
-  Redis per project and the backups, but not health checks or alerts. A failed backup or check, a successful backup
-  (`BACKUP_NOTIFY_SUCCESS`) and a disk too full for the next backup send no alert yet; the Overview and the Backups
-  page show them. Exports stay in `/var/lib/coolify-dbhost/exports` until they are removed by hand; the maintenance
-  that removes them after 7 days comes with the health checks. The New Database Host page has no way yet to fill the
-  S3 settings from one of the team's S3 storages.
+  Redis per project, the backups, the health checks with their alerts, and the maintenance window. A host cannot yet
+  be recovered onto a new server from S3, have its agent updated from the web UI other than by the server check, or be
+  removed. The New Database Host page has no way yet to fill the S3 settings from one of the team's S3 storages.
 - **Database hosts, compared with database-deployer** (whose behaviour the agent ports): the backup key is never shown
   in the web UI; it is copied over SSH, and **I Have Saved It** ends the reminder. The test restore signs in to its
   scratch PostgreSQL and MySQL containers without a password, as they have no network. A PostgreSQL database whose name
@@ -193,7 +191,10 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   it after every run). A restore of the whole PostgreSQL server keeps the earlier data directory as `data.before-<time>` on the
   server instead of a safety copy, so it has no **Restore Safety Copy**: putting it back is done over SSH. An export is
   downloaded through coolify-rs (database-deployer leaves it on the server for `scp`), and an import's dump is uploaded
-  through coolify-rs into `/var/lib/coolify-dbhost/imports`.
+  through coolify-rs into `/var/lib/coolify-dbhost/imports`. The health checks and the maintenance window leave out
+  database-deployer's web console (its container, its proxy, its certificate and its images): coolify-rs is the
+  console, and nothing of it runs on the host. Alerts go to the webhook only; the Overview shows the open problems, but
+  coolify-rs sends no notification of its own for them.
 
 ## Databases and services
 

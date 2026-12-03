@@ -49,14 +49,15 @@
   {#if aside}
     <p class="text-[12px] text-neutral-600 dark:text-fg-dim">
       The data directory from before the restore is kept on the server at
-      <span class="font-mono [overflow-wrap:anywhere]">{aside}</span>. Remove it once the restored server is as expected.
+      <span class="font-mono [overflow-wrap:anywhere]">{aside}</span> for a week, then the maintenance window removes it.
     </p>
   {/if}
   {#if exported}
     <div class="flex flex-wrap items-center gap-3">
       <a class="button button-highlighted" href={exportHref(server, exported.file)} download={exported.file}>Download</a>
       <span class="min-w-0 text-[12px] text-neutral-600 dark:text-fg-dim">
-        <span class="font-mono [overflow-wrap:anywhere]">{exported.file}</span>, {sizeText(exported.size)}
+        <span class="font-mono [overflow-wrap:anywhere]">{exported.file}</span>, {sizeText(exported.size)}. The maintenance
+        window removes it from the server after 7 days.
       </span>
     </div>
   {/if}

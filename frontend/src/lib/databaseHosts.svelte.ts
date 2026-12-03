@@ -218,6 +218,47 @@ export interface OverviewData {
   lockout_rollback: { job: string; what: string; at: string } | null;
   available: string[];
   backups: BackupStatus;
+  /** Restarts that wait for the maintenance window; "Apply Now" runs the module with `apply_now`. */
+  restarts?: WaitingRestart[];
+  monitoring?: MonitoringStatus;
+}
+
+export interface WaitingRestart {
+  module: string;
+  title: string;
+  /** For Redis: every project whose Redis waits. Apply Now restarts all of them, so they are one entry. */
+  projects?: string[];
+}
+
+/** The health checks and the maintenance window; times are Unix seconds, 0 for never or not scheduled. */
+export interface MonitoringStatus {
+  installed: boolean;
+  /** A webhook is set. */
+  alerts: boolean;
+  schedule: string;
+  restart_policy: 'auto' | 'always' | 'never' | string;
+  next_window: number;
+  last_window: number;
+  next_check: number;
+  open: number;
+}
+
+/** One open problem of the health checks. */
+export interface HealthProblem {
+  key: string;
+  title: string;
+  severity: 'critical' | 'warning' | string;
+  /** How many checks in a row found it. */
+  count: number;
+  /** When the last alert about it went out; null while none did. */
+  alerted: string | null;
+}
+
+export interface WatchdogData {
+  open: HealthProblem[];
+  last_run: string | null;
+  /** The maintenance window runs now: the container checks wait for it. */
+  maintenance: boolean;
 }
 
 /** Where backups go and how they stand; times are Unix seconds, 0 for never. */
@@ -497,8 +538,10 @@ export const databaseHostsUi = {
     request<CheckResult>('POST', `${server(uuid)}/settings/check`, change),
   settingsSave: (uuid: string, change: SettingsChange) =>
     request<{ job: Job }>('PATCH', `${server(uuid)}/settings`, change),
-  runModule: (uuid: string, module: string) =>
-    request<{ job: Job }>('POST', `${server(uuid)}/modules/${encodeURIComponent(module)}`),
+  runModule: (uuid: string, module: string, applyNow = false) =>
+    request<{ job: Job }>('POST', `${server(uuid)}/modules/${encodeURIComponent(module)}`, applyNow ? { apply_now: true } : undefined),
+  watchdog: (uuid: string) => request<Observed<WatchdogData>>('GET', `${server(uuid)}/watchdog`),
+  alertTest: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/alerts/test`),
   firewallServers: (uuid: string) => request<{ servers: HostServer[] }>('GET', `${server(uuid)}/firewall/servers`),
   firewallAllow: (uuid: string, port: string, sources: string[]) =>
     request<{ job: Job }>('POST', `${server(uuid)}/firewall/rules`, { port, sources }),
@@ -700,6 +743,8 @@ export function taskName(action: string): string {
     backup_free_space: 'Free up backup space',
     backup_unpause: 'Let go of frozen Redis',
     key_saved: 'Confirm backup key saved',
+    alert_test: 'Send test alert',
+    maintenance_run: 'Run maintenance window',
     restore: 'Restore',
     database_export: 'Export database',
     database_import: 'Import database',
@@ -715,7 +760,7 @@ export function taskDetail(job: Job): string {
     case 'settings_set':
       return [...Object.keys((s.values ?? {}) as Record<string, unknown>), ...list(s.remove), ...list(s.secrets)].join(', ');
     case 'module':
-      return typeof s.module === 'string' ? componentTitle(s.module) : '';
+      return typeof s.module === 'string' ? `${componentTitle(s.module)}${s.apply_now === true ? ', applied now' : ''}` : '';
     case 'firewall_allow':
       return s.port != null ? `${s.port} for ${list(s.sources).join(', ')}` : '';
     case 'firewall_deny':

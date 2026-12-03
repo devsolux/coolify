@@ -13,6 +13,7 @@
     server,
     job,
     done,
+    title = '',
     onclose,
     onended,
   }: {
@@ -20,22 +21,25 @@
     job: Job;
     /** What the success means, in one sentence. */
     done: string;
+    /** The name of the action the user chose, when it says more than the task's name. */
+    title?: string;
     onclose: () => void;
     onended?: (job: Job) => void;
   } = $props();
 
   let ended = $state<Job | null>(null);
+  const name = $derived(title || taskName(job.action));
 
   function update(j: Job) {
     if (ended || !isFinal(j.state)) return;
     ended = j;
-    if (j.state === 'succeeded') notify.ok(`${taskName(j.action)}: done`, done);
-    else notify.error(`${taskName(j.action)}: failed`, 'The log says what went wrong.');
+    if (j.state === 'succeeded') notify.ok(`${name}: done`, done);
+    else notify.error(`${name}: failed`, 'The log says what went wrong.');
     onended?.(j);
   }
 </script>
 
-<Modal title={taskName(job.action)} onclose={onclose} focusFirstField={false} isLarge>
+<Modal title={name} onclose={onclose} focusFirstField={false} isLarge>
   <div class="flex flex-col gap-4">
     <DatabaseHostTask {server} id={job.id} named={false} onupdate={update} />
     {#if ended}

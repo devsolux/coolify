@@ -8,8 +8,8 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 its settings and firewall changed from the web UI. The agent sets up the managed MySQL, the managed PostgreSQL, and
 a Redis per project, with the projects' databases and accounts, and backs them up to the server and to S3, with a
 nightly backup and a weekly check. It restores any part of a backup, or a database to a point in time, in place or
-beside the original, and exports and imports single databases. It cannot set up health checks yet: their settings are
-kept, and the setup leaves the health checks off.
+beside the original, and exports and imports single databases. It checks the host's health every five minutes,
+alerts a webhook about problems and their recovery, and runs a weekly maintenance window.
 
 ## Switching it on
 
@@ -317,6 +317,72 @@ kept with the task.
   format only (`pg_dump --format=custom`, gzipped or not). A dump of two databases, of the other engine, or one that switches to another database is
   refused, and the upload is removed whether the import succeeds or not.
 
+## Health checks and alerts
+
+The monitoring component is database-deployer's module 06; the health checks are its `db-watchdog`, and alerts its
+`send_alert` and `db-alert`.
+
+- **Alerts** go to `ALERT_WEBHOOK_URL`, an https URL (a secret: coolify-rs never stores or shows it). Discord, Slack
+  and Telegram (with `ALERT_TELEGRAM_CHAT_ID`) get their own message format; any other URL gets JSON:
+  `{severity, host, title, body, text}`. The severity is `critical`, `warning`, `info` or `recovered`, and the host is
+  `ALERT_HOST_LABEL`, or the server's name. curl reads the URL and the message on its standard input, never from its
+  command line. Without a webhook, alerts are only written to the journal. When the receiver changes, the component
+  sends it a test message, so a wrong URL shows at once; **Send Test Alert** on the Overview sends another.
+- **The checks** (`coolify-dbhost-watchdog.timer`, three minutes after boot and every five minutes): ufw and the port
+  guard; Docker; every container the host expects, and containers that keep restarting; MySQL and PostgreSQL (that
+  they answer queries, and their connections against `WATCHDOG_CONNECTION_PERCENT` of the limit), PostgreSQL's WAL
+  archive (its age against `WATCHDOG_WAL_ARCHIVE_MAX_AGE_MINUTES`, its queue, and WAL that pgBackRest dropped); each
+  Redis's registry entry and memory; memory against `WATCHDOG_MEMORY_PERCENT`, and processes the kernel stopped
+  because memory ran out; the disks and inodes; the last backup against `WATCHDOG_BACKUP_MAX_AGE_HOURS` (and backups
+  that are off, or a Redis a stopped backup left paused); the server's certificates; the scheduled jobs; the backup
+  key without a confirmed copy; and a restart that security updates need.
+- **The disk**: at `WATCHDOG_DISK_PRUNE_PERCENT` (80%) the checks clean up as the maintenance window does and let old
+  backups on the server go (the newest and the copies in S3 stay), then warn if that was not enough. At
+  `WATCHDOG_DISK_CRITICAL_PERCENT` (92%) they also purge MySQL's binary logs older than a day, but only when a backup
+  succeeded in the last 26 hours, and the alert is critical.
+- **When an alert is sent**: a problem is counted at every check that finds it. Problems that can pass on their own
+  (a container that is stopped or restarting, memory, an engine that does not answer or has many connections, a Redis
+  near its limit or paused) alert at the second check in a row, the others at the first. While it lasts, it is sent
+  again every `ALERT_REMIND_HOURS` (a full disk every hour). When a check finds it gone, a `recovered` message
+  follows, and only for a problem that was sent. The state lives in `/var/lib/coolify-dbhost/alerts`, one file per problem.
+- **A failed unit**: the backup, the backup check and the maintenance window start `coolify-dbhost-alert@` when they
+  fail, which sends a critical alert with the agent's errors and warnings from that run.
+- `BACKUP_NOTIFY_SUCCESS` also sends an `info` message after each complete backup that reached every target.
+- The journal is kept across reboots, for a month and at most 1 GB, because the checks read it for stopped
+  processes.
+
+The **Overview** lists the open problems under **Health Checks**, with their severity (the one they were raised
+with: a disk is a warning at 80% and critical at 92%) and when the checks last ran. While problems are open, a notice
+at the top names them.
+
+## Maintenance window
+
+The window is database-deployer's `db-maintenance`, at `MAINTENANCE_ONCALENDAR` (Sundays at 03:30 UTC by default),
+and not caught up after the server was off. While it runs, the health checks leave the containers alone.
+
+1. **MySQL**: `mysqlcheck` of every table; the binary logs older than `MYSQL_BINLOG_EXPIRE_SECONDS` purged and the
+   slow log rotated (kept for `MAINTENANCE_SLOWLOG_KEEP_DAYS`); with `MAINTENANCE_PULL_PATCHES`, the patch image of the same version pulled;
+   then a restart when one is due.
+2. **PostgreSQL**: `pgbackrest check`; the patch image pulled and the image built again; then a restart when one is
+   due, after a `CHECKPOINT`, waiting up to 15 minutes for long transactions to end.
+3. **Redis**: the patch image pulled; a Redis on an older image, or one that waits for a restart, is created again
+   (a cache even without a recent backup, since it starts empty anyway).
+4. **Certificates**: the server certificates renewed when they expire within 45 days; the CA checked.
+5. **Cleanup**: Docker's unused images and build cache, the package cache, the journal past 30 days, old logs and crash
+   reports, exports older than 7 days, uploads older than a day, the restic cache, task logs older than 14 days, the
+   data directories a restore set aside more than 7 days ago, and `fstrim`.
+
+**When a restart happens**: `MAINTENANCE_RESTART` is `auto` (when a changed configuration or a new patch image waits for
+one), `always` (every week) or `never` (a waiting restart is only reported). A restart is skipped when an earlier step
+found a problem, or when no backup succeeded in the last `WATCHDOG_BACKUP_MAX_AGE_HOURS`; it then waits for the next
+window. A container that is not healthy after its restart raises a critical alert. A window that found problems
+sends a warning that lists them and fails, so its unit's alert names it too.
+
+A change that needs a restart waits for the window unless it is applied at once. The Overview shows **A restart is
+waiting** with **Apply Now** for MySQL, for PostgreSQL, and once for every Redis that waits, which runs that
+component again and restarts now (the component with `apply_now`). `coolify-dbhost deploy … --apply-now` does the
+same on the server. **Run Again** in Settings runs a component without restarting, so its restart still waits.
+
 ## Connecting applications
 
 **Connection** shows a project's details: the public host and port when other servers may connect (only from the
@@ -344,9 +410,11 @@ The server menu's **Database Host** has, for a host:
   **Test**, give a project a **New Password**, and **Delete** it. A Redis also has **Memory Limit** and **Outside Access** in its
   "..." menu; for MySQL and PostgreSQL, Outside Access leads to the trusted addresses in Settings, and **Export** and
   **Import…** are there (see [Export and import](#export-and-import)).
-- **Overview**: what needs attention first (a change the lockout guard undid, a restart the updates need, backups
-  off, a backup key without a confirmed copy, figures that are not live), then the recovery timeline, memory, disk,
-  load and uptime, the capacity plan, and the port guard.
+- **Overview**: what needs attention first (a change the lockout guard undid, open health problems, a restart that
+  waits for the maintenance window with **Apply Now**, a restart the updates need, health checks or backups off, a
+  backup key without a confirmed copy, figures that are not live), then the recovery timeline, memory, disk, load and
+  uptime, **Health Checks** (the open problems, when the checks and the maintenance window ran and run next, and
+  **Send Test Alert**), the capacity plan, and the port guard.
 - **Backups**: see [Backups](#backups).
 - **Restore**: see [Restore](#restore).
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
@@ -376,7 +444,7 @@ An operator with SSH access can use the agent directly, as root:
 |---|---|
 | `coolify-dbhost version` | The version and protocol. |
 | `coolify-dbhost preflight` | The server check with the current settings; changes nothing. |
-| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`, `postgresql`, `redis`, `backups`). With `--apply-now`, a changed MySQL or PostgreSQL configuration restarts it at once. |
+| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`, `postgresql`, `redis`, `backups`, `monitoring`). With `--apply-now`, a restart that MySQL, PostgreSQL or a Redis needs happens at once. |
 | `coolify-dbhost project list [--all] [--json]` | The projects and their databases; `--all` lists every database on the host. |
 | `coolify-dbhost project create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache]` | Creates a project (MySQL when no engine is given), then tests its account. |
 | `coolify-dbhost project show NAME [ENGINE]` | Prints the project's `connection.env`, password included. |
@@ -396,6 +464,10 @@ An operator with SSH access can use the agent directly, as root:
 | `coolify-dbhost firewall list` | Published ports and who can reach them. |
 | `coolify-dbhost firewall allow PORT[/udp] SOURCE...`, `deny PORT[/udp]` | Opens or closes a published port. |
 | `coolify-dbhost firewall apply`, `status`, `remove` | The port guard. |
+| `coolify-dbhost watchdog [run]`, `status [--json]` | The health checks now (a second run while one runs does nothing), or the open problems. |
+| `coolify-dbhost maintenance [--skip-check] [--restart]` | The maintenance window now. `--skip-check` leaves out `mysqlcheck`; `--restart` restarts the engines whatever `MAINTENANCE_RESTART` says, still behind the guards. |
+| `coolify-dbhost maintenance --certificates`, `--cleanup-only` | Only the certificates, or only the cleanup. |
+| `coolify-dbhost alert test`, `alert unit NAME` | A test message; the alert for a failed unit (its `OnFailure=` runs it). |
 | `coolify-dbhost job list`, `job status <id>` | The tasks and their logs. |
 | `coolify-dbhost lockout rollback` | Puts back SSH and firewall settings nobody confirmed (the timer runs it). |
 
@@ -462,7 +534,9 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `GET /ui/database-hosts/{server}/overview`, `/capacity`, `/settings`, `/firewall` | members | `{data, observed_at, live, error, host, admin}`. 404 for a server that is not a host, 502 when the server cannot be reached and nothing was read before |
 | `POST /ui/database-hosts/{server}/settings/check` `{values, remove, secrets}` | owners and admins | As `check`, for a change of a host |
 | `PATCH /ui/database-hosts/{server}/settings` `{values, remove, secrets}` | owners and admins | 202 `{job}` |
-| `POST /ui/database-hosts/{server}/modules/{module}` | owners and admins | 202 `{job}` |
+| `POST /ui/database-hosts/{server}/modules/{module}` `{apply_now?}` | owners and admins | 202 `{job}`. With `apply_now`, a restart that MySQL, PostgreSQL or a Redis needs happens at once; 422 on `apply_now` when it is not a boolean |
+| `GET /ui/database-hosts/{server}/watchdog` | members | `{data: {open: [{key, title, severity, count, alerted}], last_run, maintenance}, observed_at, live, error, host, admin}`: the open problems |
+| `POST /ui/database-hosts/{server}/alerts/test` | owners and admins | 202 `{job}` (`alert_test`). The task fails while no `ALERT_WEBHOOK_URL` is set |
 | `GET /ui/database-hosts/{server}/firewall/servers` | owners and admins | `{servers}`: the team's other servers, for "Allow Servers" |
 | `POST`, `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` | owners and admins | 202 `{job}` |
 | `GET /ui/database-hosts/{server}/databases?all=` | members | `{data: {rows, engines, available, all?}, observed_at, live, error, host, admin}`; `all=1` adds every database |

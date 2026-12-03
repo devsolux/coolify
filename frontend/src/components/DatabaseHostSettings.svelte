@@ -185,12 +185,20 @@
     rerunning = module;
   }
 
-  async function again(): Promise<string | void> {
-    if (!rerunning) return;
+  let againProblem = $state<{ title: string; message: string } | null>(null);
+
+  /** The dialog closes either way; a refusal shows in Run Setup Again, and the button gets the focus back. */
+  async function again() {
+    const module = rerunning;
+    if (!module) return;
+    againProblem = null;
     try {
-      job = (await databaseHostsUi.runModule(uuid, rerunning)).job;
+      job = (await databaseHostsUi.runModule(uuid, module)).job;
     } catch (err) {
-      return err instanceof Error ? err.message : String(err);
+      againProblem = {
+        title: `${componentTitle(module)} could not run again`,
+        message: err instanceof Error ? err.message : String(err),
+      };
     }
   }
 
@@ -296,6 +304,9 @@
 
     {#if read.admin && read.live}
       <SettingsSection title="Run Setup Again" description="Runs a component with the saved settings, for example after a change on the server by hand.">
+        {#if againProblem}
+          <div role="alert" class="mb-3"><Callout type="danger" title={againProblem.title}>{againProblem.message}</Callout></div>
+        {/if}
         <ul class="flex flex-col divide-y divide-neutral-200 dark:divide-white/[0.07]">
           {#each read.data.available.filter((m) => m !== 'preflight') as m (m)}
             <li class="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
@@ -322,6 +333,7 @@
     onconfirm={again}
     onclose={() => {
       rerunning = null;
+      if (!job) focusAfterUpdate(opener);
     }}
   />
 {/if}
