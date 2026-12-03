@@ -1,0 +1,5 @@
+// Managed by coolify-dbhost.
+Acquire::Languages "none";
+Acquire::Retries "3";
+APT::Install-Recommends "false";
+APT::Periodic::AutocleanInterval "7";

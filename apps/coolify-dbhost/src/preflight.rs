@@ -3,9 +3,10 @@
 
 use std::io;
 
+use coolify_dbhost::config::Config;
 use coolify_dbhost::jobs::Level;
 use coolify_dbhost::preflight::{
-    Facts, TOOLS, df_gb, evaluate, meminfo_mb, os_release_value, result,
+    Facts, TOOLS, count, df_gb, evaluate, meminfo_mb, os_release_value, result,
 };
 
 use crate::host::Host;
@@ -48,9 +49,14 @@ pub fn facts(host: &dyn Host) -> Facts {
     }
 }
 
-/// Runs the checks; `true` when none failed.
-pub fn run(host: &dyn Host, log: &dyn Sink) -> io::Result<bool> {
-    let findings = evaluate(&facts(host));
+/// Runs the checks; `true` when none failed. With a configuration, the configuration, ports, DNS, clock and S3 are
+/// checked too, once the server itself passed.
+pub fn run(host: &dyn Host, log: &dyn Sink, config: Option<&Config>) -> io::Result<bool> {
+    let mut findings = evaluate(&facts(host));
+    let server_failed = count(&findings).0 > 0;
+    if let (Some(c), false) = (config, server_failed) {
+        findings.extend(crate::checks::all(host, c)?);
+    }
     let mut step = "";
     for f in &findings {
         if f.step != step {
@@ -59,7 +65,21 @@ pub fn run(host: &dyn Host, log: &dyn Sink) -> io::Result<bool> {
         }
         log.line(f.level, &f.msg)?;
     }
-    let (level, msg) = result(&findings);
+    let (level, msg) = match (config, server_failed) {
+        (Some(_), false) => match count(&findings) {
+            (0, warnings) => (
+                Level::Ok,
+                format!("preflight passed with {warnings} warning(s)"),
+            ),
+            (failures, warnings) => (
+                Level::Error,
+                format!(
+                    "{failures} check(s) failed, {warnings} warning(s); the system was not changed"
+                ),
+            ),
+        },
+        _ => result(&findings),
+    };
     if level == Level::Error {
         log.error(&msg)?;
         return Ok(false);
@@ -72,47 +92,14 @@ pub fn run(host: &dyn Host, log: &dyn Sink) -> io::Result<bool> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::collections::HashMap;
 
-    /// A server described by files and command outputs.
-    #[derive(Debug, Default)]
-    pub struct FakeHost {
-        pub files: HashMap<&'static str, String>,
-        pub commands: HashMap<String, String>,
-        pub missing: Vec<&'static str>,
-    }
-
-    impl Host for FakeHost {
-        fn read_file(&self, path: &str) -> io::Result<String> {
-            self.files
-                .get(path)
-                .cloned()
-                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-        }
-        fn output(&self, program: &str, args: &[&str]) -> io::Result<(Option<i32>, String)> {
-            let key = std::iter::once(program)
-                .chain(args.iter().copied())
-                .collect::<Vec<_>>()
-                .join(" ");
-            self.commands
-                .get(&key)
-                .map(|out| (Some(0), out.clone()))
-                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-        }
-        fn has_tool(&self, name: &str) -> bool {
-            !self.missing.contains(&name)
-        }
-    }
+    pub use crate::testing::Fake as FakeHost;
 
     pub fn cloud8() -> FakeHost {
-        let mut h = FakeHost::default();
-        h.files.insert(
-            "/etc/os-release",
-            "ID=ubuntu\nVERSION_ID=\"24.04\"\n".into(),
-        );
-        h.files.insert("/proc/1/comm", "systemd\n".into());
-        h.files
-            .insert("/proc/meminfo", "MemTotal:        8113432 kB\n".into());
+        let h = FakeHost::default();
+        h.file("/etc/os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\n")
+            .file("/proc/1/comm", "systemd\n")
+            .file("/proc/meminfo", "MemTotal:        8113432 kB\n");
         for (cmd, out) in [
             ("uname -m", "x86_64\n"),
             ("systemd-detect-virt", "kvm\n"),
@@ -120,7 +107,7 @@ pub(crate) mod tests {
             ("df -BG --output=size /", " 1G-blocks\n     150G\n"),
             ("df -BG --output=avail /", " Avail\n  140G\n"),
         ] {
-            h.commands.insert(cmd.into(), out.into());
+            h.answer(cmd, 0, out);
         }
         h
     }

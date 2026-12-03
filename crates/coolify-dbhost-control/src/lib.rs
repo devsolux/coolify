@@ -10,6 +10,8 @@ pub mod guard;
 pub mod records;
 pub mod schema;
 pub mod service;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod transport;
 
 pub use service::{DbHosts, StartError, Targets, Timing};

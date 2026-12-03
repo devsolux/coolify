@@ -169,11 +169,21 @@ class Router {
     });
   }
 
+  /** Asked before a page is left inside the app; one that answers `false` keeps the page (unsaved input). */
+  private guards = new Set<() => boolean>();
+
+  /** Adds a guard; the returned function removes it. */
+  leaveGuard(guard: () => boolean): () => void {
+    this.guards.add(guard);
+    return () => this.guards.delete(guard);
+  }
+
   go(to: string, replace = false): void {
     const q = to.indexOf('?');
     const path = q === -1 ? to : to.slice(0, q);
     const search = q === -1 ? '' : to.slice(q);
     if (path === this.path && search === this.search) return;
+    if (path !== this.path) for (const guard of this.guards) if (!guard()) return;
     if (replace) history.replaceState(null, '', to);
     else history.pushState(null, '', to);
     this.path = path;

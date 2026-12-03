@@ -42,6 +42,8 @@ pty-process = { version = "0.5", features = ["async"] }
 [dev-dependencies]
 rsa.workspace = true
 coolify-db = { workspace = true, features = ["testing"] }
+coolify-dbhost-agent = { workspace = true, features = ["testing"] }
+coolify-dbhost-control = { workspace = true, features = ["testing"] }
 http-body-util.workspace = true
 tokio-tungstenite = "0.29"
 tempfile.workspace = true

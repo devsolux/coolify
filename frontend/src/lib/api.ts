@@ -6,12 +6,21 @@ export class ApiError extends Error {
   status: number;
   errors: Record<string, string[]>;
   details?: string;
+  /** The whole answer, for endpoints that say more than a message (the reasons of a refusal). */
+  body?: Record<string, unknown>;
 
-  constructor(status: number, message: string, errors: Record<string, string[]> = {}, details?: string) {
+  constructor(
+    status: number,
+    message: string,
+    errors: Record<string, string[]> = {},
+    details?: string,
+    body?: Record<string, unknown>,
+  ) {
     super(message);
     this.status = status;
     this.errors = errors;
     this.details = details;
+    this.body = body;
   }
 
   /** First message for a field, if the API reported one. */
@@ -60,7 +69,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   if (!res.ok) {
     const d = (data ?? {}) as { message?: string; errors?: Record<string, string[]>; details?: string };
     if (res.status === 401 && !path.startsWith('/ui/session') && !keepPageWithoutSession) onUnauthenticated();
-    throw new ApiError(res.status, d.message ?? `Request failed (${res.status})`, d.errors ?? {}, d.details);
+    const whole = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : undefined;
+    throw new ApiError(res.status, d.message ?? `Request failed (${res.status})`, d.errors ?? {}, d.details, whole);
   }
   return data as T;
 }

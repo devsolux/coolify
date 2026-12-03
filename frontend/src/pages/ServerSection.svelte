@@ -69,6 +69,8 @@
     // coolify-rs database hosts (ADR 0016); the page itself goes home while the feature is off.
     'database-host': ServerDatabaseHost,
     'database-host/activity': ServerDatabaseHost,
+    'database-host/settings': ServerDatabaseHost,
+    'database-host/firewall': ServerDatabaseHost,
   };
   const Page = $derived(pages[sub ? `${section}/${sub}` : section]);
   // A path routes/web.php does not have, also `/security` (`redirect(route('dashboard'))`), goes home.

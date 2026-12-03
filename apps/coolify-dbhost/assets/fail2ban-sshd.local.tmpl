@@ -1,0 +1,15 @@
+# Managed by coolify-dbhost.
+[DEFAULT]
+backend = systemd
+banaction = ufw
+ignoreip = 127.0.0.1/8 ::1 @@FAIL2BAN_IGNORE_IPS@@
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+port = @@SSH_PORTS_CSV@@
+mode = aggressive

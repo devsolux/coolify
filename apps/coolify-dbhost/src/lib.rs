@@ -4,10 +4,19 @@
 //! request in a heredoc; writes run as jobs under systemd, so they survive coolify-rs and the connection.
 //! Every external tool is called with an argument array, never through a shell.
 
+pub mod checks;
+pub mod firewall;
+pub mod harden;
 pub mod host;
 pub mod job;
+pub mod lock;
+pub mod lockout;
 pub mod log;
+pub mod ops;
 pub mod preflight;
 pub mod rpc;
 pub mod runner;
+pub mod settings;
 pub mod store;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;

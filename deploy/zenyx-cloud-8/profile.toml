@@ -3,7 +3,7 @@
 # [server] and [recommended] are facts and decisions. Everything under [expected] is generated: do not edit it by hand.
 # It was produced by database-deployer's own generators at the revision in [source], in an Ubuntu 24.04 container with
 # no network, from a copy without .env, with every value on auto and both engines on. A later revision means running
-# them again (compat/dbhost/regen-golden.sh once it exists).
+# them again (compat/dbhost/regen-golden.sh); crates/coolify-dbhost/tests/profiles.rs checks them.
 #
 # Names follow coolify-rs (compat/dbhost/name-map.toml): BACKUP_S3_* instead of STRATO_S3_*.
 

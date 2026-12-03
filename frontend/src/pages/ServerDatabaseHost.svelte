@@ -1,8 +1,9 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the server's Database Host tab. Coolify has none, so it follows the Apple
   // guidelines with the app's server page components. `/server/{uuid}/database-host` says whether the server
-  // is a database host or could become one; `/activity` lists its tasks, each with its log. While the feature
-  // is off the path goes home like any unknown server page.
+  // is a database host or could become one, and for a host shows its Overview; `/settings` and `/firewall` are
+  // the host's; `/activity` lists its tasks, each with its log. While the feature is off the path goes home like
+  // any unknown server page.
   import { tick } from 'svelte';
   import Modal from '../components/Modal.svelte';
   import Callout from '../components/Callout.svelte';
@@ -11,6 +12,9 @@
   import SettingsSection from '../components/SettingsSection.svelte';
   import DatabaseHostState from '../components/DatabaseHostState.svelte';
   import DatabaseHostTask from '../components/DatabaseHostTask.svelte';
+  import DatabaseHostOverview from '../components/DatabaseHostOverview.svelte';
+  import DatabaseHostSettings from '../components/DatabaseHostSettings.svelte';
+  import DatabaseHostFirewall from '../components/DatabaseHostFirewall.svelte';
   import { ApiError } from '../lib/api';
   import { diffForHumans, duration, monthDayYear } from '../lib/format';
   import { link, router } from '../lib/router.svelte';
@@ -20,6 +24,7 @@
     isFinal,
     localDateTime,
     reasonFix,
+    taskDetail,
     taskName,
     type Job,
     type JobsPage,
@@ -28,7 +33,14 @@
 
   let { uuid, sub }: { uuid: string; sub?: string } = $props();
 
-  const activity = $derived(sub === 'activity');
+  const view = $derived(sub === 'activity' || sub === 'settings' || sub === 'firewall' ? sub : 'overview');
+  const activity = $derived(view === 'activity');
+  const titles: Record<string, string> = {
+    overview: 'Database Host',
+    settings: 'Database Host Settings',
+    firewall: 'Database Host Firewall',
+    activity: 'Database Host Activity',
+  };
 
   let status = $state<ServerStatus | null>(null);
   let list = $state<JobsPage | null>(null);
@@ -106,8 +118,8 @@
 <ServerFrame
   {uuid}
   active="database-host"
-  sub={activity ? 'activity' : 'overview'}
-  title={activity ? 'Database Host Activity' : 'Database Host'}
+  sub={view}
+  title={titles[view]}
   onloaded={() => {
     loaded = true;
     if (activity) loadJobs(1);
@@ -131,52 +143,30 @@
         </p>
       {/if}
 
-      {#if !activity && status}
-        <SettingsSection title="Database Host" description="A dedicated server that coolify-rs keeps for databases only: no proxy, no applications.">
-          {#snippet actions()}
-            {#if !status?.host && status?.eligible && status.admin}
-              <a href="/database-hosts/new?server={encodeURIComponent(uuid)}" use:link class="button button-highlighted">Make Database Host</a>
-            {/if}
-          {/snippet}
-          {#if status.host}
-            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-y-2 text-[13px]">
-              <dt class="text-neutral-500 dark:text-fg-dim">State</dt>
-              <dd><DatabaseHostState host={status.host.state} /></dd>
-              <dt class="text-neutral-500 dark:text-fg-dim">Added</dt>
-              <dd class="text-neutral-700 dark:text-fg">{monthDayYear(status.host.created_at)}</dd>
-            </dl>
-          {:else if status.eligible}
-            <div class="flex items-start gap-3">
-              <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                <Reicon name="database" class="size-4" />
-              </div>
-              <div>
-                <p class="text-sm font-medium text-neutral-950 dark:text-fg">This server can become a database host</p>
-                <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
-                  {status.admin
-                    ? 'coolify-rs installs its agent on the server and checks it first. The check changes nothing else.'
-                    : 'Team owners and admins can make it one.'}
-                </p>
-              </div>
-            </div>
-          {:else}
-            <p class="text-[13px] font-medium text-neutral-800 dark:text-fg">This server cannot become a database host:</p>
-            <ul class="mt-2 flex flex-col gap-1.5">
-              {#each status.reasons as r (r.code)}
-                {@const fix = reasonFix(r.code, uuid)}
-                <li class="flex items-start gap-1.5 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
-                  <Reicon name="info-circle" class="mt-0.5 size-3.5 shrink-0 text-neutral-500 dark:text-fg-faint" />
-                  <span>
-                    {r.message}
-                    {#if fix}
-                      <a href={fix.href} use:link class="ml-1 whitespace-nowrap underline">{fix.label}</a>
-                    {/if}
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </SettingsSection>
+      {#if (view === 'settings' || view === 'firewall') && status}
+        {#if !status.host || status.host.state === 'enrolling'}
+          <Callout type="info" title="Not set up yet">
+            {status.host ? 'The setup is still running.' : 'This server is not a database host.'}
+            <a href="/server/{encodeURIComponent(uuid)}/database-host" use:link class="underline">Go to Overview</a>
+          </Callout>
+        {:else if view === 'settings'}
+          <DatabaseHostSettings {uuid} />
+        {:else}
+          <DatabaseHostFirewall {uuid} />
+        {/if}
+      {/if}
+
+      {#if view === 'overview' && status}
+        {#if status.host && (status.host.state === 'ready' || status.host.state === 'degraded')}
+          <!-- What needs attention (not live, a rollback) comes before the state the host was in. -->
+          <DatabaseHostOverview {uuid} onhost={(h) => status?.host && (status.host = { ...status.host, ...h })}>
+            {#snippet header()}
+              {#if status}{@render hostSection(status)}{/if}
+            {/snippet}
+          </DatabaseHostOverview>
+        {:else}
+          {@render hostSection(status)}
+        {/if}
       {/if}
 
       {#if activity && list}
@@ -196,14 +186,20 @@
               </div>
               <ul aria-label="Tasks">
                 {#each list.jobs as j (j.id)}
+                  {@const detail = taskDetail(j)}
                   <li class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                     <button
                       type="button"
                       onclick={(e) => show(j, e)}
                       class="grid min-h-12 w-full min-w-[520px] grid-cols-[minmax(0,1fr)_8rem_9rem_6rem] items-center px-4 py-2 text-left text-[12px] transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-coollabs dark:hover:bg-white/[0.025]"
                     >
-                      <span class="truncate text-[13px] font-medium text-black dark:text-fg">
-                        {taskName(j.action)}<span class="sr-only">, show its log.</span>
+                      <span class="min-w-0">
+                        <span class="block truncate text-[13px] font-medium text-black dark:text-fg">
+                          {taskName(j.action)}<span class="sr-only">{detail ? `: ${detail}` : ''}, show its log.</span>
+                        </span>
+                        {#if detail}
+                          <span class="block truncate font-mono text-[11px] text-neutral-600 dark:text-fg-dim" title={detail} aria-hidden="true">{detail}</span>
+                        {/if}
                       </span>
                       <span><span class="sr-only">State:</span> <DatabaseHostState job={j.state} /></span>
                       {#if j.started_at}
@@ -245,3 +241,68 @@
     {/if}
   {/snippet}
 </ServerFrame>
+
+{#snippet hostSection(st: ServerStatus)}
+  <SettingsSection title="Database Host" description="A dedicated server that coolify-rs keeps for databases only: no proxy, no applications.">
+    {#snippet actions()}
+      {#if !st.host && st.eligible && st.admin}
+        <a href="/database-hosts/new?server={encodeURIComponent(uuid)}" use:link class="button button-highlighted">Make Database Host</a>
+      {/if}
+    {/snippet}
+          {#if st.host}
+            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-y-2 text-[13px]">
+              <dt class="text-neutral-600 dark:text-fg-dim">State</dt>
+              <dd><DatabaseHostState host={st.host.state} /></dd>
+              <dt class="text-neutral-600 dark:text-fg-dim">Added</dt>
+              <dd class="text-neutral-700 dark:text-fg">{monthDayYear(st.host.created_at)}</dd>
+            </dl>
+            {#if st.host.state === 'enrolling'}
+              <div class="mt-4">
+                <Callout type="info" title="Setting up">
+                  The setup is running on the server.
+                  <a href="/server/{encodeURIComponent(uuid)}/database-host/activity" use:link class="underline">Show Activity</a>
+                </Callout>
+              </div>
+            {:else if st.host.state === 'error'}
+              <div class="mt-4 flex flex-col gap-3">
+                <Callout type="danger" title="The setup did not finish">
+                  The log in Activity says what went wrong. Fix it, then set the server up again.
+                </Callout>
+                {#if st.admin}
+                  <a href="/database-hosts/new?server={encodeURIComponent(uuid)}" use:link class="button button-highlighted w-fit">Set Up Again</a>
+                {/if}
+              </div>
+            {/if}
+          {:else if st.eligible}
+            <div class="flex items-start gap-3">
+              <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
+                <Reicon name="database" class="size-4" />
+              </div>
+              <div>
+                <p class="text-sm font-medium text-neutral-950 dark:text-fg">This server can become a database host</p>
+                <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
+                  {st.admin
+                    ? 'coolify-rs installs its agent on the server and checks it first. The check changes nothing else.'
+                    : 'Team owners and admins can make it one.'}
+                </p>
+              </div>
+            </div>
+          {:else}
+            <p class="text-[13px] font-medium text-neutral-800 dark:text-fg">This server cannot become a database host:</p>
+            <ul class="mt-2 flex flex-col gap-1.5">
+              {#each st.reasons as r (r.code)}
+                {@const fix = reasonFix(r.code, uuid)}
+                <li class="flex items-start gap-1.5 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
+                  <Reicon name="info-circle" class="mt-0.5 size-3.5 shrink-0 text-neutral-500 dark:text-fg-faint" />
+                  <span>
+                    {r.message}
+                    {#if fix}
+                      <a href={fix.href} use:link class="ml-1 whitespace-nowrap underline">{fix.label}</a>
+                    {/if}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </SettingsSection>
+{/snippet}

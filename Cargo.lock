@@ -511,6 +511,7 @@ dependencies = [
  "coolify-compat",
  "coolify-db",
  "coolify-dbhost",
+ "coolify-dbhost-agent",
  "coolify-dbhost-control",
  "coolify-domain",
  "coolify-jobs",
@@ -595,6 +596,7 @@ version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "regex",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -624,6 +626,7 @@ dependencies = [
  "coolify-db",
  "coolify-dbhost",
  "coolify-dbhost-agent",
+ "coolify-dbhost-control",
  "coolify-remote",
  "hex",
  "rand 0.8.8",

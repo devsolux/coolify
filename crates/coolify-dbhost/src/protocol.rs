@@ -40,8 +40,28 @@ pub enum Action {
     JobList,
     /// A job's log lines as they are written, until the job ends.
     JobFollow,
-    /// Module 00: checks the server and changes nothing.
+    /// Module 00: checks the server and changes nothing. With `values`, the proposed configuration too.
     Preflight,
+    /// The settings, secrets as set or unset, the facts and the capacity plan.
+    Settings,
+    /// The effect of a change without applying it: problems, the components that run again, the plan.
+    SettingsCheck,
+    /// The memory and disk budget.
+    Capacity,
+    /// The port guard and who may reach what.
+    Firewall,
+    /// The host at a glance.
+    Overview,
+    /// Writes the settings and runs the components they touch.
+    SettingsSet,
+    /// Runs one setup component again.
+    Module,
+    /// Opens a published port for sources.
+    FirewallAllow,
+    /// Closes it again.
+    FirewallDeny,
+    /// Writes the first settings and runs the setup components in order.
+    Enroll,
 }
 
 /// How an action answers.
@@ -62,13 +82,35 @@ impl Action {
         Action::JobList,
         Action::JobFollow,
         Action::Preflight,
+        Action::Settings,
+        Action::SettingsCheck,
+        Action::Capacity,
+        Action::Firewall,
+        Action::Overview,
+        Action::SettingsSet,
+        Action::Module,
+        Action::FirewallAllow,
+        Action::FirewallDeny,
+        Action::Enroll,
     ];
 
     pub fn kind(self) -> Kind {
         match self {
-            Action::AgentInfo | Action::JobStatus | Action::JobList => Kind::Read,
+            Action::AgentInfo
+            | Action::JobStatus
+            | Action::JobList
+            | Action::Settings
+            | Action::SettingsCheck
+            | Action::Capacity
+            | Action::Firewall
+            | Action::Overview => Kind::Read,
             Action::JobFollow => Kind::Stream,
-            Action::Preflight => Kind::Write,
+            Action::Preflight
+            | Action::SettingsSet
+            | Action::Module
+            | Action::FirewallAllow
+            | Action::FirewallDeny
+            | Action::Enroll => Kind::Write,
         }
     }
 
@@ -79,6 +121,16 @@ impl Action {
             Action::JobList => "job_list",
             Action::JobFollow => "job_follow",
             Action::Preflight => "preflight",
+            Action::Settings => "settings",
+            Action::SettingsCheck => "settings_check",
+            Action::Capacity => "capacity",
+            Action::Firewall => "firewall",
+            Action::Overview => "overview",
+            Action::SettingsSet => "settings_set",
+            Action::Module => "module",
+            Action::FirewallAllow => "firewall_allow",
+            Action::FirewallDeny => "firewall_deny",
+            Action::Enroll => "enroll",
         }
     }
 

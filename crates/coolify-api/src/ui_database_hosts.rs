@@ -4,7 +4,8 @@
 //! nothing. Servers are the session team's: another team's server is not found.
 //!
 //! Endpoints:
-//! - `GET /ui/database-hosts/nav`: the feature is on; whether the session may manage hosts.
+//! - `GET /ui/database-hosts/nav`: the feature is on; whether the session may manage hosts; the servers of the
+//!   team's hosts, for the server menu.
 //! - `GET /ui/database-hosts`: the team's database hosts.
 //! - `GET /ui/database-hosts/eligible-servers` (owners and admins): the team's servers, and why each one
 //!   cannot become a database host.
@@ -14,6 +15,23 @@
 //!   for its menu.
 //! - `GET /ui/database-hosts/{server}/jobs?page=`: the server's tasks, newest first.
 //! - `GET /ui/database-hosts/{server}/jobs/{id}?after=`: one task and its log lines after line `after`.
+//! - `GET /ui/database-hosts/form`: how the settings appear in the forms: groups, labels, help, controls.
+//! - `GET /ui/database-hosts/setup?server=` (owners and admins): what "Make Database Host" starts from on a checked
+//!   server: its hardware, what the agent can set up, coolify-rs's address as the server sees it, the matching
+//!   profile of `deploy/`, and the values it recommends.
+//! - `POST /ui/database-hosts/check` `{server, values, secrets}` (owners and admins): the proposed settings of a new
+//!   host, checked by the agent with the server's hardware: 422 with per-field errors, or the capacity plan.
+//! - `POST /ui/database-hosts` `{server, values, secrets, password}` (owners and admins, password): enrolls the
+//!   server. 202 with the task.
+//! - `GET /ui/database-hosts/{server}/overview`, `/capacity`, `/settings`, `/firewall`: what the agent reads now,
+//!   or the last read with its age when the host cannot be reached. Secrets are only "set" or not.
+//! - `POST /ui/database-hosts/{server}/settings/check` `{values, remove, secrets}` and `PATCH .../settings`
+//!   (owners and admins): checks, then saves the settings page's changes. 202 with the task.
+//! - `POST /ui/database-hosts/{server}/modules/{module}` (owners and admins): runs a component again.
+//! - `GET /ui/database-hosts/{server}/firewall/servers` (owners and admins): the team's other servers and their
+//!   addresses, to allow them.
+//! - `POST` and `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` (owners and admins): opens a
+//!   port to some addresses, or closes it. 202 with the task.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -22,11 +40,16 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use coolify_db::servers::ServerRow;
+use coolify_dbhost::config::Module;
+use coolify_dbhost::protocol::{Action, AgentError, ErrorCode, Request, Secrets};
+use coolify_dbhost::settings::{Mode, shape};
+use coolify_dbhost_control::agent::CallError;
 use coolify_dbhost_control::eligibility::{self, Reason};
-use coolify_dbhost_control::records::{self, Actor};
+use coolify_dbhost_control::records::{self, Actor, Host, host_state};
+use coolify_dbhost_control::service::{Task, new_id};
 use coolify_dbhost_control::{DbHosts, StartError};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::audit::Meta;
 use crate::auth::AuthCtx;
@@ -47,6 +70,30 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/database-hosts/{server}/status", get(status))
         .route("/ui/database-hosts/{server}/jobs", get(jobs))
         .route("/ui/database-hosts/{server}/jobs/{id}", get(job))
+        .route("/ui/database-hosts/form", get(form))
+        .route("/ui/database-hosts/setup", get(setup))
+        .route("/ui/database-hosts/check", post(enroll_check))
+        .route("/ui/database-hosts", post(enroll))
+        .route("/ui/database-hosts/{server}/overview", get(overview))
+        .route("/ui/database-hosts/{server}/capacity", get(capacity))
+        .route(
+            "/ui/database-hosts/{server}/settings",
+            get(settings).patch(settings_save),
+        )
+        .route(
+            "/ui/database-hosts/{server}/settings/check",
+            post(settings_check),
+        )
+        .route("/ui/database-hosts/{server}/modules/{module}", post(module))
+        .route("/ui/database-hosts/{server}/firewall", get(firewall))
+        .route(
+            "/ui/database-hosts/{server}/firewall/servers",
+            get(firewall_servers),
+        )
+        .route(
+            "/ui/database-hosts/{server}/firewall/rules",
+            post(firewall_allow).delete(firewall_deny),
+        )
         .route_layer(from_fn_with_state(state, crate::session::ui_guard))
 }
 
@@ -101,8 +148,17 @@ fn reasons_json(reasons: &[Reason]) -> Value {
 }
 
 async fn nav(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
-    hosts(&state)?;
-    Ok(ok(json!({ "enabled": true, "admin": ctx.is_team_admin() })).into_response())
+    let db = hosts(&state)?.db();
+    let mut servers = Vec::new();
+    for host in records::hosts(db, ctx.team_id).await.map_err(internal)? {
+        if let Some(row) = coolify_db::servers::find_by_id(&state.db, host.server_id).await? {
+            servers.push(row.uuid);
+        }
+    }
+    Ok(
+        ok(json!({ "enabled": true, "admin": ctx.is_team_admin(), "servers": servers }))
+            .into_response(),
+    )
 }
 
 async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
@@ -124,13 +180,12 @@ async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>)
 }
 
 async fn eligible(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
-    hosts(&state)?;
+    let dbhosts = hosts(&state)?;
     team_admin(&ctx)?;
     let enrolled = crate::database_hosts::enrolled(&state).await?;
     let mut out = Vec::new();
     for row in coolify_db::servers::list_by_name(&state.db, ctx.team_id).await? {
-        let reasons =
-            eligibility::reasons(&crate::database_hosts::candidate(&state, &row, &enrolled).await?);
+        let reasons = reasons_for(&state, dbhosts, &row, &enrolled).await?;
         out.push(json!({
             "uuid": row.uuid,
             "name": text(&row, "name"),
@@ -158,8 +213,7 @@ async fn preflight(
     team_admin(&ctx)?;
     let row = server(&state, &ctx, &input.server).await?;
     let enrolled = crate::database_hosts::enrolled(&state).await?;
-    let reasons =
-        eligibility::reasons(&crate::database_hosts::candidate(&state, &row, &enrolled).await?);
+    let reasons = reasons_for(&state, dbhosts, &row, &enrolled).await?;
     if !reasons.is_empty() {
         return Err(ApiError::Status(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -177,11 +231,16 @@ async fn preflight(
     };
     match dbhosts.start_preflight(&actor, row.id).await {
         Ok(job) => Ok(accepted(json!({ "job": job }))),
-        Err(StartError::Busy) => Err(message(StatusCode::CONFLICT, StartError::Busy.to_string())),
-        Err(StartError::Unavailable(reason)) => {
-            Err(message(StatusCode::SERVICE_UNAVAILABLE, reason))
-        }
-        Err(StartError::Db(e)) => Err(internal(e)),
+        Err(e) => Err(start_error(e)),
+    }
+}
+
+fn start_error(e: StartError) -> ApiError {
+    match e {
+        StartError::Busy => message(StatusCode::CONFLICT, StartError::Busy.to_string()),
+        StartError::Conflict(m) => message(StatusCode::CONFLICT, m),
+        StartError::Unavailable(reason) => message(StatusCode::SERVICE_UNAVAILABLE, reason),
+        StartError::Db(e) => internal(e),
     }
 }
 
@@ -271,4 +330,521 @@ async fn job(
         .map_err(internal)?;
     let next = lines.last().map_or(after, |l| l.seq);
     Ok(ok(json!({ "job": job, "lines": lines, "next": next })).into_response())
+}
+
+fn actor(ctx: &AuthCtx, meta: Meta) -> Actor {
+    Actor {
+        team_id: ctx.team_id,
+        user_id: Some(ctx.user_id),
+        ip: meta.ip,
+        user_agent: meta.user_agent,
+    }
+}
+
+/// 422 with the agent's or coolify-rs's problems by field, in the shape the forms read. A problem about the
+/// settings as a whole is under `settings`.
+fn invalid(problems: &[(Option<String>, String)]) -> ApiError {
+    let mut errors = Map::new();
+    for (key, msg) in problems {
+        let key = key.clone().unwrap_or_else(|| "settings".to_owned());
+        match errors.get_mut(&key).and_then(Value::as_array_mut) {
+            Some(list) => list.push(Value::String(msg.clone())),
+            None => {
+                errors.insert(key, json!([msg]));
+            }
+        }
+    }
+    let first = problems
+        .first()
+        .map_or("The settings are not valid.", |(_, m)| m.as_str());
+    ApiError::Status(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({ "message": first, "errors": errors }),
+    )
+}
+
+fn agent_error(e: AgentError) -> ApiError {
+    let status = match e.code {
+        ErrorCode::Invalid => {
+            return invalid(&[(e.field, e.message)]);
+        }
+        ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::Conflict | ErrorCode::Refused | ErrorCode::Busy | ErrorCode::AgentMismatch => {
+            StatusCode::CONFLICT
+        }
+        ErrorCode::Failed => StatusCode::BAD_GATEWAY,
+    };
+    message(status, e.message)
+}
+
+/// A read that did not reach the agent answers 502 with what SSH said.
+fn call_error(e: CallError) -> ApiError {
+    match e {
+        CallError::Transport(m) => message(StatusCode::BAD_GATEWAY, m),
+        CallError::Agent(e) => agent_error(e),
+    }
+}
+
+/// The server's database host; 404 when it has none.
+async fn host_of(dbhosts: &DbHosts, row: &ServerRow) -> Result<Host, ApiError> {
+    records::host_for_server(dbhosts.db(), row.id)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| message(StatusCode::NOT_FOUND, "This server is not a database host."))
+}
+
+/// A host that is set up: changes wait until enrollment succeeded.
+fn set_up(host: &Host) -> Result<(), ApiError> {
+    if host.state == host_state::READY || host.state == host_state::DEGRADED {
+        Ok(())
+    } else {
+        Err(message(
+            StatusCode::CONFLICT,
+            "This database host is not set up yet. Finish its setup first.",
+        ))
+    }
+}
+
+/// The settings a form sends. Secrets travel apart from the values; an empty secret means "keep".
+#[derive(Deserialize)]
+struct SettingsInput {
+    #[serde(default)]
+    server: String,
+    #[serde(default)]
+    values: Map<String, Value>,
+    #[serde(default)]
+    remove: Vec<String>,
+    #[serde(default)]
+    secrets: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+impl SettingsInput {
+    fn args(&self) -> Map<String, Value> {
+        let mut args = Map::new();
+        args.insert("values".into(), Value::Object(self.values.clone()));
+        if !self.remove.is_empty() {
+            args.insert("remove".into(), json!(self.remove));
+        }
+        args
+    }
+
+    fn secrets(&self) -> Secrets {
+        let mut out = Secrets::default();
+        for (k, v) in &self.secrets {
+            if !v.is_empty() {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        out
+    }
+
+    /// What the Activity page shows: the values, what is removed, and the names of the secrets.
+    fn summary(&self) -> Value {
+        let secrets = self.secrets();
+        json!({
+            "values": self.values,
+            "remove": self.remove,
+            "secrets": secrets.keys().collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The shape checks here, then the agent's checks with the server's `host.env`, hardware and connection. On
+/// success, the agent's answer: the resolved settings, the components that run, and the capacity plan.
+async fn check_with_agent(
+    dbhosts: &DbHosts,
+    server_id: i64,
+    mode: Mode,
+    input: &SettingsInput,
+) -> Result<Value, ApiError> {
+    let args = input.args();
+    let secrets = input.secrets();
+    let problems = shape(mode, &args, &secrets);
+    if !problems.is_empty() {
+        let list: Vec<_> = problems.into_iter().map(|p| (p.key, p.message)).collect();
+        return Err(invalid(&list));
+    }
+    let mut request = Request::new(new_id(), Action::SettingsCheck);
+    request.args = args;
+    request.args.insert(
+        "mode".into(),
+        json!(if mode == Mode::Enroll {
+            "enroll"
+        } else {
+            "settings"
+        }),
+    );
+    request.secrets = secrets;
+    let answer = dbhosts
+        .read(server_id, &request)
+        .await
+        .map_err(call_error)?;
+    if answer["ok"] == true {
+        return Ok(answer);
+    }
+    let list: Vec<_> = answer["problems"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|p| {
+                    (
+                        p["key"].as_str().map(str::to_owned),
+                        p["message"].as_str().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Err(invalid(&list))
+}
+
+/// Why a server cannot become a database host. A host whose setup failed may be set up again, so being one does
+/// not count then.
+async fn reasons_for(
+    state: &AppState,
+    dbhosts: &DbHosts,
+    row: &ServerRow,
+    enrolled: &std::collections::HashSet<i64>,
+) -> Result<Vec<Reason>, ApiError> {
+    let failed = records::host_for_server(dbhosts.db(), row.id)
+        .await
+        .map_err(internal)?
+        .is_some_and(|h| h.state == host_state::ERROR);
+    Ok(
+        eligibility::reasons(&crate::database_hosts::candidate(state, row, enrolled).await?)
+            .into_iter()
+            .filter(|r| !(failed && *r == Reason::Enrolled))
+            .collect(),
+    )
+}
+
+/// The eligibility of a server for enrollment. A host whose enrollment failed may enroll again.
+async fn enrollable(state: &AppState, dbhosts: &DbHosts, row: &ServerRow) -> Result<(), ApiError> {
+    let host = records::host_for_server(dbhosts.db(), row.id)
+        .await
+        .map_err(internal)?;
+    if host.as_ref().is_some_and(|h| h.state != host_state::ERROR) {
+        return Err(message(
+            StatusCode::CONFLICT,
+            "This server is already a database host.",
+        ));
+    }
+    let enrolled = crate::database_hosts::enrolled(state).await?;
+    let reasons = reasons_for(state, dbhosts, row, &enrolled).await?;
+    if reasons.is_empty() {
+        Ok(())
+    } else {
+        Err(ApiError::Status(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({
+                "message": "This server cannot become a database host.",
+                "reasons": reasons_json(&reasons),
+            }),
+        ))
+    }
+}
+
+async fn enroll_check(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Json(input): Json<SettingsInput>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &input.server).await?;
+    enrollable(&state, dbhosts, &row).await?;
+    let answer = check_with_agent(dbhosts, row.id, Mode::Enroll, &input).await?;
+    Ok(ok(answer).into_response())
+}
+
+async fn enroll(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    meta: Meta,
+    Json(input): Json<SettingsInput>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &input.server).await?;
+    if !crate::ui::password_confirmed(&state, ctx.user_id, input.password.as_deref()).await? {
+        return Err(invalid(&[(
+            Some("password".into()),
+            "The provided password is incorrect.".into(),
+        )]));
+    }
+    enrollable(&state, dbhosts, &row).await?;
+    check_with_agent(dbhosts, row.id, Mode::Enroll, &input).await?;
+    let mut task = Task::new(Action::Enroll);
+    task.args = input.args();
+    task.secrets = input.secrets();
+    task.summary = input.summary();
+    let job = dbhosts
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+/// Answers an observation with the host it belongs to.
+async fn observed(
+    state: &AppState,
+    ctx: &AuthCtx,
+    uuid: &str,
+    kind: &str,
+    action: Action,
+) -> ApiResult {
+    let dbhosts = hosts(state)?;
+    let row = server(state, ctx, uuid).await?;
+    let host = host_of(dbhosts, &row).await?;
+    let read = dbhosts
+        .observe(row.id, kind, &Request::new(new_id(), action))
+        .await
+        .map_err(call_error)?;
+    // The state may have moved with this read.
+    let host = records::host_for_server(dbhosts.db(), row.id)
+        .await
+        .map_err(internal)?
+        .unwrap_or(host);
+    let mut out = serde_json::to_value(&read).map_err(internal)?;
+    out["host"] = serde_json::to_value(&host).map_err(internal)?;
+    out["admin"] = json!(ctx.is_team_admin());
+    Ok(ok(out).into_response())
+}
+
+async fn overview(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> ApiResult {
+    observed(&state, &ctx, &uuid, "overview", Action::Overview).await
+}
+
+async fn capacity(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> ApiResult {
+    observed(&state, &ctx, &uuid, "capacity", Action::Capacity).await
+}
+
+async fn settings(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> ApiResult {
+    observed(&state, &ctx, &uuid, "settings", Action::Settings).await
+}
+
+async fn firewall(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> ApiResult {
+    observed(&state, &ctx, &uuid, "firewall", Action::Firewall).await
+}
+
+/// The server and host of a change by an owner or admin.
+async fn changeable(
+    state: &AppState,
+    ctx: &AuthCtx,
+    uuid: &str,
+) -> Result<(ServerRow, Host), ApiError> {
+    let dbhosts = hosts(state)?;
+    team_admin(ctx)?;
+    let row = server(state, ctx, uuid).await?;
+    let host = host_of(dbhosts, &row).await?;
+    set_up(&host)?;
+    Ok((row, host))
+}
+
+async fn settings_check(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    Json(input): Json<SettingsInput>,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let answer = check_with_agent(hosts(&state)?, row.id, Mode::Settings, &input).await?;
+    Ok(ok(answer).into_response())
+}
+
+async fn settings_save(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    meta: Meta,
+    Json(input): Json<SettingsInput>,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let dbhosts = hosts(&state)?;
+    check_with_agent(dbhosts, row.id, Mode::Settings, &input).await?;
+    let mut task = Task::new(Action::SettingsSet);
+    task.args = input.args();
+    task.secrets = input.secrets();
+    task.summary = input.summary();
+    let job = dbhosts
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+async fn module(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path((uuid, name)): Path<(String, String)>,
+    meta: Meta,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let module = Module::parse(&name)
+        .ok_or_else(|| message(StatusCode::NOT_FOUND, "There is no such component."))?;
+    let mut task = Task::new(Action::Module);
+    task.args.insert("module".into(), json!(module));
+    task.summary = json!({ "module": module });
+    let job = hosts(&state)?
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+async fn firewall_servers(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &uuid).await?;
+    host_of(dbhosts, &row).await?;
+    let enrolled = crate::database_hosts::enrolled(&state).await?;
+    let servers: Vec<Value> = coolify_db::servers::list_by_name(&state.db, ctx.team_id)
+        .await?
+        .iter()
+        .filter(|s| !enrolled.contains(&s.id))
+        .map(|s| json!({ "uuid": s.uuid, "name": text(s, "name"), "ip": text(s, "ip") }))
+        .collect();
+    Ok(ok(json!({ "servers": servers })).into_response())
+}
+
+#[derive(Deserialize)]
+struct RuleInput {
+    #[serde(default)]
+    port: Value,
+    #[serde(default)]
+    sources: Vec<String>,
+}
+
+impl RuleInput {
+    fn port(&self) -> Result<String, ApiError> {
+        let port = match &self.port {
+            Value::String(s) => s.trim().to_owned(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        };
+        coolify_dbhost::firewall::parse_port(&port)
+            .map_err(|m| invalid(&[(Some("port".into()), m)]))?;
+        Ok(port)
+    }
+}
+
+async fn firewall_allow(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    meta: Meta,
+    Json(input): Json<RuleInput>,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let port = input.port()?;
+    let sources: Vec<&str> = input
+        .sources
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    coolify_dbhost::firewall::CustomRules::default()
+        .allow(&port, &sources)
+        .map_err(|m| invalid(&[(Some("sources".into()), m)]))?;
+    let mut task = Task::new(Action::FirewallAllow);
+    task.args.insert("port".into(), json!(port));
+    task.args.insert("sources".into(), json!(sources));
+    task.summary = json!({ "port": port, "sources": sources });
+    let job = hosts(&state)?
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+async fn firewall_deny(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    meta: Meta,
+    Json(input): Json<RuleInput>,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let port = input.port()?;
+    let mut task = Task::new(Action::FirewallDeny);
+    task.args.insert("port".into(), json!(port));
+    task.summary = json!({ "port": port });
+    let job = hosts(&state)?
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+async fn form(State(state): State<AppState>) -> ApiResult {
+    hosts(&state)?;
+    let groups: Vec<Value> = coolify_dbhost::form::Group::ALL
+        .iter()
+        .map(|g| json!({ "id": g, "title": g.title(), "description": g.description() }))
+        .collect();
+    Ok(ok(json!({ "groups": groups, "fields": coolify_dbhost::form::fields() })).into_response())
+}
+
+#[derive(Deserialize)]
+struct ServerQuery {
+    #[serde(default)]
+    server: String,
+}
+
+async fn setup(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Query(q): Query<ServerQuery>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &q.server).await?;
+    enrollable(&state, dbhosts, &row).await?;
+    let info = dbhosts
+        .read(row.id, &Request::new(new_id(), Action::AgentInfo))
+        .await
+        .map_err(call_error)?;
+    let current = dbhosts
+        .read(row.id, &Request::new(new_id(), Action::Settings))
+        .await
+        .map_err(call_error)?;
+    let facts: coolify_dbhost::config::HostFacts =
+        serde_json::from_value(current["facts"].clone()).map_err(internal)?;
+    let available: Vec<Module> =
+        serde_json::from_value(current["available"].clone()).unwrap_or_default();
+    let profile = coolify_dbhost::profiles::matching(&facts);
+    let values: Map<String, Value> = coolify_dbhost::profiles::starting_values(profile, &available)
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
+        .collect();
+    Ok(ok(json!({
+        "facts": facts,
+        "available": available,
+        "client": info.get("client").cloned().unwrap_or(Value::Null),
+        "profile": profile.map(|p| json!({ "id": p.id, "name": p.name })),
+        "values": values,
+    }))
+    .into_response())
 }

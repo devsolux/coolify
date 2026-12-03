@@ -21,10 +21,15 @@ sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+coolify-dbhost-agent = { workspace = true, features = ["testing"], optional = true }
+
+[features]
+# The lab server of the tests, for coolify-rs's API tests.
+testing = ["dep:coolify-dbhost-agent"]
 
 [dev-dependencies]
 coolify-db = { workspace = true, features = ["testing"] }
-coolify-dbhost-agent.workspace = true
+coolify-dbhost-control = { path = ".", features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

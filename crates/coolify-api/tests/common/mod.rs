@@ -233,6 +233,44 @@ impl Harness {
         Self::build_full(tdb, None, None, None, Some(hosts)).await
     }
 
+    /// A harness with database hosts switched on and every server reached through the lab of
+    /// `coolify_dbhost_control::testing`: the real agent on a fresh Zenyx Cloud 8, rooted in `root`.
+    #[allow(dead_code)]
+    pub async fn with_database_host_lab(
+        extra: &str,
+        root: &std::path::Path,
+    ) -> (
+        Self,
+        std::sync::Arc<coolify_dbhost_control::testing::FakeServer>,
+    ) {
+        let tdb = TestDb::new(&format!("{SEED}\n{extra}")).await;
+        coolify_dbhost_control::schema::migrate(&tdb.db)
+            .await
+            .unwrap();
+        let builds = root.join("builds");
+        std::fs::create_dir_all(&builds).unwrap();
+        let server_root = root.join("server");
+        std::fs::create_dir_all(&server_root).unwrap();
+        let server = coolify_dbhost_control::testing::FakeServer::new(&server_root);
+        let hosts = coolify_dbhost_control::DbHosts::with_timing(
+            tdb.db.clone(),
+            server.clone(),
+            Ok(coolify_dbhost_control::testing::bundle(&builds)),
+            coolify_dbhost_control::Timing {
+                read_timeout: std::time::Duration::from_secs(5),
+                backoff: std::time::Duration::from_millis(10),
+                max_backoff: std::time::Duration::from_millis(50),
+                max_failures: 3,
+                ping: std::time::Duration::from_millis(50),
+            },
+        );
+        hosts.set_targets(std::sync::Arc::new(coolify_dbhost_control::testing::Pinned));
+        (
+            Self::build_full(tdb, None, None, None, Some(hosts)).await,
+            server,
+        )
+    }
+
     async fn build_with(
         tdb: TestDb,
         ui_dir: Option<std::path::PathBuf>,

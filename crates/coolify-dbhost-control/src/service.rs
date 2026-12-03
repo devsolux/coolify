@@ -9,18 +9,20 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use coolify_db::Db;
 use coolify_dbhost::VERSION;
 use coolify_dbhost::jobs::{FollowEvent, JobState, Level, LogEntry};
-use coolify_dbhost::protocol::{Action, Answer, ErrorCode, Reply, Request};
+use coolify_dbhost::protocol::{Action, Answer, ErrorCode, Reply, Request, Secrets};
 use coolify_remote::{HostKeyCheck, Target};
 use rand::RngCore as _;
+use serde::Serialize;
+use serde_json::{Map, Value};
 use tokio::io::AsyncBufReadExt as _;
 
 use crate::agent::{self, CallError};
 use crate::bundle::Bundle;
-use crate::records::{self, Actor, Job, NewJob};
+use crate::records::{self, Actor, Job, NewJob, host_state};
 use crate::transport::{BoxFuture, Output, Transport};
 
 /// How coolify-rs reaches a server: [`Target`]s built the way every other command on it builds them.
@@ -46,6 +48,9 @@ pub struct Timing {
     pub max_backoff: Duration,
     /// Connection failures in a row before coolify-rs stops following until someone looks at the task.
     pub max_failures: u32,
+    /// While a task may change SSH or the firewall, coolify-rs connects again this often, so the host's lockout
+    /// guard sees that it still can.
+    pub ping: Duration,
 }
 
 impl Default for Timing {
@@ -55,6 +60,7 @@ impl Default for Timing {
             backoff: Duration::from_secs(1),
             max_backoff: Duration::from_secs(30),
             max_failures: 12,
+            ping: Duration::from_secs(20),
         }
     }
 }
@@ -68,8 +74,73 @@ pub enum StartError {
         "{MAX_UNFINISHED} tasks are already waiting for this server. Start this one when they have finished."
     )]
     Busy,
+    /// The server is not in a state for this task.
+    #[error("{0}")]
+    Conflict(String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
+}
+
+/// A task to start on a server: the agent's request without its id, which is the task's.
+#[derive(Clone)]
+pub struct Task {
+    pub action: Action,
+    pub args: Map<String, Value>,
+    pub secrets: Secrets,
+    /// What the Activity page shows of the arguments: never a secret.
+    pub summary: Value,
+}
+
+impl std::fmt::Debug for Task {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Task")
+            .field("action", &self.action)
+            .field("summary", &self.summary)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Task {
+    pub fn new(action: Action) -> Self {
+        Self {
+            action,
+            args: Map::new(),
+            secrets: Secrets::default(),
+            summary: Value::Object(Map::new()),
+        }
+    }
+
+    fn installs_agent(&self) -> bool {
+        matches!(self.action, Action::Preflight | Action::Enroll)
+    }
+}
+
+/// Tasks that may change SSH or the firewall: coolify-rs keeps connecting while they run.
+fn pings(action: &str) -> bool {
+    matches!(action, "enroll" | "module" | "settings_set")
+}
+
+/// A read, or the last one coolify-rs has when the host cannot be reached.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Observed {
+    pub data: Value,
+    pub observed_at: DateTime<Utc>,
+    /// Read now. Otherwise this is the last read, and `error` says why there is no newer one.
+    pub live: bool,
+    pub error: Option<String>,
+}
+
+fn op(action: Action) -> &'static str {
+    match action {
+        Action::AgentInfo => "dbhost.agent_info",
+        Action::Settings => "dbhost.settings",
+        Action::SettingsCheck => "dbhost.settings_check",
+        Action::Capacity => "dbhost.capacity",
+        Action::Firewall => "dbhost.firewall",
+        Action::Overview => "dbhost.overview",
+        Action::Preflight => "dbhost.preflight",
+        _ => "dbhost.write",
+    }
 }
 
 /// Database hosts in coolify-rs: one per process, shared by the API and the background tasks.
@@ -221,6 +292,18 @@ impl DbHosts {
     /// Starts preflight on a server: installs or updates the agent, then runs the platform checks on the host.
     /// Answers with the task at once; the work goes on in the background.
     pub async fn start_preflight(&self, actor: &Actor, server_id: i64) -> Result<Job, StartError> {
+        self.start(actor, server_id, Task::new(Action::Preflight))
+            .await
+    }
+
+    /// Starts a task on a server and answers with it at once; the work goes on in the background. Enrollment
+    /// also starts the host, which the end of the task makes ready or marks as failed.
+    pub async fn start(
+        &self,
+        actor: &Actor,
+        server_id: i64,
+        task: Task,
+    ) -> Result<Job, StartError> {
         let db = self.db();
         if let Err(reason) = self.bundle() {
             return Err(StartError::Unavailable(format!(
@@ -231,33 +314,71 @@ impl DbHosts {
         if records::unfinished_count(db, server_id).await? >= MAX_UNFINISHED {
             return Err(StartError::Busy);
         }
+        if task.action == Action::Enroll {
+            let values = task.args.get("values");
+            let on = |key: &str| {
+                values
+                    .and_then(|v| v.get(key))
+                    .map(|v| {
+                        v.as_str()
+                            .map_or(v.as_bool() == Some(true), |s| s == "true")
+                    })
+                    .unwrap_or(true)
+            };
+            let engines = serde_json::json!({
+                "mysql": on("MANAGED_MYSQL_ENABLED"),
+                "postgresql": on("MANAGED_POSTGRES_ENABLED"),
+            });
+            if records::begin_enrollment(
+                db,
+                &new_id(),
+                server_id,
+                actor.team_id,
+                actor.user_id,
+                &engines,
+            )
+            .await?
+            .is_none()
+            {
+                return Err(StartError::Conflict(
+                    "This server is already a database host.".into(),
+                ));
+            }
+        }
         let id = new_id();
-        let job = records::insert(
+        let inserted = records::insert(
             db,
             &NewJob {
                 id: &id,
                 server_id,
                 team_id: actor.team_id,
                 user_id: actor.user_id,
-                action: Action::Preflight.as_str(),
-                summary: serde_json::json!({}),
+                action: task.action.as_str(),
+                summary: task.summary.clone(),
             },
         )
-        .await?;
-        records::audit(
-            db,
-            actor,
-            server_id,
-            Action::Preflight.as_str(),
-            &id,
-            "started",
-        )
-        .await?;
+        .await;
+        let job = match inserted {
+            Ok(job) => job,
+            Err(e) => {
+                if task.action == Action::Enroll {
+                    let _ = records::move_host(
+                        db,
+                        server_id,
+                        &[host_state::ENROLLING],
+                        host_state::ERROR,
+                    )
+                    .await;
+                }
+                return Err(e.into());
+            }
+        };
+        records::audit(db, actor, server_id, task.action.as_str(), &id, "started").await?;
         if let Some(hold) = self.hold(&id) {
             let hosts = self.clone();
             let job = job.clone();
             tokio::spawn(async move {
-                hosts.run_preflight(&job).await;
+                hosts.run_task(&job, task).await;
                 drop(hold);
             });
         }
@@ -277,16 +398,37 @@ impl DbHosts {
         }
     }
 
-    async fn run_preflight(&self, job: &Job) {
-        if let Err(msg) = self.preflight_steps(job).await {
+    async fn run_task(&self, job: &Job, task: Task) {
+        if let Err(msg) = self.send(job, task).await {
             self.fail(&job.id, &msg).await;
+            self.ended(&job.id).await;
             return;
         }
         self.follow(&job.id).await;
     }
 
-    /// coolify-rs's part of preflight, up to the job on the host.
-    async fn preflight_steps(&self, job: &Job) -> Result<(), String> {
+    /// What the end of a task changes in coolify-rs: an enrollment makes its host ready, or marks it failed.
+    async fn ended(&self, id: &str) {
+        let job = match records::find(self.db(), id).await {
+            Ok(Some(job)) if job.state.is_final() => job,
+            _ => return,
+        };
+        if job.action == Action::Enroll.as_str() {
+            let to = if job.state == JobState::Succeeded {
+                host_state::READY
+            } else {
+                host_state::ERROR
+            };
+            if let Err(e) =
+                records::move_host(self.db(), job.server_id, &[host_state::ENROLLING], to).await
+            {
+                tracing::warn!(job = id, error = %e, "database hosts: a host's state could not be saved");
+            }
+        }
+    }
+
+    /// coolify-rs's part of a task, up to the job on the host: the agent, then the request.
+    async fn send(&self, job: &Job, task: Task) -> Result<(), String> {
         let db = self.db();
         records::set_state(db, &job.id, JobState::Running)
             .await
@@ -311,7 +453,7 @@ impl DbHosts {
                 format!("coolify-dbhost {VERSION} is installed"),
             )
             .await;
-        } else {
+        } else if task.installs_agent() {
             let verb = if installed.sha256.is_some() {
                 "updating"
             } else {
@@ -332,12 +474,17 @@ impl DbHosts {
                 format!("coolify-dbhost {VERSION} installed"),
             )
             .await;
+        } else {
+            return Err(
+                "The agent on this server is not the build this coolify-rs ships. Run the server check again to update it."
+                    .into(),
+            );
         }
         let info = agent::call(
             transport,
             &target,
             &Request::new(new_id(), Action::AgentInfo),
-            "dbhost.agent_info",
+            op(Action::AgentInfo),
             agent::READ_TIMEOUT,
         )
         .await
@@ -346,16 +493,37 @@ impl DbHosts {
             return Err("The agent's answer is not valid.".into());
         };
         agent::check_info(&info, build)?;
+        if task.action == Action::Enroll {
+            records::set_agent(db, job.server_id, &build.sha256)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
 
-        let reply = agent::call(
+        let mut request = Request::new(job.id.clone(), task.action);
+        request.args = task.args;
+        request.secrets = task.secrets;
+        let reply = match agent::call(
             transport,
             &target,
-            &Request::new(job.id.clone(), Action::Preflight),
-            "dbhost.preflight",
+            &request,
+            op(task.action),
             agent::WRITE_TIMEOUT,
         )
         .await
-        .map_err(|e| e.to_string())?;
+        {
+            Ok(reply) => reply,
+            Err(CallError::Agent(e)) => {
+                // coolify-rs checked the request with the same rules: one of the two sides has a bug.
+                tracing::error!(
+                    job = %job.id,
+                    action = task.action.as_str(),
+                    field = ?e.field,
+                    "database hosts: the agent refused a request coolify-rs accepted"
+                );
+                return Err(e.message);
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         let Reply::Job(host_job) = reply else {
             return Err("The agent's answer is not valid.".into());
         };
@@ -368,6 +536,93 @@ impl DbHosts {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    /// One read from the server's agent.
+    pub async fn read(&self, server_id: i64, request: &Request) -> Result<Value, CallError> {
+        let target = self.target(server_id).await.map_err(CallError::Transport)?;
+        match agent::call(
+            self.0.transport.as_ref(),
+            &target,
+            request,
+            op(request.action),
+            agent::READ_TIMEOUT,
+        )
+        .await?
+        {
+            Reply::Data(v) => Ok(v),
+            Reply::Job(_) => Err(CallError::Transport(
+                "The agent's answer is not valid.".into(),
+            )),
+        }
+    }
+
+    /// A read that is kept as the host's observation of `kind`. When the host cannot be reached, the last one
+    /// answers with its age, and a ready host becomes degraded until a read succeeds again.
+    pub async fn observe(
+        &self,
+        server_id: i64,
+        kind: &str,
+        request: &Request,
+    ) -> Result<Observed, CallError> {
+        let db = self.db();
+        let saved = |e: sqlx::Error| {
+            CallError::Transport(format!("coolify-rs could not save the answer: {e}"))
+        };
+        match self.read(server_id, request).await {
+            Ok(data) => {
+                records::observe(db, server_id, kind, &data)
+                    .await
+                    .map_err(saved)?;
+                records::move_host(db, server_id, &[host_state::DEGRADED], host_state::READY)
+                    .await
+                    .map_err(saved)?;
+                Ok(Observed {
+                    data,
+                    observed_at: Utc::now(),
+                    live: true,
+                    error: None,
+                })
+            }
+            Err(CallError::Transport(e)) => {
+                records::observe_error(db, server_id, kind, &e)
+                    .await
+                    .map_err(saved)?;
+                records::move_host(db, server_id, &[host_state::READY], host_state::DEGRADED)
+                    .await
+                    .map_err(saved)?;
+                match records::observation(db, server_id, kind)
+                    .await
+                    .map_err(saved)?
+                {
+                    Some(records::Observation {
+                        payload: Some(data),
+                        observed_at,
+                        ..
+                    }) => Ok(Observed {
+                        data,
+                        observed_at,
+                        live: false,
+                        error: Some(e),
+                    }),
+                    _ => Err(CallError::Transport(e)),
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// While a task that may change SSH or the firewall runs, connects to the server again every so often.
+    fn ping(&self, server_id: i64) -> tokio::task::JoinHandle<()> {
+        let hosts = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(hosts.0.timing.ping).await;
+                let _ = hosts
+                    .read(server_id, &Request::new(new_id(), Action::AgentInfo))
+                    .await;
+            }
+        })
     }
 
     /// Follows a task that has not ended unless a task of this process already works on it. The Activity page
@@ -396,8 +651,23 @@ impl DbHosts {
         Ok(jobs.len())
     }
 
-    /// Copies the host's job into the record until it ends, reconnecting when the stream drops.
+    /// Copies the host's job into the record until it ends, reconnecting when the stream drops; then applies
+    /// what its end changes.
     async fn follow(&self, id: &str) {
+        let pinger = match records::find(self.db(), id).await {
+            Ok(Some(job)) if pings(&job.action) && !job.state.is_final() => {
+                Some(self.ping(job.server_id))
+            }
+            _ => None,
+        };
+        self.copy_until_end(id).await;
+        if let Some(p) = pinger {
+            p.abort();
+        }
+        self.ended(id).await;
+    }
+
+    async fn copy_until_end(&self, id: &str) {
         let timing = self.0.timing;
         let mut failures: u32 = 0;
         loop {

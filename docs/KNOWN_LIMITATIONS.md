@@ -123,6 +123,10 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   of a 404 dialog. A non-numeric Preview ID shows a message under the field instead of an error page. Resending a reset
   link within a minute shows the error in the form instead of a plain text page. A failed OIDC discovery answers a bare
   500 instead of the styled error page.
+- **Contrast of two upstream styles in the light theme.** The body text of a warning callout measures about 4.2:1, and
+  the border of an unchecked checkbox, toggle or radio about 1.5:1, under the WCAG minimums of 4.5:1 and 3:1. Both are
+  upstream's classes (`callout.blade.php`, `forms/checkbox.blade.php`), which the UI ports unchanged (ADR 0008), so the
+  pages of database hosts use them as they are.
 - **The name "Coolify" stays in places, on purpose.** Backend messages and stored strings (for example "Created by
   Coolify") keep upstream's wording so API responses stay identical, and lines that name upstream itself (the
   "Love Coolify?" popup, Coolify Cloud, Coolify v5, affiliate links) are kept.
@@ -173,6 +177,9 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   a proxy start or restart, deletion (422) and transfer (422). Validating it does not install or configure Docker,
   and the Docker cleanup keeps its volumes, its networks and every image a tag names. The refusal names the reason, and it holds even after the
   feature is switched off. Coolify allows all of these.
+- **Database hosts, this release:** the agent sets up the server and its firewall, but not MySQL, PostgreSQL, Redis,
+  backups or health checks. Their settings are kept and their switches stay off. The New Database Host page has no
+  way yet to fill the S3 settings from one of the team's S3 storages.
 
 ## Databases and services
 

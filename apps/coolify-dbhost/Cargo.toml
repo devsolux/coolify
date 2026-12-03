@@ -25,6 +25,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
+[features]
+# The in-memory server of the agent's tests, for coolify-rs's tests.
+testing = []
+
 [dev-dependencies]
 base64.workspace = true
 tempfile.workspace = true

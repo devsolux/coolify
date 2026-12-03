@@ -41,8 +41,9 @@ Each script in `compat/diff/` says at the top what it needs and compares.
 
 1. Enabling an AI repair agent (`port.toml`, `[repair].agent_command`) is a security decision
    (see [SECURITY_MODEL.md](SECURITY_MODEL.md)).
-2. The foundation of database hosts still needs a check on a lab host: a real Ubuntu 24.04 server, run by
-   systemd, where the server check installs the agent and passes.
+2. Database hosts still need a check on a lab host: a real Ubuntu 24.04 server, run by systemd, where the server
+   check installs the agent, the setup hardens the server, and the lockout guard puts back a change that shuts
+   coolify-rs out.
 
 ## Local environment notes
 

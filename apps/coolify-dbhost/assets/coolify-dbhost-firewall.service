@@ -1,0 +1,15 @@
+[Unit]
+Description=Container port guard (DOCKER-USER)
+Documentation=man:iptables(8)
+After=network-pre.target ufw.service
+Before=docker.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost firewall apply
+ExecReload=/usr/local/lib/coolify-dbhost/coolify-dbhost firewall apply
+
+[Install]
+WantedBy=multi-user.target docker.service

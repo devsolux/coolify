@@ -1,3 +1,5 @@
+import { tick } from 'svelte';
+
 /** Focuses an element when it mounts (`autofocus` does not fire for elements
  *  Svelte inserts after the initial page load). */
 export function focusOnMount(node: HTMLElement) {
@@ -49,4 +51,18 @@ export function trapFocus(node: HTMLElement, field: boolean = true) {
       if (previous?.isConnected) previous.focus();
     },
   };
+}
+
+/** Puts focus back on `el` once Svelte has applied the pending update: a button disabled while a sheet was open is
+ *  enabled only then. When `el` is gone or still disabled, focus goes to `fallback` (made focusable by script). */
+export async function focusAfterUpdate(el: HTMLElement | null, fallback?: () => HTMLElement | null | undefined) {
+  await tick();
+  if (el && el.isConnected && !(el as HTMLButtonElement).disabled) {
+    el.focus();
+    return;
+  }
+  const f = fallback?.();
+  if (!f || !f.isConnected) return;
+  if (!f.hasAttribute('tabindex') && f.tabIndex < 0) f.setAttribute('tabindex', '-1');
+  f.focus();
 }

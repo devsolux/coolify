@@ -10,9 +10,18 @@ interface Entry extends NavContextItem {
 
 /**
  * `plugins`: the team has a server panel (coolify-rs plugins, ADR 0013), so the menu has a Plugins entry.
- * `databaseHosts`: the instance has database hosts on (ADR 0016), so the menu has a Database Host entry.
+ * `databaseHosts`: the instance has database hosts on (ADR 0016), so the menu has a Database Host entry;
+ * `isHost`: this server is one, so the entry also links its Settings and Firewall.
  */
-export function serverNavContext(s: ServerFacts, active: string, isAdmin: boolean, sub?: string, plugins = false, databaseHosts = false): NavContext {
+export function serverNavContext(
+  s: ServerFacts,
+  active: string,
+  isAdmin: boolean,
+  sub?: string,
+  plugins = false,
+  databaseHosts = false,
+  isHost = false,
+): NavContext {
   const base = `/server/${s.uuid}`;
   const off = !s.functional;
   const canHost = !s.is_build;
@@ -60,7 +69,13 @@ export function serverNavContext(s: ServerFacts, active: string, isAdmin: boolea
     { label: 'Transfer', icon: 'arrow-right', href: `${base}/transfer`, active: active === 'transfer', group: 'Operations', visible: !s.is_localhost && isAdmin, beta: true, disabled: off },
     { label: 'Database Host', icon: 'database', href: `${base}/database-host`, active: active === 'database-host', group: 'Database Host', visible: databaseHosts && !s.is_localhost,
       links: [
-        { label: 'Overview', icon: 'settings', href: `${base}/database-host`, active: sub === 'overview' },
+        { label: 'Overview', icon: 'grid', href: `${base}/database-host`, active: sub === 'overview' },
+        ...(isHost
+          ? [
+              { label: 'Settings', icon: 'settings', href: `${base}/database-host/settings`, active: sub === 'settings' },
+              { label: 'Firewall', icon: 'shield-star', href: `${base}/database-host/firewall`, active: sub === 'firewall' },
+            ]
+          : []),
         { label: 'Activity', icon: 'file-content', href: `${base}/database-host/activity`, active: sub === 'activity' },
       ] },
     { label: 'Plugins', icon: 'browser-code', href: `${base}/plugins`, active: active === 'plugins', group: 'Plugins', visible: plugins },

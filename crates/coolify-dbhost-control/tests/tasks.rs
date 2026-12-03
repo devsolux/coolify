@@ -1,6 +1,6 @@
-//! Tasks on database hosts end to end, without a server: the transport below hands each script to the real
-//! agent code (`coolify_dbhost_agent`), with a temporary state directory and a Zenyx Cloud 8 as the host, and
-//! jobs run as soon as they start. coolify-rs's side runs against the dev Postgres.
+//! Tasks on database hosts end to end, without a server: the lab of `coolify_dbhost_control::testing` hands each
+//! script to the real agent code (`coolify_dbhost_agent`), with a temporary state directory and a Zenyx Cloud 8 as
+//! the host, and jobs run as soon as they start. coolify-rs's side runs against the dev Postgres.
 //!
 //! Covered: installing the agent with its hash checked, preflight with the host's log copied line by line,
 //! a damaged upload, an unreachable server, the limit of unfinished tasks, a restart of coolify-rs while it
@@ -8,311 +8,23 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::HashMap;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use coolify_db::testing::TestDb;
 use coolify_dbhost::jobs::{JobState, Level, read_lines};
 use coolify_dbhost::paths;
-use coolify_dbhost_agent::host::Host;
-use coolify_dbhost_agent::rpc::Agent;
-use coolify_dbhost_agent::runner::Runner;
-use coolify_dbhost_agent::store::Store;
-use coolify_dbhost_control::bundle::Bundle;
+use coolify_dbhost::protocol::{Action, Request};
+use coolify_dbhost_agent::host::Host as _;
 use coolify_dbhost_control::records::{self, Actor, NewJob};
 use coolify_dbhost_control::service::STOPPED_UNFINISHED;
-use coolify_dbhost_control::transport::{BoxFuture, Output, Transport, TransportError};
-use coolify_dbhost_control::{DbHosts, StartError, Targets, Timing, guard, schema};
-use coolify_remote::{HostKeyCheck, PrivateKey, Target};
-use sha2::{Digest as _, Sha256};
-use tokio::io::{AsyncWriteExt as _, BufReader};
+use coolify_dbhost_control::service::Task;
+use coolify_dbhost_control::testing::{BUILD, FakeServer, Pinned, bundle};
+use coolify_dbhost_control::{DbHosts, StartError, Timing, guard, schema};
 
-const BUILD: &[u8] = b"coolify-dbhost build for x86_64";
 const SERVER: i64 = 7;
-
-/// A Zenyx Cloud 8, as the agent reads it.
-#[derive(Debug)]
-struct Cloud8 {
-    files: HashMap<&'static str, &'static str>,
-    commands: HashMap<&'static str, &'static str>,
-}
-
-impl Cloud8 {
-    fn new() -> Self {
-        Self {
-            files: HashMap::from([
-                ("/etc/os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\n"),
-                ("/proc/1/comm", "systemd\n"),
-                ("/proc/meminfo", "MemTotal:        8113432 kB\n"),
-            ]),
-            commands: HashMap::from([
-                ("uname -m", "x86_64\n"),
-                ("systemd-detect-virt", "kvm\n"),
-                ("nproc", "4\n"),
-                ("df -BG --output=size /", " 1G-blocks\n     150G\n"),
-                ("df -BG --output=avail /", " Avail\n  140G\n"),
-            ]),
-        }
-    }
-}
-
-impl Host for Cloud8 {
-    fn read_file(&self, path: &str) -> io::Result<String> {
-        self.files
-            .get(path)
-            .map(|s| (*s).to_owned())
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-    }
-    fn output(&self, program: &str, args: &[&str]) -> io::Result<(Option<i32>, String)> {
-        let key = std::iter::once(program)
-            .chain(args.iter().copied())
-            .collect::<Vec<_>>()
-            .join(" ");
-        self.commands
-            .get(key.as_str())
-            .map(|out| (Some(0), (*out).to_owned()))
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-    }
-    fn has_tool(&self, _: &str) -> bool {
-        true
-    }
-}
-
-/// Runs a job as soon as it starts, as its systemd unit would.
-struct Inline<'a> {
-    store: &'a Store,
-    host: &'a Cloud8,
-}
-
-impl Runner for Inline<'_> {
-    fn start(&self, id: &str) -> io::Result<()> {
-        coolify_dbhost_agent::job::run(self.store, self.host, id).map(|_| ())
-    }
-    fn alive(&self, _: &str) -> bool {
-        false
-    }
-}
-
-/// The server: the agent's state directory and its installed binary, reached through scripts.
-struct FakeServer {
-    root: PathBuf,
-    host: Cloud8,
-    /// Every call fails, as SSH to a server that is down does.
-    down: AtomicBool,
-    /// The next upload arrives changed.
-    damage: AtomicBool,
-    /// The next `job_follow` stream stops after this many events and then stays open, silent.
-    hang_after: Mutex<Option<usize>>,
-    /// The open ends of silent streams.
-    hung: Mutex<Vec<tokio::io::DuplexStream>>,
-    ops: Mutex<Vec<&'static str>>,
-    /// Every target had its pinned host key enforced.
-    enforced: AtomicBool,
-}
-
-impl FakeServer {
-    fn new(root: &Path) -> Arc<Self> {
-        Arc::new(Self {
-            root: root.to_owned(),
-            host: Cloud8::new(),
-            down: AtomicBool::new(false),
-            damage: AtomicBool::new(false),
-            hang_after: Mutex::new(None),
-            hung: Mutex::new(Vec::new()),
-            ops: Mutex::new(Vec::new()),
-            enforced: AtomicBool::new(true),
-        })
-    }
-
-    fn agent_path(&self) -> PathBuf {
-        self.root.join("agent")
-    }
-
-    fn upload_path(&self) -> PathBuf {
-        self.root.join("agent.new")
-    }
-
-    fn store(&self) -> Store {
-        Store::new(&self.root.join("state"))
-    }
-
-    fn check(&self, target: &Target) -> Result<(), TransportError> {
-        if !matches!(target.host_key, HostKeyCheck::Pinned { enforce: true, .. }) {
-            self.enforced.store(false, Ordering::SeqCst);
-        }
-        if self.down.load(Ordering::SeqCst) {
-            return Err(TransportError(
-                "ssh: connect to host 192.0.2.10 port 22: Connection refused".into(),
-            ));
-        }
-        Ok(())
-    }
-
-    /// The heredoc's body, after checking the script is the fixed `rpc` script with only base64 inside.
-    fn rpc_body(script: &str) -> String {
-        let lines: Vec<&str> = script.lines().collect();
-        assert_eq!(
-            lines[0],
-            "exec /usr/local/lib/coolify-dbhost/coolify-dbhost rpc <<'COOLIFY_DBHOST_EOF'"
-        );
-        assert_eq!(lines[lines.len() - 1], "COOLIFY_DBHOST_EOF");
-        let body = &lines[1..lines.len() - 1];
-        assert!(body.iter().all(|l| {
-            l.len() <= 76
-                && l.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
-        }));
-        body.join("\n")
-    }
-
-    fn rpc(&self, script: &str) -> Vec<u8> {
-        let store = self.store();
-        let runner = Inline {
-            store: &store,
-            host: &self.host,
-        };
-        let agent = Agent {
-            store: store.clone(),
-            host: &self.host,
-            runner: &runner,
-            exe: self.agent_path(),
-        };
-        let mut out = Vec::new();
-        let looks = std::cell::Cell::new(0u32);
-        agent
-            .handle_with(&Self::rpc_body(script), &mut out, &|_| {
-                looks.set(looks.get() + 1);
-                assert!(looks.get() < 1000, "followed a job that never ends");
-            })
-            .unwrap();
-        out
-    }
-
-    fn sha(path: &Path) -> Option<String> {
-        std::fs::read(path)
-            .ok()
-            .map(|b| hex::encode(Sha256::digest(&b)))
-    }
-}
-
-impl Transport for FakeServer {
-    fn run<'a>(
-        &'a self,
-        target: &'a Target,
-        script: &'a str,
-        op: &'static str,
-        _: Duration,
-    ) -> BoxFuture<'a, Result<String, TransportError>> {
-        Box::pin(async move {
-            self.check(target)?;
-            self.ops.lock().unwrap().push(op);
-            Ok(match op {
-                "dbhost.agent.probe" => match Self::sha(&self.agent_path()) {
-                    Some(sum) => format!("x86_64\n{sum}  {}", paths::AGENT),
-                    None => "x86_64".into(),
-                },
-                "dbhost.agent.prepare" => String::new(),
-                "dbhost.agent.hash" => format!(
-                    "{}  {}",
-                    Self::sha(&self.upload_path()).unwrap_or_default(),
-                    paths::AGENT_UPLOAD
-                ),
-                "dbhost.agent.discard" => {
-                    let _ = std::fs::remove_file(self.upload_path());
-                    String::new()
-                }
-                "dbhost.agent.activate" => {
-                    std::fs::rename(self.upload_path(), self.agent_path()).unwrap();
-                    String::new()
-                }
-                _ => String::from_utf8(self.rpc(script)).unwrap(),
-            })
-        })
-    }
-
-    fn upload<'a>(
-        &'a self,
-        target: &'a Target,
-        local: &'a Path,
-        remote: &'static str,
-    ) -> BoxFuture<'a, Result<(), TransportError>> {
-        Box::pin(async move {
-            self.check(target)?;
-            assert_eq!(remote, paths::AGENT_UPLOAD);
-            let mut bytes = std::fs::read(local).unwrap();
-            if self.damage.swap(false, Ordering::SeqCst) {
-                bytes.push(b'!');
-            }
-            std::fs::write(self.upload_path(), bytes).unwrap();
-            Ok(())
-        })
-    }
-
-    fn stream<'a>(
-        &'a self,
-        target: &'a Target,
-        script: &'a str,
-    ) -> BoxFuture<'a, Result<Output, TransportError>> {
-        Box::pin(async move {
-            self.check(target)?;
-            let out = self.rpc(script);
-            let hang = self.hang_after.lock().unwrap().take();
-            let Some(n) = hang else {
-                return Ok(Box::new(BufReader::new(io::Cursor::new(out))) as Output);
-            };
-            let first: Vec<u8> = out
-                .split_inclusive(|b| *b == b'\n')
-                .take(n)
-                .flatten()
-                .copied()
-                .collect();
-            let (mut writer, reader) = tokio::io::duplex(out.len() + 1);
-            writer.write_all(&first).await.unwrap();
-            self.hung.lock().unwrap().push(writer);
-            Ok(Box::new(BufReader::new(reader)) as Output)
-        })
-    }
-}
-
-struct Pinned;
-
-impl Targets for Pinned {
-    fn target(&self, _: i64) -> BoxFuture<'_, Result<Target, String>> {
-        Box::pin(async {
-            Ok(Target {
-                server_uuid: "dbhost-lab".into(),
-                host: "192.0.2.10".into(),
-                port: 22,
-                user: "root".into(),
-                key: PrivateKey::new("key", String::new()),
-                connection_timeout: None,
-                cloudflare_tunnel: false,
-                force_disabled: false,
-                host_key: HostKeyCheck::Pinned {
-                    keys: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA".into(),
-                    enforce: false,
-                },
-            })
-        })
-    }
-}
-
-fn bundle(dir: &Path) -> Bundle {
-    std::fs::write(dir.join("coolify-dbhost-x86_64"), BUILD).unwrap();
-    std::fs::write(
-        dir.join("SHA256SUMS"),
-        format!(
-            "{}  coolify-dbhost-x86_64\n",
-            hex::encode(Sha256::digest(BUILD))
-        ),
-    )
-    .unwrap();
-    Bundle::load(dir).unwrap()
-}
 
 fn fast() -> Timing {
     Timing {
@@ -320,6 +32,7 @@ fn fast() -> Timing {
         backoff: Duration::from_millis(10),
         max_backoff: Duration::from_millis(50),
         max_failures: 3,
+        ping: Duration::from_millis(50),
     }
 }
 
@@ -675,4 +388,360 @@ async fn guards_hold_with_or_without_the_schema() {
     );
     assert_eq!(guard::host_count(db).await.unwrap(), 1);
     test.drop_db().await;
+}
+
+fn enroll_task(values: serde_json::Value) -> Task {
+    let mut task = Task::new(Action::Enroll);
+    task.args.insert("values".into(), values.clone());
+    task.secrets.insert(
+        "ALERT_WEBHOOK_URL",
+        "https://hooks.example.test/very-secret".into(),
+    );
+    task.summary = serde_json::json!({"values": values, "secrets": ["ALERT_WEBHOOK_URL"]});
+    task
+}
+
+fn engines_off() -> serde_json::Value {
+    serde_json::json!({
+        "PUBLIC_HOST": "db.example.com",
+        "MANAGED_MYSQL_ENABLED": "false",
+        "MANAGED_POSTGRES_ENABLED": "false",
+    })
+}
+
+async fn host_state(lab: &Lab) -> Option<String> {
+    records::host_for_server(&lab.test.db, SERVER)
+        .await
+        .unwrap()
+        .map(|h| h.state)
+}
+
+/// The host's state once it is `want`; the end of a task moves it just after the task's record ends.
+async fn host_becomes(lab: &Lab, want: &str) -> Option<String> {
+    for _ in 0..200 {
+        let state = host_state(lab).await;
+        if state.as_deref() == Some(want) {
+            return state;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    host_state(lab).await
+}
+
+#[tokio::test]
+async fn enrollment_hardens_the_server_and_makes_the_host_ready() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert!(matches!(
+        host_state(&lab).await.as_deref(),
+        Some("enrolling" | "ready")
+    ));
+    assert!(guard::is_database_host(&lab.test.db, SERVER).await.unwrap());
+    let done = lab.wait_until_ended(&job.id).await;
+    let lines = lab.messages(&job.id).await;
+    assert_eq!(done.state, JobState::Succeeded, "{lines:#?}");
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    let host = records::host_for_server(&lab.test.db, SERVER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        host.engines,
+        serde_json::json!({"mysql": false, "postgresql": false})
+    );
+
+    let msgs: Vec<&str> = lines.iter().map(|l| l.2.as_str()).collect();
+    assert!(
+        msgs.contains(&"Component 1 of 2 · Server Check"),
+        "{msgs:#?}"
+    );
+    assert!(
+        msgs.contains(&"Component 2 of 2 · Server Hardening"),
+        "{msgs:#?}"
+    );
+    assert_eq!(msgs.last(), Some(&"the database host is set up"));
+    assert!(lines.iter().all(|l| !l.2.contains("very-secret")));
+    assert!(!done.summary.to_string().contains("very-secret"));
+
+    let env = server.host.content(paths::HOST_ENV).unwrap();
+    assert!(env.contains("ALERT_WEBHOOK_URL=https://hooks.example.test/very-secret\n"));
+    assert!(env.contains("FAIL2BAN_IGNORE_IPS=203.0.113.5\n"), "{env}");
+    assert!(server.host.exists("/var/lib/coolify-dbhost/enrolled"));
+    // The lockout guard saw coolify-rs connect again after the firewall and SSH changes: nothing rolled back.
+    assert!(server.host.ran("sshd -t"));
+    assert!(
+        !server
+            .host
+            .exists(&coolify_dbhost_agent::lockout::rolled_back_path())
+    );
+    assert!(!server.host.ran("ufw --force disable"));
+
+    let Err(StartError::Conflict(message)) = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+    else {
+        panic!("a second enrollment")
+    };
+    assert_eq!(message, "This server is already a database host.");
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn a_failed_enrollment_can_start_again() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    server
+        .host
+        .fail("dockerd --validate", "unknown storage driver");
+    let hosts = lab.hosts(&server, fast());
+
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(lab.wait_until_ended(&job.id).await.state, JobState::Failed);
+    assert_eq!(host_becomes(&lab, "error").await.as_deref(), Some("error"));
+    assert!(!server.host.exists("/var/lib/coolify-dbhost/enrolled"));
+    // Still a database host for the guards: the server was changed.
+    assert!(guard::is_database_host(&lab.test.db, SERVER).await.unwrap());
+
+    server
+        .host
+        .answer("dockerd --validate", 0, "configuration OK");
+    let again = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&again.id).await.state,
+        JobState::Succeeded
+    );
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn without_a_new_connection_the_ssh_change_rolls_back() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    server.host.reconnects.store(false, Ordering::SeqCst);
+    let hosts = lab.hosts(&server, fast());
+
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(lab.wait_until_ended(&job.id).await.state, JobState::Failed);
+    let lines = lab.messages(&job.id).await;
+    assert!(
+        lines.iter().any(|l| l.2
+            == "coolify-rs could not connect again within 120 seconds after the firewall change; the previous firewall settings are back"),
+        "{lines:#?}"
+    );
+    assert_eq!(host_becomes(&lab, "error").await.as_deref(), Some("error"));
+    assert!(server.host.ran("ufw --force disable"));
+    assert!(
+        server
+            .host
+            .exists(&coolify_dbhost_agent::lockout::rolled_back_path())
+    );
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn coolify_rs_keeps_connecting_while_a_change_of_ssh_runs() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    lab.wait_until_ended(&job.id).await;
+
+    let pings = || {
+        server
+            .ops
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|op| **op == "dbhost.agent_info")
+            .count()
+    };
+    // The stream stops after one event and stays silent until the read times out.
+    *server.hang_after.lock().unwrap() = Some(1);
+    let slow = lab.hosts(
+        &server,
+        Timing {
+            read_timeout: Duration::from_millis(600),
+            ..fast()
+        },
+    );
+    let before = pings();
+    let mut task = Task::new(Action::Module);
+    task.args.insert("module".into(), "harden".into());
+    let job = slow.start(&actor(), SERVER, task).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(pings() >= before + 3, "{} pings", pings() - before);
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    let after = pings();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(pings(), after, "the pings end with the task");
+
+    // A preflight changes nothing on the server: no pings.
+    let job = slow.start_preflight(&actor(), SERVER).await.unwrap();
+    lab.wait_until_ended(&job.id).await;
+    let after = pings();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(pings(), after);
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn settings_change_the_hosts_env_and_reads_keep_their_last_answer() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+
+    let mut task = Task::new(Action::SettingsSet);
+    task.args.insert(
+        "values".into(),
+        serde_json::json!({"MYSQL_TRUSTED_SOURCES": "198.51.100.0/24"}),
+    );
+    let job = hosts.start(&actor(), SERVER, task).await.unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    assert!(
+        server
+            .host
+            .content(paths::HOST_ENV)
+            .unwrap()
+            .contains("MYSQL_TRUSTED_SOURCES=198.51.100.0/24\n")
+    );
+
+    let read = Request::new(coolify_dbhost_control::service::new_id(), Action::Settings);
+    let live = hosts.observe(SERVER, "settings", &read).await.unwrap();
+    assert!(live.live);
+    assert_eq!(
+        live.data["values"]["MYSQL_TRUSTED_SOURCES"],
+        "198.51.100.0/24"
+    );
+    assert_eq!(
+        live.data["values"]["ALERT_WEBHOOK_URL"],
+        serde_json::json!({"set": true})
+    );
+
+    server.down.store(true, Ordering::SeqCst);
+    let old = hosts.observe(SERVER, "settings", &read).await.unwrap();
+    assert!(!old.live);
+    assert_eq!(old.data, live.data);
+    assert_eq!(
+        old.error.as_deref(),
+        Some("ssh: connect to host 192.0.2.10 port 22: Connection refused")
+    );
+    assert_eq!(host_state(&lab).await.as_deref(), Some("degraded"));
+    // Nothing kept for this one: the error answers.
+    let capacity = Request::new(coolify_dbhost_control::service::new_id(), Action::Capacity);
+    assert!(hosts.observe(SERVER, "capacity", &capacity).await.is_err());
+
+    server.down.store(false, Ordering::SeqCst);
+    assert!(hosts.observe(SERVER, "settings", &read).await.unwrap().live);
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn writes_need_the_agent_this_coolify_rs_ships() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    lab.wait_until_ended(&job.id).await;
+
+    std::fs::write(server.agent_path(), b"another build").unwrap();
+    let mut task = Task::new(Action::Module);
+    task.args.insert("module".into(), "harden".into());
+    let job = hosts.start(&actor(), SERVER, task).await.unwrap();
+    assert_eq!(lab.wait_until_ended(&job.id).await.state, JobState::Failed);
+    assert_eq!(
+        lab.messages(&job.id).await.last().unwrap(),
+        &agent_line(
+            Level::Error,
+            "The agent on this server is not the build this coolify-rs ships. Run the server check again to update it."
+        )
+    );
+    assert_eq!(
+        std::fs::read(server.agent_path()).unwrap(),
+        b"another build"
+    );
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn an_enrollment_starts_once_and_again_only_after_it_failed() {
+    let lab = Lab::new().await;
+    let db = &lab.test.db;
+    let engines = serde_json::json!({});
+    let first = records::begin_enrollment(db, "h1", SERVER, 0, Some(1), &engines)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (first.uuid.as_str(), first.state.as_str()),
+        ("h1", "enrolling")
+    );
+    assert!(
+        records::begin_enrollment(db, "h2", SERVER, 0, Some(1), &engines)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        records::move_host(db, SERVER, &["enrolling"], "error")
+            .await
+            .unwrap()
+    );
+    // Another team never takes over the host of a server.
+    assert!(
+        records::begin_enrollment(db, "h3", SERVER, 9, Some(1), &engines)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let again = records::begin_enrollment(db, "h4", SERVER, 0, Some(2), &engines)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (again.uuid.as_str(), again.state.as_str()),
+        ("h1", "enrolling")
+    );
+    assert!(
+        !records::move_host(db, SERVER, &["ready"], "degraded")
+            .await
+            .unwrap()
+    );
+    lab.test.drop_db().await;
 }

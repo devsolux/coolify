@@ -1,0 +1,4 @@
+# Managed by coolify-dbhost.
+# Acts when less than 4% of the memory is available and more than 60% of the swap is used: long before the kernel does,
+# and while SSH still answers. Database servers are never chosen; a runaway helper container or tool is.
+EARLYOOM_ARGS="-r 3600 -m 4,2 -s 40,20 --avoid '^(systemd|init|sshd|dockerd|containerd|containerd-shim|runc|earlyoom|chronyd|mysqld|postgres|redis-server|valkey-server)$' --prefer '^(restic|pgbackrest|mysqldump|pg_dump)$'"

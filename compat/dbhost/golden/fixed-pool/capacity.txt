@@ -1,0 +1,15 @@
+Server: 7923 MB RAM, 4 vCPU, 150 GB disk
+
+Memory
+  System, Docker, SSH, health checks                          600 MB
+  Managed MySQL (buffer pool 2816 MB)                        3166 MB
+  Managed PostgreSQL (shared_buffers 792 MB, 50 connections)   1342 MB
+  File cache for both                                         792 MB
+  Left for Redis                                             2023 MB
+  Redis with the default limit of 256 MB                        7
+
+Disk
+  System, images and swap                                      12 GB
+  Kept free (20%)                                              30 GB
+  Backups of the last 14 days on this server                    0 GB
+  Left for the data of all databases, WAL and binary logs     108 GB

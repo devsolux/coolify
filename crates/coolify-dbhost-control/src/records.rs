@@ -370,3 +370,149 @@ pub async fn host_for_server(db: &Db, server_id: i64) -> Result<Option<Host>, sq
     .map(host)
     .transpose()
 }
+
+/// The states of a database host.
+pub mod host_state {
+    /// Enrollment started and has not succeeded.
+    pub const ENROLLING: &str = "enrolling";
+    pub const READY: &str = "ready";
+    /// coolify-rs cannot reach the host; the host itself keeps working.
+    pub const DEGRADED: &str = "degraded";
+    /// Enrollment failed. Enrolling again starts over.
+    pub const ERROR: &str = "error";
+}
+
+/// Starts the enrollment of a server: a new host, or one whose enrollment failed. `None` when the server is a
+/// database host in any other state, which a check and an insert in one statement decide.
+pub async fn begin_enrollment(
+    db: &Db,
+    uuid: &str,
+    server_id: i64,
+    team_id: i64,
+    user_id: Option<i64>,
+    engines: &Value,
+) -> Result<Option<Host>, sqlx::Error> {
+    sqlx::query(&format!(
+        "INSERT INTO coolify_rs_dbhosts.hosts (uuid, server_id, team_id, state, engines, enrolled_by) \
+         VALUES ($1, $2, $3, 'enrolling', $4, $5) \
+         ON CONFLICT (server_id) DO UPDATE SET state = 'enrolling', engines = EXCLUDED.engines, \
+         enrolled_by = EXCLUDED.enrolled_by, updated_at = now() \
+         WHERE coolify_rs_dbhosts.hosts.state = 'error' AND coolify_rs_dbhosts.hosts.team_id = EXCLUDED.team_id \
+         RETURNING {HOST_COLUMNS}"
+    ))
+    .bind(uuid)
+    .bind(server_id)
+    .bind(team_id)
+    .bind(engines)
+    .bind(user_id)
+    .fetch_optional(db.pool())
+    .await?
+    .as_ref()
+    .map(host)
+    .transpose()
+}
+
+/// Moves the server's host from one of `from` to `to`; returns whether it moved.
+pub async fn move_host(
+    db: &Db,
+    server_id: i64,
+    from: &[&str],
+    to: &str,
+) -> Result<bool, sqlx::Error> {
+    let from: Vec<String> = from.iter().map(|s| (*s).to_owned()).collect();
+    Ok(sqlx::query(
+        "UPDATE coolify_rs_dbhosts.hosts SET state = $3, updated_at = now() \
+         WHERE server_id = $1 AND state = ANY($2)",
+    )
+    .bind(server_id)
+    .bind(&from)
+    .bind(to)
+    .execute(db.pool())
+    .await?
+    .rows_affected()
+        > 0)
+}
+
+/// Records the SHA-256 of the agent installed on the server's host.
+pub async fn set_agent(db: &Db, server_id: i64, sha256: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE coolify_rs_dbhosts.hosts SET agent_sha256 = $2, updated_at = now() WHERE server_id = $1",
+    )
+    .bind(server_id)
+    .bind(sha256)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// What coolify-rs last read from a host, and when.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Observation {
+    pub payload: Option<Value>,
+    pub error: Option<String>,
+    pub observed_at: DateTime<Utc>,
+}
+
+/// Replaces an observation with what was read now.
+pub async fn observe(
+    db: &Db,
+    server_id: i64,
+    kind: &str,
+    payload: &Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO coolify_rs_dbhosts.observations (server_id, kind, payload, error, observed_at) \
+         VALUES ($1, $2, $3, NULL, now()) \
+         ON CONFLICT (server_id, kind) DO UPDATE SET payload = EXCLUDED.payload, error = NULL, \
+         observed_at = EXCLUDED.observed_at",
+    )
+    .bind(server_id)
+    .bind(kind)
+    .bind(payload)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// Records why a read failed, keeping the last payload and its time.
+pub async fn observe_error(
+    db: &Db,
+    server_id: i64,
+    kind: &str,
+    error: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO coolify_rs_dbhosts.observations (server_id, kind, payload, error, observed_at) \
+         VALUES ($1, $2, NULL, $3, now()) \
+         ON CONFLICT (server_id, kind) DO UPDATE SET error = EXCLUDED.error",
+    )
+    .bind(server_id)
+    .bind(kind)
+    .bind(error)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+pub async fn observation(
+    db: &Db,
+    server_id: i64,
+    kind: &str,
+) -> Result<Option<Observation>, sqlx::Error> {
+    sqlx::query(
+        "SELECT payload, error, observed_at FROM coolify_rs_dbhosts.observations \
+         WHERE server_id = $1 AND kind = $2",
+    )
+    .bind(server_id)
+    .bind(kind)
+    .fetch_optional(db.pool())
+    .await?
+    .map(|row| {
+        Ok(Observation {
+            payload: row.try_get("payload")?,
+            error: row.try_get("error")?,
+            observed_at: row.try_get("observed_at")?,
+        })
+    })
+    .transpose()
+}

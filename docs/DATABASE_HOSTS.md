@@ -4,9 +4,9 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 `coolify-dbhost`, on the server and drives it from the web UI. The design is in
 [ADR 0016](decisions/0016-database-hosts.md). Coolify has no database hosts: everything on this page is coolify-rs's own.
 
-**Status: in development, off by default.** This release has the foundation: installing the agent, checking a
-server, and the tasks with their logs. Enrolling a host, its configuration and the databases come in later
-milestones. Until then, no server becomes a database host.
+**Status: in development, off by default.** A server can be checked, set up and hardened as a database host, and
+its settings and firewall changed from the web UI. The agent cannot set up the database engines, backups or health
+checks yet: their settings are kept, and the setup leaves them off.
 
 ## Switching it on
 
@@ -38,7 +38,7 @@ applies:
 
 | Requirement | Message when it does not hold |
 |---|---|
-| Not a database host yet | It is already a database host. |
+| Not a database host yet (a host whose setup failed may be set up again) | It is already a database host. |
 | Not the server coolify-rs runs on | It runs coolify-rs. A database host needs a server of its own. |
 | Not transferred to another team | It was transferred to another team. |
 | SSH user `root` | Its SSH user is not root. A database host is managed as root. |
@@ -72,6 +72,101 @@ The check runs as a task:
 
 The check is a task on the server, run by systemd, so it keeps running if the page is closed or coolify-rs restarts.
 The server's menu has **Database Host → Activity**, where every task is listed with its log.
+
+## Setting up a host
+
+**New Database Host** has five steps, and nothing on the server changes before the last:
+
+1. **Server**: a qualifying server of the team.
+2. **Check**: the server check above.
+3. **Configure**: the settings, grouped as Access, Engines, Backups, Alerts, Host and Advanced. The form comes from
+   the server (`GET /ui/database-hosts/form`). A server that matches a profile in `deploy/` (the same vCPU count,
+   RAM within 3% and disk within 5%) starts from that profile's recommended settings, without the components this
+   agent cannot set up. As you type, coolify-rs checks the shape of the values and the agent checks the rest with the
+   server's hardware and coolify-rs's address as the server sees it. Its messages show at the fields, and the
+   capacity plan beside the form follows the settings.
+4. **Review**: the components the setup runs, in order; a warning when backups are off or the plan is tight; the
+   settings that differ from the defaults (secrets only say "Set"); and the user's password.
+5. **Set Up**: one task, `enroll`. The agent writes `/etc/coolify-dbhost/host.env` (mode 0600), then runs the server
+   check again with the settings and the server hardening. The host is Enrolling while it runs, then Ready, or Error
+   when it fails. A host in Error can be set up again with the same or changed settings.
+
+coolify-rs's own address is always kept in `SSH_ALLOWED_CIDRS` when the list is not empty, so the setup cannot shut
+coolify-rs out.
+
+## Server hardening
+
+The hardening is database-deployer's module 01, in its order:
+
+1. a check that coolify-rs's address keeps SSH access;
+2. packages, the runtime directories, the clock (chrony and the time zone) and automatic security updates;
+3. telemetry off, sysctl settings, swap;
+4. ufw, then the port guard for Docker (below);
+5. earlyoom, which stops a runaway helper before the kernel does and never chooses `mysqld`, `postgres`,
+   `redis-server`, `valkey-server`, Docker, SSH or systemd; transparent huge pages off;
+6. Docker Engine with coolify-dbhost's `daemon.json`, the registry login, and the images the host will use;
+7. fail2ban, which never blocks coolify-rs's address, then sshd: keys only, and only when the server has an
+   administrator key (otherwise the login methods stay as they are and the log says why);
+8. journald's size limits.
+
+The ufw and sshd changes are under the lockout guard.
+
+## The lockout guard
+
+Before the hardening changes ufw or sshd, the agent saves their files and starts a systemd timer that puts them back
+after 120 seconds. After the change the task waits for coolify-rs to open a new connection: every `rpc` confirms
+the change. While an `enroll`, `module` or `settings_set` task runs, coolify-rs calls the agent every 20 seconds for
+that reason. Without a confirmation the task puts the files back itself and fails, and if the task dies, the timer
+does it. The Overview then says which change was undone, until the next hardening succeeds.
+
+## The host's pages
+
+The server menu's **Database Host** has, for a host:
+
+- **Overview**: what needs attention first (a change the lockout guard undid, a restart the updates need, backups
+  off, figures that are not live), then memory, disk, load and uptime, the capacity plan, and the port guard.
+- **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
+  it says it is set, and can be replaced or removed. As you type, the agent says which components a save runs again.
+  **Save** runs them as one task (`settings_set`). **Run Again** runs one component with the saved settings.
+- **Firewall**: the port guard for IPv4 and IPv6, who may reach each engine (changed in Settings), the rules added
+  here, and every port a container publishes with who can reach it. **Add Rule** opens a published port to a list of
+  addresses or networks; **Close Port** removes its rules. Both are tasks.
+- **Activity**: every task with its log.
+
+Members see these pages; owners and admins change them. coolify-rs stores every reading. When the server cannot be
+reached, the pages show the last reading and its age, and nothing can be changed.
+
+## The port guard
+
+Docker publishes container ports in its own iptables chains, past ufw. The guard (`coolify-dbhost-firewall.service`)
+adds a chain to `DOCKER-USER`, for IPv4 and IPv6, that drops new connections to published ports from outside, except
+through the trusted interfaces (`FIREWALL_TRUSTED_INTERFACES`), from the engines' allowed addresses, and from the
+rules added on the Firewall page (`/etc/coolify-dbhost/firewall.rules`). Docker does not start without the guard,
+and every Docker start applies it again.
+
+## The agent on the server
+
+An operator with SSH access can use the agent directly, as root:
+
+| Command | What it does |
+|---|---|
+| `coolify-dbhost version` | The version and protocol. |
+| `coolify-dbhost preflight` | The server check with the current settings; changes nothing. |
+| `coolify-dbhost deploy <component>` | Runs a component again (`preflight`, `harden`). |
+| `coolify-dbhost capacity [--json]` | The memory and disk plan. |
+| `coolify-dbhost firewall list` | Published ports and who can reach them. |
+| `coolify-dbhost firewall allow PORT[/udp] SOURCE...`, `deny PORT[/udp]` | Opens or closes a published port. |
+| `coolify-dbhost firewall apply`, `status`, `remove` | The port guard. |
+| `coolify-dbhost job list`, `job status <id>` | The tasks and their logs. |
+| `coolify-dbhost lockout rollback` | Puts back SSH and firewall settings nobody confirmed (the timer runs it). |
+
+## Generated configuration
+
+The agent writes `my.cnf`, `postgresql.conf` and the capacity plan exactly as database-deployer's generators do.
+`crates/coolify-dbhost/tests/golden.rs` compares them byte for byte with the files in `compat/dbhost/golden/`.
+`compat/dbhost/regen-golden.sh <database-deployer checkout>` writes those files again with the deployer's own
+generators. It runs them in an Ubuntu 24.04 container without network, from a copy of the checkout's `lib/` and
+`scripts/` only, never its `.env`.
 
 ## Tasks
 
@@ -114,13 +209,27 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 
 | Endpoint | Who | Answer |
 |---|---|---|
-| `GET /ui/database-hosts/nav` | members | `{enabled, admin}` |
+| `GET /ui/database-hosts/nav` | members | `{enabled, admin, servers}`: `servers` are the uuids of the team's hosts |
 | `GET /ui/database-hosts` | members | `{hosts: [...], admin}` |
 | `GET /ui/database-hosts/eligible-servers` | owners and admins | `{servers: [{uuid, name, ip, eligible, reasons}]}` |
 | `POST /ui/database-hosts/preflight` `{server}` | owners and admins | 202 `{job}`. 422 with `reasons` if the server does not qualify, 409 at 10 unfinished tasks, 503 without agent builds |
 | `GET /ui/database-hosts/{server}/status` | members | `{host, eligible, reasons, admin}` |
 | `GET /ui/database-hosts/{server}/jobs?page=` | members | `{jobs, total, page, per_page}` (20 per page, newest first) |
 | `GET /ui/database-hosts/{server}/jobs/{id}?after=` | members | `{job, lines, next}`: up to 500 log lines after line `after` |
+| `GET /ui/database-hosts/form` | members | `{groups, fields}`: the settings form |
+| `GET /ui/database-hosts/setup?server=` | owners and admins | `{facts, available, client, profile, values}`: the starting values of step 3 |
+| `POST /ui/database-hosts/check` `{server, values, secrets}` | owners and admins | `{ok, changed, modules, resolved, capacity}`, or 422 with `errors` by key |
+| `POST /ui/database-hosts` `{server, values, secrets, password}` | owners and admins | 202 `{job}`. 422 for a wrong password or invalid settings, 409 when the server is a host already |
+| `GET /ui/database-hosts/{server}/overview`, `/capacity`, `/settings`, `/firewall` | members | `{data, observed_at, live, error, host, admin}`. 404 for a server that is not a host, 502 when the server cannot be reached and nothing was read before |
+| `POST /ui/database-hosts/{server}/settings/check` `{values, remove, secrets}` | owners and admins | As `check`, for a change of a host |
+| `PATCH /ui/database-hosts/{server}/settings` `{values, remove, secrets}` | owners and admins | 202 `{job}` |
+| `POST /ui/database-hosts/{server}/modules/{module}` | owners and admins | 202 `{job}` |
+| `GET /ui/database-hosts/{server}/firewall/servers` | owners and admins | `{servers}`: the team's other servers, for "Allow Servers" |
+| `POST`, `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` | owners and admins | 202 `{job}` |
+
+A write to a host that is not Ready or Degraded answers 409. A write while the installed agent is not the build
+coolify-rs ships fails and asks to run the server check, which updates it. Secrets go to the agent apart from the
+other settings and are never stored or logged by coolify-rs.
 
 ## What coolify-rs stores
 

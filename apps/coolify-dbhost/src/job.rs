@@ -1,17 +1,35 @@
 //! `coolify-dbhost job run <id>`: what the job's systemd unit runs.
 
 use std::io;
+use std::net::IpAddr;
 
 use chrono::Utc;
+use coolify_dbhost::config::{Config, KEYS, Module};
 use coolify_dbhost::jobs::JobState;
-use coolify_dbhost::protocol::Action;
+use coolify_dbhost::paths;
+use coolify_dbhost::protocol::{Action, Request};
+use coolify_dbhost::settings::{Mode, Proposal};
 
 use crate::host::Host;
 use crate::log::{JobLog, Sink as _};
 use crate::store::Store;
+use crate::{firewall, harden, lock, ops, settings};
+
+/// The argument `rpc` sets from the connection's `SSH_CONNECTION`, which systemd-run does not pass on.
+pub const SSH_CONNECTION_ARG: &str = "ssh_connection";
 
 /// Runs a queued job to its end and records the outcome. Returns the final state.
 pub fn run(store: &Store, host: &dyn Host, id: &str) -> io::Result<JobState> {
+    run_with_lock(store, host, id, paths::SETUP_LOCK)
+}
+
+/// [`run`] with the setup lock at `setup_lock`.
+pub fn run_with_lock(
+    store: &Store,
+    host: &dyn Host,
+    id: &str,
+    setup_lock: &str,
+) -> io::Result<JobState> {
     let mut status = store
         .status(id)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such job"))?;
@@ -26,22 +44,34 @@ pub fn run(store: &Store, host: &dyn Host, id: &str) -> io::Result<JobState> {
     status.started_at = Some(Utc::now());
     store.save(&status)?;
 
-    let component = match request.action {
-        Action::Preflight => crate::preflight::COMPONENT,
-        _ => "agent",
+    // Every secret the job could print: the request's, and those of the settings on the server.
+    let mut secrets: Vec<String> = request
+        .secrets
+        .keys()
+        .filter_map(|k| request.secrets.get(k).map(str::to_owned))
+        .collect();
+    if let Ok(env) = settings::read(host) {
+        secrets.extend(
+            KEYS.iter()
+                .filter(|k| k.secret)
+                .filter_map(|k| env.get(k.name).map(str::to_owned)),
+        );
+    }
+    let log = JobLog::new(store, id, component(request.action, &request)).redacting(secrets);
+    let started = status.clone();
+    let set_state = |state: JobState| {
+        let mut s = started.clone();
+        s.state = state;
+        let _ = store.save(&s);
     };
-    let log = JobLog {
-        store,
-        id,
-        component,
-    };
-    let outcome = match request.action {
-        Action::Preflight => crate::preflight::run(host, &log),
-        other => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} is not a job", other.as_str()),
-        )),
-    };
+    let outcome = Job {
+        host,
+        log: &log,
+        request: &request,
+        set_state: &set_state,
+        setup_lock,
+    }
+    .run();
     let passed = match outcome {
         Ok(passed) => passed,
         Err(e) => {
@@ -58,4 +88,226 @@ pub fn run(store: &Store, host: &dyn Host, id: &str) -> io::Result<JobState> {
     status.finished_at = Some(Utc::now());
     store.save(&status)?;
     Ok(status.state)
+}
+
+fn component(action: Action, request: &Request) -> &'static str {
+    match action {
+        Action::Preflight => crate::preflight::COMPONENT,
+        Action::FirewallAllow | Action::FirewallDeny => firewall::COMPONENT,
+        Action::Module => match request.str_arg("module").ok().and_then(Module::parse) {
+            Some(Module::Harden) => harden::COMPONENT,
+            Some(Module::Preflight) => crate::preflight::COMPONENT,
+            _ => "setup",
+        },
+        Action::SettingsSet => "settings",
+        _ => "setup",
+    }
+}
+
+fn module_component(m: Module) -> &'static str {
+    match m {
+        Module::Preflight => crate::preflight::COMPONENT,
+        Module::Harden => harden::COMPONENT,
+        Module::Mysql => "mysql",
+        Module::Postgresql => "postgresql",
+        Module::Redis => "redis",
+        Module::Backups => "backup",
+        Module::Monitoring => "monitoring",
+    }
+}
+
+struct Job<'a> {
+    host: &'a dyn Host,
+    log: &'a JobLog<'a>,
+    request: &'a Request,
+    /// Records `waiting` while a lock is taken, and `running` again once the job has it.
+    set_state: &'a dyn Fn(JobState),
+    setup_lock: &'a str,
+}
+
+impl Job<'_> {
+    fn ssh_connection(&self) -> Option<&str> {
+        self.request
+            .args
+            .get(SSH_CONNECTION_ARG)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    }
+
+    fn client(&self) -> Option<IpAddr> {
+        ops::client(self.ssh_connection())
+    }
+
+    fn setup_lock(&self) -> io::Result<lock::Held> {
+        let mut waited = false;
+        let held = lock::acquire(self.setup_lock, lock::MAX_WAIT, &mut || {
+            waited = true;
+            (self.set_state)(JobState::Waiting);
+            let _ = self.log.info("waiting for another task to finish");
+        })?;
+        if waited {
+            (self.set_state)(JobState::Running);
+        }
+        Ok(held)
+    }
+
+    fn proposal(&self, mode: Mode) -> io::Result<Proposal> {
+        match ops::proposal(self.host, self.request, mode, self.client()) {
+            Ok((p, _)) => Ok(p),
+            Err(Ok(problems)) => {
+                for p in &problems {
+                    self.log.error(&p.message)?;
+                }
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    coolify_dbhost::config::summary(&problems),
+                ))
+            }
+            Err(Err(e)) => Err(io::Error::other(e.message)),
+        }
+    }
+
+    fn run(&self) -> io::Result<bool> {
+        match self.request.action {
+            Action::Preflight => {
+                let config = if self.request.args.contains_key("values") {
+                    Some(self.proposal(Mode::Enroll)?.config)
+                } else if settings::exists(self.host) {
+                    Some(settings::load(self.host)?.1)
+                } else {
+                    None
+                };
+                crate::preflight::run(self.host, self.log, config.as_ref())
+            }
+            Action::Enroll => {
+                let _held = self.setup_lock()?;
+                if ops::enrolled(self.host) {
+                    return Err(io::Error::other(
+                        "this server is already a database host; change its settings instead",
+                    ));
+                }
+                let p = self.proposal(Mode::Enroll)?;
+                settings::write(self.host, &p.env)?;
+                self.log.ok(&format!("wrote {}", paths::HOST_ENV))?;
+                let modules: Vec<Module> = Module::ALL
+                    .into_iter()
+                    .filter(|m| ops::available(*m))
+                    .collect();
+                if !self.run_modules(&modules, &p.config)? {
+                    return Ok(false);
+                }
+                self.host.create_dir(paths::STATE_DIR, 0o700)?;
+                self.host.write_file(
+                    &ops::enrolled_marker(),
+                    Utc::now().to_rfc3339().as_bytes(),
+                    0o600,
+                )?;
+                self.log.step("Result")?;
+                self.log.ok("the database host is set up")?;
+                Ok(true)
+            }
+            Action::SettingsSet => {
+                let _held = self.setup_lock()?;
+                let p = self.proposal(Mode::Settings)?;
+                settings::write(self.host, &p.env)?;
+                self.log.ok(&if p.changed.is_empty() {
+                    "nothing changed".to_owned()
+                } else {
+                    format!("saved: {}", p.changed.join(", "))
+                })?;
+                let (run, skipped): (Vec<Module>, Vec<Module>) =
+                    p.modules.iter().partition(|m| ops::available(**m));
+                for m in skipped {
+                    self.log.info(&format!(
+                        "{} is not set up on this server; the change applies when it is",
+                        m.title()
+                    ))?;
+                }
+                if !self.run_modules(&run, &p.config)? {
+                    return Ok(false);
+                }
+                // The engines' allowed addresses live in the port guard.
+                if self
+                    .host
+                    .exists(&format!("/etc/systemd/system/{}", harden::FIREWALL_UNIT))
+                {
+                    firewall::apply(
+                        self.host,
+                        &self.log.component(firewall::COMPONENT),
+                        &p.config,
+                    )?;
+                }
+                Ok(true)
+            }
+            Action::Module => {
+                let module = self
+                    .request
+                    .str_arg("module")
+                    .ok()
+                    .and_then(Module::parse)
+                    .filter(|m| ops::available(*m))
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "not a component of this agent")
+                    })?;
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                self.run_modules(&[module], &config)
+            }
+            Action::FirewallAllow | Action::FirewallDeny => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let port = self
+                    .request
+                    .str_arg("port")
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.message))?;
+                if self.request.action == Action::FirewallAllow {
+                    let sources = ops::sources_arg(self.request)
+                        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.message))?;
+                    let refs: Vec<&str> = sources.iter().map(String::as_str).collect();
+                    firewall::allow(self.host, self.log, &config, port, &refs)?;
+                } else {
+                    firewall::deny(self.host, self.log, &config, port)?;
+                }
+                Ok(true)
+            }
+            other => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is not a job", other.as_str()),
+            )),
+        }
+    }
+
+    /// Runs components in order, each under its own name, with "Component 2 of 3" progress.
+    fn run_modules(&self, modules: &[Module], config: &Config) -> io::Result<bool> {
+        let total = u32::try_from(modules.len()).unwrap_or(u32::MAX);
+        for (i, m) in modules.iter().enumerate() {
+            let log = self.log.component(module_component(*m));
+            let done = u32::try_from(i).unwrap_or(0);
+            log.progress(
+                &format!("Component {} of {total} · {}", done + 1, m.title()),
+                done,
+                total,
+            )?;
+            let passed = match m {
+                Module::Preflight => crate::preflight::run(self.host, &log, Some(config))?,
+                Module::Harden => harden::run(&harden::Ctx {
+                    host: self.host,
+                    log: &log,
+                    config,
+                    ssh_connection: self.ssh_connection(),
+                    job: log.id,
+                })?,
+                other => {
+                    return Err(io::Error::other(format!(
+                        "this agent cannot set up {}",
+                        other.title()
+                    )));
+                }
+            };
+            if !passed {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }

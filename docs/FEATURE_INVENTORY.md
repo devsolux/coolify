@@ -139,8 +139,12 @@ No upstream counterpart: ADR 0016, [DATABASE_HOSTS.md](DATABASE_HOSTS.md). Behin
 | Install and update of the agent with the SHA-256 checked on the server | implemented | `preflight_installs_the_agent_and_copies_the_hosts_log`, `a_damaged_upload_replaces_nothing` |
 | Task records, following, resume after a restart | implemented | `crates/coolify-dbhost-control/tests/tasks.rs` |
 | Eligibility, placement, proxy, delete and transfer guards | implemented | `crates/coolify-api/tests/database_hosts.rs` |
-| Pages: Database Hosts, New Database Host, the server's Database Host and Activity | implemented | `ui_database_hosts.rs` endpoints tested; pages checked in a local instance |
-| Enrollment, configuration, engines, backups, restores, health | not started | — |
+| Settings: the keys, their rules, the capacity plan, `my.cnf` and `postgresql.conf` | implemented | `crates/coolify-dbhost` tests; `tests/golden.rs` against database-deployer's generators |
+| Enrollment: `host.env`, server check with the settings, server hardening, lockout guard, port guard | implemented; not yet run on a lab host | `apps/coolify-dbhost` tests; `enrollment_hardens_the_server_and_makes_the_host_ready` and the other `tasks.rs` tests |
+| Settings, firewall rules and components run again, as tasks | implemented | `tasks.rs`; `a_server_is_checked_enrolled_and_configured` |
+| Profiles from `deploy/` (Zenyx Cloud 8) | implemented | `tests/profiles.rs` checks them against each `profile.toml` |
+| Pages: Database Hosts, New Database Host (five steps), the host's Overview, Settings, Firewall and Activity | implemented | `ui_database_hosts.rs` endpoints tested; pages checked in a local instance with the agent's answers stubbed |
+| Engines, projects, backups, restores, health checks | not started | — |
 
 ## Deploy stream
 

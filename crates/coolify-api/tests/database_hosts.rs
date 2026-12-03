@@ -76,6 +76,42 @@ async fn switched_off_every_route_is_not_found_and_nothing_is_created() {
         ),
         ("GET", "/ui/database-hosts/ready/status", None),
         ("GET", "/ui/database-hosts/ready/jobs", None),
+        (
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "ready"})),
+        ),
+        (
+            "POST",
+            "/ui/database-hosts",
+            Some(json!({"server": "ready"})),
+        ),
+        ("GET", "/ui/database-hosts/ready/overview", None),
+        ("GET", "/ui/database-hosts/ready/capacity", None),
+        ("GET", "/ui/database-hosts/ready/settings", None),
+        (
+            "PATCH",
+            "/ui/database-hosts/ready/settings",
+            Some(json!({})),
+        ),
+        (
+            "POST",
+            "/ui/database-hosts/ready/settings/check",
+            Some(json!({})),
+        ),
+        ("POST", "/ui/database-hosts/ready/modules/harden", None),
+        ("GET", "/ui/database-hosts/ready/firewall", None),
+        ("GET", "/ui/database-hosts/ready/firewall/servers", None),
+        (
+            "POST",
+            "/ui/database-hosts/ready/firewall/rules",
+            Some(json!({"port": 26379})),
+        ),
+        (
+            "DELETE",
+            "/ui/database-hosts/ready/firewall/rules",
+            Some(json!({"port": 26379})),
+        ),
     ] {
         let r = alice.send(method, path, body).await;
         assert_eq!(r.status, 404, "{method} {path}: {}", r.body);
@@ -95,10 +131,13 @@ async fn eligibility_names_what_keeps_a_server_from_becoming_a_host() {
     let bob = Ui::login(&h, "bob@example.test").await;
 
     let nav = alice.send("GET", "/ui/database-hosts/nav", None).await;
-    assert_eq!(nav.json(), json!({"enabled": true, "admin": true}));
+    assert_eq!(
+        nav.json(),
+        json!({"enabled": true, "admin": true, "servers": []})
+    );
     assert_eq!(
         bob.send("GET", "/ui/database-hosts/nav", None).await.json(),
-        json!({"enabled": true, "admin": false})
+        json!({"enabled": true, "admin": false, "servers": []})
     );
     assert_eq!(
         alice.send("GET", "/ui/database-hosts", None).await.json(),
@@ -155,7 +194,49 @@ async fn eligibility_names_what_keeps_a_server_from_becoming_a_host() {
         .send("GET", "/ui/database-hosts/ready/status", None)
         .await;
     assert_eq!(r.status, 404, "{}", r.body);
+
+    // A host whose setup failed can be set up again; a host that is set up cannot.
+    coolify_dbhost_control::schema::migrate(&h.tdb.db)
+        .await
+        .unwrap();
+    exec(
+        &h,
+        "INSERT INTO coolify_rs_dbhosts.hosts (uuid, server_id, team_id, state) \
+         VALUES ('host-1', 900, 1, 'error')",
+    )
+    .await;
+    let ready = first_candidate(&alice).await;
+    assert_eq!(
+        (ready["uuid"].as_str(), ready["eligible"].as_bool()),
+        (Some("ready"), Some(true))
+    );
+    assert_eq!(
+        alice
+            .send("GET", "/ui/database-hosts/nav", None)
+            .await
+            .json()["servers"],
+        json!(["ready"])
+    );
+    exec(&h, "UPDATE coolify_rs_dbhosts.hosts SET state = 'ready'").await;
+    let ready = first_candidate(&alice).await;
+    assert_eq!(ready["eligible"], false);
+    assert_eq!(ready["reasons"][0]["code"], "enrolled");
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/preflight",
+            Some(json!({"server": "ready"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
     h.finish().await;
+}
+
+async fn first_candidate(ui: &Ui<'_>) -> Value {
+    ui.send("GET", "/ui/database-hosts/eligible-servers", None)
+        .await
+        .json()["servers"][0]
+        .clone()
 }
 
 #[tokio::test]
@@ -535,5 +616,394 @@ async fn docker_cleanup_keeps_volumes_and_networks_of_a_database_host() {
     );
     // Only dangling images go: the images the agent pulled carry no Coolify label.
     assert!(!sent.contains("docker images --digests"), "{sent}");
+    h.finish().await;
+}
+
+/// Waits until the task on `server` ends and answers it with its lines.
+async fn finished(ui: &Ui<'_>, server: &str, id: &str) -> Value {
+    let path = format!("/ui/database-hosts/{server}/jobs/{id}");
+    for _ in 0..500 {
+        let task = ui.send("GET", &path, None).await.json();
+        if matches!(task["job"]["state"].as_str(), Some("succeeded" | "failed")) {
+            return task;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("task {id} did not end")
+}
+
+/// Waits until the server's host has `state`.
+async fn host_becomes(ui: &Ui<'_>, server: &str, state: &str) -> Value {
+    let mut status = Value::Null;
+    for _ in 0..200 {
+        status = ui
+            .send("GET", &format!("/ui/database-hosts/{server}/status"), None)
+            .await
+            .json();
+        if status["host"]["state"] == state {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the host is {}, not {state}", status["host"]["state"])
+}
+
+fn values() -> Value {
+    json!({
+        "PUBLIC_HOST": "db.example.com",
+        "MANAGED_MYSQL_ENABLED": "false",
+        "MANAGED_POSTGRES_ENABLED": "false",
+    })
+}
+
+#[tokio::test]
+async fn a_server_is_checked_enrolled_and_configured() {
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+
+    // The check installs the agent.
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/preflight",
+            Some(json!({"server": "ready"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+
+    // Configure starts from the server's profile, for what this agent can set up.
+    let form = bob
+        .send("GET", "/ui/database-hosts/form", None)
+        .await
+        .json();
+    assert_eq!(form["groups"][0]["title"], "Access");
+    assert_eq!(form["fields"][0]["key"], "PUBLIC_HOST");
+    let secret = form["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["key"] == "ALERT_WEBHOOK_URL")
+        .unwrap();
+    assert_eq!(
+        (secret["control"].as_str(), secret["editable"].as_bool()),
+        (Some("secret"), Some(true))
+    );
+    assert_eq!(
+        bob.send("GET", "/ui/database-hosts/setup?server=ready", None)
+            .await
+            .status,
+        403
+    );
+    let setup = alice
+        .send("GET", "/ui/database-hosts/setup?server=ready", None)
+        .await;
+    assert_eq!(setup.status, 200, "{}", setup.body);
+    let setup = setup.json();
+    assert_eq!(setup["profile"]["name"], "Zenyx Cloud 8");
+    assert_eq!(setup["client"], "203.0.113.5");
+    assert_eq!(setup["available"], json!(["preflight", "harden"]));
+    assert_eq!(setup["facts"]["ram_mb"], 7923);
+    assert_eq!(setup["values"]["MANAGED_MYSQL_ENABLED"], "false");
+    assert_eq!(setup["values"]["SERVER_TIMEZONE"], "UTC");
+    assert!(setup["values"].get("BACKUP_S3_ENABLED").is_none());
+
+    // Configure: problems by field, then the plan for this server's hardware.
+    let r = bob
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "ready", "values": values()})),
+        )
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "ready", "values": {"BACKUP_S3_SECRET_ACCESS_KEY": "x", "NOPE": "1"}})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["BACKUP_S3_SECRET_ACCESS_KEY"][0],
+        "BACKUP_S3_SECRET_ACCESS_KEY is a secret and is sent apart from the other settings"
+    );
+    assert_eq!(
+        r.json()["errors"]["NOPE"][0],
+        "NOPE is not a setting of coolify-dbhost"
+    );
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "ready", "values": {}})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(
+        r.json()["errors"]["MANAGED_MYSQL_ENABLED"][0]
+            .as_str()
+            .unwrap()
+            .contains("cannot set up MySQL")
+    );
+    let mut locked_out = values();
+    locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "ready", "values": locked_out})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(
+        r.json()["errors"]["SSH_ALLOWED_CIDRS"].is_array(),
+        "{}",
+        r.body
+    );
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "ready", "values": values()})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["capacity"]["plan"]["ram"], 7923);
+    assert_eq!(r.json()["resolved"]["FAIL2BAN_IGNORE_IPS"], "203.0.113.5");
+
+    // Enroll: the password, then the task.
+    let body = |password: &str| {
+        json!({
+            "server": "ready",
+            "values": values(),
+            "secrets": {"ALERT_WEBHOOK_URL": "https://hooks.example.test/very-secret", "DOCKERHUB_TOKEN": ""},
+            "password": password,
+        })
+    };
+    let r = alice
+        .send("POST", "/ui/database-hosts", Some(body("wrong")))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["password"][0],
+        "The provided password is incorrect."
+    );
+    let r = alice
+        .send("POST", "/ui/database-hosts", Some(body(common::PASSWORD)))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "enroll");
+    assert_eq!(job["summary"]["secrets"], json!(["ALERT_WEBHOOK_URL"]));
+    assert!(!r.body.contains("very-secret"));
+    let id = job["id"].as_str().unwrap().to_owned();
+    let task = finished(&bob, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert!(!task.to_string().contains("very-secret"));
+    host_becomes(&bob, "ready", "ready").await;
+    let r = alice
+        .send("POST", "/ui/database-hosts", Some(body(common::PASSWORD)))
+        .await;
+    assert_eq!(r.status, 409, "{}", r.body);
+
+    // Read: members see settings with secrets as set or not, the plan, the firewall and the overview.
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/settings", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let settings = r.json();
+    assert_eq!(settings["live"], true);
+    assert_eq!(settings["host"]["state"], "ready");
+    assert_eq!(settings["data"]["values"]["PUBLIC_HOST"], "db.example.com");
+    assert_eq!(
+        settings["data"]["values"]["ALERT_WEBHOOK_URL"],
+        json!({"set": true})
+    );
+    assert_eq!(
+        settings["data"]["values"]["DOCKERHUB_TOKEN"],
+        json!({"set": false})
+    );
+    assert!(!r.body.contains("very-secret"));
+    for kind in ["capacity", "firewall", "overview"] {
+        let r = bob
+            .send("GET", &format!("/ui/database-hosts/ready/{kind}"), None)
+            .await;
+        assert_eq!(r.status, 200, "{kind}: {}", r.body);
+    }
+    assert_eq!(
+        bob.send("GET", "/ui/database-hosts/ready/capacity", None)
+            .await
+            .json()["data"]["plan"]["disk"],
+        150
+    );
+    // Another team's member finds nothing; a server that is not a host has no settings.
+    let carol = Ui::login(&h, "carol@example.test").await;
+    assert_eq!(
+        carol
+            .send("GET", "/ui/database-hosts/ready/settings", None)
+            .await
+            .status,
+        404
+    );
+    let r = alice
+        .send("GET", "/ui/database-hosts/busy/settings", None)
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    assert_eq!(r.json()["message"], "This server is not a database host.");
+
+    // Settings: only the allowlist, checked, then saved as a task.
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/settings/check",
+            Some(json!({"values": {"SWAP_SIZE_MB": "2048", "MYSQL_TRUSTED_SOURCES": "203.0.113.0/24"}})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["SWAP_SIZE_MB"].is_array(), "{}", r.body);
+    let change = json!({"values": {"MYSQL_TRUSTED_SOURCES": "203.0.113.0/24"}, "remove": ["ALERT_WEBHOOK_URL"]});
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/settings/check",
+            Some(change.clone()),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(
+        r.json()["changed"],
+        json!(["MYSQL_TRUSTED_SOURCES", "ALERT_WEBHOOK_URL"])
+    );
+    assert_eq!(
+        bob.send(
+            "PATCH",
+            "/ui/database-hosts/ready/settings",
+            Some(change.clone())
+        )
+        .await
+        .status,
+        403
+    );
+    let r = alice
+        .send("PATCH", "/ui/database-hosts/ready/settings", Some(change))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+    let env = server
+        .host
+        .content(coolify_dbhost::paths::HOST_ENV)
+        .unwrap();
+    assert!(
+        env.contains("MYSQL_TRUSTED_SOURCES=203.0.113.0/24\n"),
+        "{env}"
+    );
+    assert!(!env.contains("ALERT_WEBHOOK_URL"), "{env}");
+
+    // Firewall: rules checked here, then applied by a task.
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/firewall/rules",
+            Some(json!({"port": 26379, "sources": ["0.0.0.0/0"]})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["sources"].is_array(), "{}", r.body);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/firewall/rules",
+            Some(json!({"port": "99999", "sources": ["192.0.2.5"]})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["port"].is_array(), "{}", r.body);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/firewall/rules",
+            Some(json!({"port": 26379, "sources": ["192.0.2.5"]})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+    let rules = bob
+        .send("GET", "/ui/database-hosts/ready/firewall", None)
+        .await
+        .json();
+    assert_eq!(rules["data"]["rules"][0]["port"], 26379, "{rules:#}");
+    let r = alice
+        .send(
+            "DELETE",
+            "/ui/database-hosts/ready/firewall/rules",
+            Some(json!({"port": "26379"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+    let servers = alice
+        .send("GET", "/ui/database-hosts/ready/firewall/servers", None)
+        .await
+        .json();
+    assert_eq!(
+        servers["servers"],
+        json!([{"uuid": "busy", "name": "web-01", "ip": "192.0.2.11"}])
+    );
+
+    // Components run again on request; the agent refuses one it does not carry.
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/nope", None)
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/harden", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/mysql", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "failed");
+    assert_eq!(
+        task["lines"].as_array().unwrap().last().unwrap()["msg"],
+        "This agent cannot set up MySQL."
+    );
+
+    // An unreachable host answers with the last read and its age.
+    server.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/settings", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["live"], false);
+    assert_eq!(r.json()["host"]["state"], "degraded");
+    assert_eq!(r.json()["data"]["values"]["PUBLIC_HOST"], "db.example.com");
     h.finish().await;
 }

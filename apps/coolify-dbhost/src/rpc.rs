@@ -30,6 +30,8 @@ pub struct Agent<'a> {
     pub runner: &'a dyn Runner,
     /// The running binary, for its hash.
     pub exe: PathBuf,
+    /// `SSH_CONNECTION` of this request's connection: coolify-rs's address, for the lockout guard.
+    pub ssh_connection: Option<String>,
 }
 
 impl std::fmt::Debug for Agent<'_> {
@@ -97,6 +99,9 @@ impl Agent<'_> {
                     "protocol": PROTOCOL,
                     "sha256": hex::encode(Sha256::digest(&bytes)),
                     "arch": arch,
+                    "client": self.client().map(|ip| ip.to_string()),
+                    "available": crate::ops::AVAILABLE,
+                    "enrolled": crate::ops::enrolled(self.host),
                 })))
             }
             Action::JobStatus => {
@@ -121,6 +126,13 @@ impl Agent<'_> {
                 }
                 Ok(Answer::data(json!({ "jobs": jobs })))
             }
+            Action::Settings => crate::ops::read_settings(self.host).map(Answer::data),
+            Action::SettingsCheck => {
+                crate::ops::check_settings(self.host, r, self.client()).map(Answer::data)
+            }
+            Action::Capacity => crate::ops::read_capacity(self.host).map(Answer::data),
+            Action::Firewall => crate::ops::read_firewall(self.host).map(Answer::data),
+            Action::Overview => crate::ops::read_overview(self.host).map(Answer::data),
             other => Err(AgentError::failed(format!(
                 "{} is not a read.",
                 other.as_str()
@@ -128,16 +140,35 @@ impl Agent<'_> {
         }
     }
 
+    fn client(&self) -> Option<std::net::IpAddr> {
+        crate::ops::client(self.ssh_connection.as_deref())
+    }
+
     fn write(&self, r: &Request) -> Result<Answer, AgentError> {
+        // A request sent again finds its job; only a new one is checked.
+        if self
+            .store
+            .status(&r.id)
+            .map_err(|e| io_failed(&e))?
+            .is_none()
+        {
+            crate::ops::precheck(self.host, r, self.client())?;
+        }
+        // The job runs under systemd, without this connection's environment: it gets the address here, and
+        // whatever the request said about it is replaced.
+        let mut r = r.clone();
+        r.args.insert(
+            crate::job::SSH_CONNECTION_ARG.to_owned(),
+            self.ssh_connection
+                .clone()
+                .map_or(serde_json::Value::Null, serde_json::Value::String),
+        );
+        let r = &r;
         match self.store.create(r, Utc::now()) {
             Ok(Created::Existing(status)) => Ok(Answer::job(self.reap(status).as_ref())),
             Ok(Created::New(mut status)) => {
                 if let Err(e) = self.runner.start(&r.id) {
-                    let log = JobLog {
-                        store: &self.store,
-                        id: &r.id,
-                        component: "agent",
-                    };
+                    let log = JobLog::new(&self.store, &r.id, "agent");
                     let _ = log.error(&format!("The job could not start: {e}"));
                     status.state = JobState::Failed;
                     status.finished_at = Some(Utc::now());
@@ -169,11 +200,7 @@ impl Agent<'_> {
             _ => {}
         }
         let mut failed = status;
-        let log = JobLog {
-            store: &self.store,
-            id: &failed.id,
-            component: "agent",
-        };
+        let log = JobLog::new(&self.store, &failed.id, "agent");
         let _ = log.error("The job stopped without finishing.");
         failed.state = JobState::Failed;
         failed.finished_at = Some(Utc::now());
@@ -286,6 +313,7 @@ mod tests {
             host,
             runner,
             exe,
+            ssh_connection: Some("203.0.113.5 50123 192.0.2.10 22".to_owned()),
         }
     }
 
@@ -416,5 +444,145 @@ mod tests {
         .unwrap();
         assert!(Answer::parse(&String::from_utf8(out).unwrap()).is_err());
         assert!(runner.started.borrow().is_empty());
+    }
+
+    fn enrolled_cloud8() -> crate::testing::Fake {
+        let host = cloud8();
+        host.file(
+            coolify_dbhost::paths::HOST_ENV,
+            "PUBLIC_HOST=db.example.com\nMANAGED_MYSQL_ENABLED=false\nMANAGED_POSTGRES_ENABLED=false\nMYSQL_TRUSTED_SOURCES=198.51.100.7\n",
+        );
+        host.file(
+            "/etc/systemd/system/coolify-dbhost-firewall.service",
+            "[Unit]\n",
+        );
+        host.answer("iptables -w 30 -D DOCKER-USER", 1, "");
+        host
+    }
+
+    #[test]
+    fn settings_check_answers_problems_or_the_plan() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (cloud8(), Recorder::default());
+        let a = agent(root.path(), &host, &runner);
+        let check = |values: serde_json::Value| {
+            let r = Request::new(ID, Action::SettingsCheck)
+                .arg("mode", "enroll")
+                .arg("values", values);
+            match call(&a, &r).unwrap() {
+                Reply::Data(d) => d,
+                Reply::Job(_) => panic!("a read"),
+            }
+        };
+        let off = json!({"MANAGED_MYSQL_ENABLED": "false", "MANAGED_POSTGRES_ENABLED": "false"});
+        let d = check(off.clone());
+        assert_eq!(d["ok"], true, "{d}");
+        assert_eq!(d["capacity"]["plan"]["ram"], 7923);
+        assert_eq!(d["capacity"]["plan"]["mysql"], 0);
+        assert_eq!(d["modules"][1]["module"], "harden");
+        assert_eq!(d["modules"][1]["available"], true);
+        assert_eq!(d["resolved"]["FAIL2BAN_IGNORE_IPS"], "203.0.113.5");
+        let d = check(json!({}));
+        assert_eq!(d["ok"], false);
+        assert_eq!(d["problems"][0]["key"], "MANAGED_MYSQL_ENABLED");
+        let mut locked_out = off;
+        locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
+        assert_eq!(check(locked_out)["problems"][0]["key"], "SSH_ALLOWED_CIDRS");
+        assert!(runner.started.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_refused_write_starts_no_job() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (cloud8(), Recorder::default());
+        let a = agent(root.path(), &host, &runner);
+        let r = Request::new(JOB, Action::Enroll).arg(
+            "values",
+            json!({"MANAGED_MYSQL_ENABLED": "false", "MANAGED_POSTGRES_ENABLED": "false", "SSH_ALLOWED_CIDRS": "198.51.100.0/24"}),
+        );
+        let e = call(&a, &r).unwrap_err();
+        assert_eq!(
+            (e.code, e.field.as_deref()),
+            (ErrorCode::Invalid, Some("SSH_ALLOWED_CIDRS"))
+        );
+        let e = call(
+            &a,
+            &Request::new(JOB, Action::FirewallDeny).arg("port", "26379"),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused, "not a host yet");
+        let e = call(
+            &a,
+            &Request::new(JOB, Action::Module).arg("module", "mysql"),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(runner.started.borrow().is_empty());
+        assert!(a.store.status(JOB).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_job_gets_the_connection_of_its_request_and_nothing_else() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (enrolled_cloud8(), Recorder::default());
+        let a = agent(root.path(), &host, &runner);
+        let r = Request::new(JOB, Action::FirewallAllow)
+            .arg("port", "26379")
+            .arg("sources", json!(["192.0.2.5"]))
+            .arg("ssh_connection", "10.9.9.9 1 2 22");
+        let Reply::Job(job) = call(&a, &r).unwrap() else {
+            panic!("a job")
+        };
+        assert_eq!(job.state, JobState::Queued);
+        let stored = a.store.take_request(JOB).unwrap();
+        assert_eq!(
+            stored.args["ssh_connection"],
+            "203.0.113.5 50123 192.0.2.10 22"
+        );
+    }
+
+    #[test]
+    fn settings_set_saves_host_env_and_the_port_guard() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (enrolled_cloud8(), Recorder::default());
+        let a = agent(root.path(), &host, &runner);
+        let mut r = Request::new(JOB, Action::SettingsSet).arg(
+            "values",
+            json!({"MYSQL_TRUSTED_SOURCES": "203.0.113.0/24", "BACKUP_LOCAL_ENABLED": "true"}),
+        );
+        r.secrets.insert(
+            "ALERT_WEBHOOK_URL",
+            "https://hooks.example.test/very-secret".to_owned(),
+        );
+        call(&a, &r).unwrap();
+        let lock = root.path().join("setup.lock");
+        let state =
+            crate::job::run_with_lock(&a.store, &host, JOB, lock.to_str().unwrap()).unwrap();
+        let (lines, _) = coolify_dbhost::jobs::read_lines(&a.store.log(JOB).unwrap(), 0);
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| format!("{} {}", l.level.as_str(), l.msg))
+            .collect();
+        assert_eq!(state, JobState::Succeeded, "{text:#?}");
+        let env = host.content(coolify_dbhost::paths::HOST_ENV).unwrap();
+        assert!(
+            env.contains("MYSQL_TRUSTED_SOURCES=203.0.113.0/24\n"),
+            "{env}"
+        );
+        assert!(env.contains("ALERT_WEBHOOK_URL=https://hooks.example.test/very-secret\n"));
+        assert_eq!(host.mode(coolify_dbhost::paths::HOST_ENV), Some(0o600));
+        assert!(
+            text.iter()
+                .any(|l| l
+                    == "ok saved: MYSQL_TRUSTED_SOURCES, BACKUP_LOCAL_ENABLED, ALERT_WEBHOOK_URL"),
+            "{text:#?}"
+        );
+        assert!(
+            text.iter()
+                .any(|l| l.contains("Backups is not set up on this server"))
+        );
+        assert!(text.iter().all(|l| !l.contains("very-secret")));
+        // MySQL is off, so its addresses open nothing.
+        assert!(!host.stdin_of("iptables-restore").unwrap().contains("25060"));
     }
 }
