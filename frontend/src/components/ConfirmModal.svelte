@@ -75,6 +75,8 @@
         passwordError = error;
         password = '';
         submitting = false;
+        // The emptied field disables the button that had focus: back to the field, which now names the error.
+        queueMicrotask(() => document.getElementById('password-confirm')?.focus());
         return;
       }
       onclose();
@@ -226,11 +228,13 @@
                 class="w-full input"
                 placeholder="Enter your password"
                 autocomplete="current-password"
+                aria-invalid={passwordError ? 'true' : undefined}
+                aria-describedby={passwordError ? 'password-confirm-error' : undefined}
                 use:focusOnShow
                 onkeydown={(e) => e.key === 'Enter' && e.preventDefault()}
               />
             </form>
-            {#if passwordError}<p class="mt-1 text-sm text-red-500">{passwordError}</p>{/if}
+            {#if passwordError}<p id="password-confirm-error" role="alert" class="mt-1 text-sm text-red-500">{passwordError}</p>{/if}
           </div>
           <div class="mt-4 flex flex-wrap justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
             <button type="button" class="button" onclick={() => (step = 2)}>Back</button>
