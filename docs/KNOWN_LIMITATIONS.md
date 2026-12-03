@@ -121,12 +121,16 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **Smaller UI differences.** A failing dynamic proxy configuration with a missing private key shows a toast instead
   of a 404 dialog. A non-numeric Preview ID shows a message under the field instead of an error page. Resending a reset
   link within a minute shows the error in the form instead of a plain text page. A failed OIDC discovery answers a bare
-  500 instead of the styled error page.
-- **Contrast of three upstream styles in the light theme.** The body text of a warning callout measures about 4.2:1,
-  the password error of the confirmation dialog (`text-red-500`) about 3.7:1, and the border of an unchecked checkbox,
-  toggle or radio about 1.5:1, under the WCAG minimums of 4.5:1 and 3:1. All are upstream's classes
-  (`callout.blade.php`, `modal-confirmation.blade.php`, `forms/checkbox.blade.php`), which the UI ports unchanged
-  (ADR 0008), so the pages of database hosts use them as they are.
+  500 instead of the styled error page. A failed secret manager key fetch in the `{{ vault.` autocomplete of an
+  environment variable shows the server's message as a toast ("Unable to fetch secret manager keys." or the rate limit
+  message), once while that reference is typed, and the open dropdown says there are no keys, where upstream's failed
+  Livewire call shows its error page; as upstream, the next keystroke fetches the keys again.
+- **Contrast of four upstream styles in the light theme.** The body text of a warning callout measures about 4.2:1,
+  the password error of the confirmation dialog (`text-red-500`) about 3.7:1, the loading and empty text of the
+  `{{ vault.` autocomplete (`text-neutral-500` on the listbox panel) about 4.2:1, and the border of an unchecked
+  checkbox, toggle or radio about 1.5:1, under the WCAG minimums of 4.5:1 and 3:1. All are upstream's classes
+  (`callout.blade.php`, `modal-confirmation.blade.php`, `forms/env-var-input.blade.php`, `forms/checkbox.blade.php`),
+  which the UI ports unchanged (ADR 0008); the pages of database hosts, coolify-rs's own, use them as they are too.
 - **The name "Coolify" stays in places, on purpose.** Backend messages and stored strings (for example "Created by
   Coolify") keep upstream's wording so API responses stay identical, and lines that name upstream itself (the
   "Love Coolify?" popup, Coolify Cloud, Coolify v5, affiliate links) are kept.
