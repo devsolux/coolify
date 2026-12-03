@@ -261,6 +261,21 @@ impl<'a> Restic<'a> {
         self.h.pipe(("docker", &refs), consumer)
     }
 
+    /// `restic REPOSITORY ARGS... | filter | COMMAND`, where the agent is the filter: each line restic prints passes
+    /// through `each` ([`Host::stream`]). Without a consumer the lines are only read.
+    pub fn through(
+        &self,
+        repo: Repository,
+        args: &[&str],
+        each: &mut dyn FnMut(&[u8], &mut Vec<u8>),
+        consumer: Option<Command<'_>>,
+    ) -> io::Result<(Output, Output)> {
+        let env = self.s3_env(repo, args)?;
+        let argv = self.argv(repo, &[], env.as_ref(), args);
+        let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.h.stream(("docker", &refs), each, consumer)
+    }
+
     /// `s3_reachable`: restic itself would repeat a failing request for a quarter of an hour.
     pub fn s3_reachable(&self) -> bool {
         self.h.succeeds(

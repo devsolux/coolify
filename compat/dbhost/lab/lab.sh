@@ -58,6 +58,13 @@ docker exec -i "$LAB" sh -s <<'SETUP'
 set -e
 apk add --quiet --no-progress bash coreutils findutils openssl jq iproute2 util-linux gawk sed grep procps iptables ip6tables >/dev/null
 for tool in systemctl ufw journalctl; do printf '#!/bin/sh\nexit 0\n' >/usr/local/bin/$tool && chmod +x /usr/local/bin/$tool; done
+# A job of coolify-rs is a transient systemd unit; here it is a background process with the same command.
+cat >/usr/local/bin/systemd-run <<'RUN'
+#!/bin/sh
+while [ $# -gt 0 ]; do case $1 in --*) shift ;; *) break ;; esac; done
+setsid "$@" </dev/null >/dev/null 2>&1 &
+RUN
+chmod +x /usr/local/bin/systemd-run
 mkdir -p /etc/coolify-dbhost /etc/systemd/system /run/lock /var/lib/coolify-dbhost
 cat >/etc/coolify-dbhost/host.env <<ENV
 PUBLIC_HOST=db.example.com
@@ -285,5 +292,128 @@ lab '! docker ps -a --format "{{.Names}}" | grep -cx redis-crm && test ! -e /dat
 lab 'coolify-dbhost backup list --json | jq -e "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"safety\")] | length == 2"'
 expect_fail "a Redis delete that would keep the data" 'coolify-dbhost project delete shop redis --yes' 'delete it with --drop'
 lab 'coolify-dbhost project test shop redis'
+
+step "a deleted project comes back: the project first, then the restore into it"
+lab "coolify-dbhost project create blog postgresql --extensions pg_trgm,vector && coolify-dbhost restore managed-postgresql/blog --run $run --yes"
+pg_sql blog "SELECT count(*) FROM items" | grep -cx 3
+lab 'coolify-dbhost project test blog postgresql'
+
+step "MySQL: point in time with the binary logs"
+root_sql 'INSERT INTO shop.orders VALUES (3, 30)'
+lab 'sleep 2; date -u "+%Y-%m-%d %H:%M:%S" >/tmp/t; sleep 2'
+root_sql 'DELETE FROM shop.orders'
+lab 'coolify-dbhost restore managed-mysql/shop --until "$(cat /tmp/t)" --as shop_pitr --yes'
+root_sql 'SELECT COUNT(*) FROM shop_pitr.orders' | grep -cx 3
+
+step "MySQL: restore beside the original, in place, and the undo"
+lab 'coolify-dbhost restore managed-mysql/shop --as shop_copy --yes'
+root_sql 'SELECT COUNT(*) FROM shop_copy.orders' | grep -cx 2
+root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 0
+lab 'coolify-dbhost restore managed-mysql/shop --yes 2>&1 | tee /tmp/restore'
+lab 'grep -c "undo with: coolify-dbhost restore managed-mysql/shop --run [0-9]*T[0-9]*Z-safety --from server" /tmp/restore'
+root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 2
+lab 'coolify-dbhost project test shop'
+undo=$(safety_run)
+lab "coolify-dbhost restore managed-mysql/shop --run $undo --yes"
+root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 0
+lab 'coolify-dbhost restore managed-mysql/shop --yes'
+root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 2
+
+step "Redis: the backup's data is swapped in"
+redis_cli shop DEL kept | grep -cx 1
+lab 'coolify-dbhost restore redis/shop --yes'
+redis_cli shop GET kept | grep -cx value
+lab 'coolify-dbhost project test shop redis'
+
+step "MySQL: export and import of one database"
+root_sql 'CREATE TABLE crm_t_one.notes (id INT PRIMARY KEY); INSERT INTO crm_t_one.notes VALUES (1), (2)'
+lab 'coolify-dbhost project export crm_t_one --to /tmp/one.sql.gz && test "$(stat -c %a /tmp/one.sql.gz)" = 600 && gzip -t /tmp/one.sql.gz && test "$(gzip -dc /tmp/one.sql.gz | grep -c "^USE " || true)" = 0'
+lab 'coolify-dbhost project import crm_t_two /tmp/one.sql.gz --yes'
+root_sql 'SELECT COUNT(*) FROM crm_t_two.notes' | grep -cx 2
+root_sql 'DELETE FROM crm_t_one.notes'
+lab 'coolify-dbhost project import crm_t_one /tmp/one.sql.gz --yes'
+root_sql 'SELECT COUNT(*) FROM crm_t_one.notes' | grep -cx 2
+lab 'coolify-dbhost project export shop --engine mysql --to - | coolify-dbhost project import crm_t_three - --engine mysql --yes'
+root_sql 'SELECT COUNT(*) FROM crm_t_three.orders' | grep -cx 2
+lab 'coolify-dbhost project export crm_t_one && test "$(stat -c %a /var/lib/coolify-dbhost/exports)" = 700 && ls /var/lib/coolify-dbhost/exports | grep -cE "^crm_t_one-mysql-[0-9]{8}T[0-9]{6}Z\.sql\.gz$"'
+lab 'docker exec managed-mysql mysqldump --defaults-extra-file=/run/mysql-clients/root.cnf --single-transaction --set-gtid-purged=OFF --databases shop >/tmp/named.sql && grep -c "^USE " /tmp/named.sql'
+lab 'coolify-dbhost project import crm_t_four /tmp/named.sql --yes'
+root_sql 'SELECT COUNT(*) FROM crm_t_four.orders' | grep -cx 2
+lab 'printf "SET @@GLOBAL.GTID_PURGED=/*!80000 \047+\047*/ \047aaaaaaaa-0000-0000-0000-000000000000:1-5,\nbbbbbbbb-0000-0000-0000-000000000000:1-3\047;\nCREATE TABLE g (id INT PRIMARY KEY);\n" >/tmp/gtid.sql'
+lab 'coolify-dbhost project import crm_t_five /tmp/gtid.sql --engine mysql --yes'
+root_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'crm_t_five' AND table_name = 'g'" | grep -cx 1
+expect_fail "an import into a database of no project" 'coolify-dbhost project import shop_copy /tmp/one.sql.gz --yes' 'belongs to no project'
+lab 'docker exec managed-mysql mysqldump --defaults-extra-file=/run/mysql-clients/root.cnf --single-transaction --set-gtid-purged=OFF --databases shop crm >/tmp/two.sql && test "$(grep -c "^USE " /tmp/two.sql)" -ge 2'
+expect_fail "a dump of two databases" 'coolify-dbhost project import crm_t_six /tmp/two.sql --engine mysql --yes' 'holds 2 databases'
+lab 'printf "CREATE TABLE x (id INT PRIMARY KEY);\nSELECT 1; USE \140shop\140; DROP TABLE orders;\n" >/tmp/hostile.sql'
+expect_fail "a dump that switches to another database within a line" 'coolify-dbhost project import crm_t_seven /tmp/hostile.sql --engine mysql --yes' "Access denied for user 'deployer_restore'"
+root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 2
+root_sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'crm_t_seven'" | grep -cx 0
+lab 'test -z "$(ls -A /var/lib/coolify-dbhost/imports)"'
+expect_fail "a dump on the terminal" 'script -qec "coolify-dbhost project export crm_t_one --to -" /dev/null' 'does not go to the terminal'
+
+step "PostgreSQL: point in time of one database"
+pg_sql shop "CREATE TABLE items (id int PRIMARY KEY); INSERT INTO items VALUES (1), (2)"
+pg_sql postgres "SELECT pg_switch_wal()" >/dev/null
+lab 'coolify-dbhost backup run'
+pg_sql shop "INSERT INTO items VALUES (3)"
+lab 'sleep 2; date -u "+%Y-%m-%d %H:%M:%S" >/tmp/t; sleep 2'
+pg_sql shop "DELETE FROM items"
+pg_sql postgres "SELECT pg_switch_wal()" >/dev/null
+lab 'sleep 5 && coolify-dbhost backup pitr'
+lab 'coolify-dbhost restore managed-postgresql/shop --until "$(cat /tmp/t)" --as shop_pitr --yes'
+pg_sql shop_pitr "SELECT count(*) FROM items" | grep -cx 3
+lab 'coolify-dbhost project test shop postgresql'
+
+step "PostgreSQL: point in time of a database younger than every backup"
+lab 'coolify-dbhost project create late postgresql'
+pg_sql late "CREATE TABLE items (id int PRIMARY KEY); INSERT INTO items VALUES (1), (2)"
+lab 'sleep 2; date -u "+%Y-%m-%d %H:%M:%S" >/tmp/t; sleep 2'
+pg_sql late "DELETE FROM items"
+pg_sql postgres "SELECT pg_switch_wal()" >/dev/null
+lab 'sleep 5'
+lab 'coolify-dbhost restore managed-postgresql/late --until "$(cat /tmp/t)" --as late_pitr --yes'
+pg_sql late_pitr "SELECT count(*) FROM items" | grep -cx 2
+lab 'coolify-dbhost project list --all --json | jq -e "map(select(.engine == \"postgresql\" and .database == \"late_pitr\" and .project == \"late\" and .kind == \"copy\")) | length == 1"'
+
+step "PostgreSQL: delete a project with a copy beside it, then bring it back"
+pg_sql late "INSERT INTO items VALUES (5)"
+lab 'coolify-dbhost project delete late postgresql --yes'
+pg_sql postgres "SELECT count(*) FROM pg_database WHERE datname LIKE 'late%'" | grep -cx 0
+lab 'test ! -e /data/managed-postgresql/projects/late'
+late=$(safety_run)
+lab "coolify-dbhost project create late postgresql && coolify-dbhost restore managed-postgresql/late --run $late --yes"
+pg_sql late "SELECT count(*) FROM items" | grep -cx 1
+lab 'coolify-dbhost project test late postgresql'
+
+step "PostgreSQL: export and import of one database"
+expect_fail "a name in MySQL and in PostgreSQL without --engine" 'coolify-dbhost project export shop --to /tmp/both' 'exists in MySQL and in PostgreSQL'
+pg_sql shop "INSERT INTO items VALUES (10), (11)"
+lab 'coolify-dbhost project export shop --engine postgresql --to /tmp/shop.pgdump && test "$(head -c 5 /tmp/shop.pgdump)" = PGDMP'
+pg_sql shop "DELETE FROM items"
+lab 'coolify-dbhost project import shop /tmp/shop.pgdump --engine postgresql --yes'
+pg_sql shop "SELECT count(*) FROM items" | grep -cx 2
+lab 'coolify-dbhost project test shop postgresql'
+expect_fail "a dump of PostgreSQL into MySQL" 'coolify-dbhost project import crm_t_one /tmp/shop.pgdump --engine mysql --yes' 'is a dump of PostgreSQL'
+expect_fail "a dump of MySQL into PostgreSQL" 'coolify-dbhost project import shop /tmp/one.sql.gz --engine postgresql --yes' 'in the custom format'
+
+step "PostgreSQL: the whole server to the end of the archive, in place"
+lab 'coolify-dbhost restore managed-postgresql --until latest --yes 2>&1 | tee /tmp/cluster'
+lab 'grep -c "PostgreSQL recovered to the end of the archive" /tmp/cluster && ls -d /data/managed-postgresql/data.before-* | grep -c .'
+pg_sql shop "SELECT count(*) FROM items" | grep -cx 2
+lab 'coolify-dbhost project test shop postgresql && coolify-dbhost project test late postgresql'
+
+# A request as coolify-rs sends it: base64 JSON on standard input; the answer is one JSON line.
+step "a restore as coolify-rs starts it: a job, with the undo in its result"
+lab 'protocol=$(coolify-dbhost version | sed -E "s/.*\((.*)\)$/\1/"); id=$(cat /proc/sys/kernel/random/uuid); echo "$id" >/tmp/job
+  run=$(coolify-dbhost backup list --json | jq -r "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"complete\") | .run][0]")
+  jq -cn --arg p "$protocol" --arg id "$id" --arg run "$run" "{protocol: \$p, id: \$id, action: \"restore\", args: {item: \"redis/shop\", run: \$run, from: \"server\"}, confirm: \"shop\"}" \
+    | base64 -w0 | coolify-dbhost rpc | tee /tmp/answer | jq -e ".ok and .job.id == \"$id\""'
+lab 'for _ in $(seq 1 300); do coolify-dbhost job status "$(cat /tmp/job)" | tail -n 1 | grep -qE " (succeeded|failed)$" && break; sleep 1; done
+  coolify-dbhost job status "$(cat /tmp/job)" | tail -n 1 | grep -c " succeeded$"'
+lab 'protocol=$(coolify-dbhost version | sed -E "s/.*\((.*)\)$/\1/")
+  jq -cn --arg p "$protocol" --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg job "$(cat /tmp/job)" "{protocol: \$p, id: \$id, action: \"job_status\", args: {id: \$job}}" \
+    | base64 -w0 | coolify-dbhost rpc | jq -e ".data.status.result.undo[0].item == \"redis/shop\" and .data.status.result.undo[0].from == \"server\""'
+redis_cli shop GET kept | grep -cx value
 
 printf '\n\033[32mAll lab checks passed\033[0m\n'

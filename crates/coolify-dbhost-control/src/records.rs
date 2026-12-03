@@ -28,6 +28,8 @@ pub struct Job {
     pub state: JobState,
     pub exit_code: Option<i32>,
     pub progress: Option<Progress>,
+    /// What the host's job reported when it ended: the undo of a restore, the file of an export.
+    pub result: Option<Value>,
     #[serde(skip)]
     pub host_offset: i64,
     pub created_at: DateTime<Utc>,
@@ -57,7 +59,7 @@ pub struct NewJob<'a> {
 }
 
 const COLUMNS: &str = "id, server_id, team_id, user_id, action, summary, state, exit_code, progress, \
-                       host_offset, created_at, started_at, finished_at";
+                       result, host_offset, created_at, started_at, finished_at";
 
 fn decode_err(what: &str) -> sqlx::Error {
     sqlx::Error::Decode(format!("coolify_rs_dbhosts: unknown {what}").into())
@@ -76,6 +78,7 @@ fn job(row: &PgRow) -> Result<Job, sqlx::Error> {
         state: JobState::parse(&state).ok_or_else(|| decode_err("job state"))?,
         exit_code: row.try_get("exit_code")?,
         progress: progress.and_then(|p| serde_json::from_value(p).ok()),
+        result: row.try_get("result")?,
         host_offset: row.try_get("host_offset")?,
         created_at: row.try_get("created_at")?,
         started_at: row.try_get("started_at")?,
@@ -184,7 +187,7 @@ pub async fn finish(db: &Db, status: &JobStatus) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE coolify_rs_dbhosts.jobs SET state = $2, exit_code = $3, \
          progress = COALESCE($4, progress), \
-         started_at = COALESCE(started_at, $5), finished_at = COALESCE($6, now()) \
+         started_at = COALESCE(started_at, $5), finished_at = COALESCE($6, now()), result = $7 \
          WHERE id = $1 AND state NOT IN ('succeeded', 'failed')",
     )
     .bind(&status.id)
@@ -193,6 +196,7 @@ pub async fn finish(db: &Db, status: &JobStatus) -> Result<(), sqlx::Error> {
     .bind(progress)
     .bind(status.started_at)
     .bind(status.finished_at)
+    .bind(&status.result)
     .execute(db.pool())
     .await?;
     Ok(())

@@ -976,11 +976,75 @@ pub(crate) async fn upload_database_import(
     if !ctx.can_db(AccessLevel::Write, &d) {
         return Err(ApiError::Unauthorized);
     }
-    let base = import_data_dir(&state).join("upload-tmp");
+    let received = match receive_upload(&state, &mut multipart, import::has_allowed_extension)
+        .await?
+    {
+        Upload::Chunk { upload_id, done } => {
+            return Ok(
+                ok(json!({"upload_id": upload_id, "done": done, "status": true})).into_response(),
+            );
+        }
+        Upload::Done(received) => received,
+    };
+    if !import::is_upload_allowed(&received.path, &received.original, import::MAX_BYTES) {
+        drop(received);
+        let mut m = Map::new();
+        m.insert("file".into(), json!(["Uploaded file failed validation."]));
+        return Err(ApiError::Validation(m));
+    }
+    let dir = import::upload_dir(
+        &import_data_dir(&state),
+        ctx.team_id,
+        &d.uuid,
+        &received.upload_id,
+    );
+    std::fs::create_dir_all(&dir).map_err(|_| ApiError::Internal)?;
+    let final_size = std::fs::metadata(&received.path).map_or(received.size, |m| m.len());
+    let mime = guess_mime(&received.path);
+    std::fs::rename(&received.path, dir.join("restore")).map_err(|_| ApiError::Internal)?;
+    Ok(created(json!({
+        "upload_id": received.upload_id,
+        "filename": received.original,
+        "mime_type": mime,
+        "size": final_size,
+    }))
+    .into_response())
+}
+
+/// What one request of an upload brought: a chunk of an upload that goes on, or the whole file.
+pub(crate) enum Upload {
+    Chunk { upload_id: String, done: i64 },
+    Done(Received),
+}
+
+/// A received upload: the file, removed when this is dropped unless it was moved away first.
+pub(crate) struct Received {
+    pub path: std::path::PathBuf,
+    /// The file's name on the uploader's computer.
+    pub original: String,
+    pub upload_id: String,
+    /// The bytes of this request's file.
+    pub size: u64,
+}
+
+impl Drop for Received {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// `uploadDatabaseImport`'s receiving part: one file, or Dropzone chunks appended until the last one, each within
+/// the 10 GiB limit, with a name `allowed` accepts. The content is the caller's to check.
+pub(crate) async fn receive_upload(
+    state: &AppState,
+    multipart: &mut Multipart,
+    allowed: fn(&str) -> bool,
+) -> Result<Upload, ApiError> {
+    let base = import_data_dir(state).join("upload-tmp");
     let _ = std::fs::create_dir_all(&base);
     let temp = base.join(new_public_id());
     // The request's file is removed however the request ends (a dropped connection included).
-    let _temp_guard = RemoveOnDrop(temp.clone());
+    let mut temp_guard = RemoveOnDrop(temp.clone());
     let mut original: Option<String> = None;
     let mut fields: Map<String, Value> = Map::new();
     let mut size: u64 = 0;
@@ -1041,7 +1105,7 @@ pub(crate) async fn upload_database_import(
     }
     let original = original.unwrap_or_default();
     let upload_id = upload_id.unwrap_or_default();
-    if !import::has_allowed_extension(&original) {
+    if !allowed(&original) {
         cleanup();
         let mut m = Map::new();
         m.insert("file".into(), json!(["Unsupported backup file extension."]));
@@ -1066,7 +1130,7 @@ pub(crate) async fn upload_database_import(
         .and_then(Value::as_str)
         .and_then(|s| s.parse().ok());
     let assembled = base.join(format!("{upload_id}.part"));
-    let finished_path = if let (Some(index), Some(count)) = (chunk_index, chunk_total) {
+    let path = if let (Some(index), Some(count)) = (chunk_index, chunk_total) {
         // The upload so far plus this chunk stays within the limit, checked before appending
         // and again after (two chunks of one upload may arrive at once).
         if file_len(&assembled).saturating_add(file_len(&temp)) > import::MAX_BYTES {
@@ -1090,32 +1154,20 @@ pub(crate) async fn upload_database_import(
         }
         if index + 1 < count {
             let done = ((index + 1) * 100 / count.max(1)) as i64;
-            return Ok(
-                ok(json!({"upload_id": upload_id, "done": done, "status": true})).into_response(),
-            );
+            return Ok(Upload::Chunk { upload_id, done });
         }
         assembled
     } else {
+        // The whole file came at once: it is the received file now, no longer the request's.
+        temp_guard.0 = std::path::PathBuf::new();
         temp.clone()
     };
-    if !import::is_upload_allowed(&finished_path, &original, import::MAX_BYTES) {
-        let _ = std::fs::remove_file(&finished_path);
-        let mut m = Map::new();
-        m.insert("file".into(), json!(["Uploaded file failed validation."]));
-        return Err(ApiError::Validation(m));
-    }
-    let dir = import::upload_dir(&import_data_dir(&state), ctx.team_id, &d.uuid, &upload_id);
-    std::fs::create_dir_all(&dir).map_err(|_| ApiError::Internal)?;
-    let final_size = std::fs::metadata(&finished_path).map_or(size, |m| m.len());
-    let mime = guess_mime(&finished_path);
-    std::fs::rename(&finished_path, dir.join("restore")).map_err(|_| ApiError::Internal)?;
-    Ok(created(json!({
-        "upload_id": upload_id,
-        "filename": original,
-        "mime_type": mime,
-        "size": final_size,
+    Ok(Upload::Done(Received {
+        path,
+        original,
+        upload_id,
+        size,
     }))
-    .into_response())
 }
 
 /// Removes a file when dropped.

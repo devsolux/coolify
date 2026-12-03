@@ -34,6 +34,14 @@ const USAGE: &str = "usage: coolify-dbhost <command>
   project resize NAME MB           a new memory limit for the project's Redis
   project delete NAME ENGINE [--drop] [--yes]
                                    remove the project's account; --drop also its data, after a safety copy
+  project export NAME [--engine E] [--to FILE|-]
+                                   a dump of one database; by default into the exports directory
+  project import NAME FILE|- [--engine E] [--yes]
+                                   load a dump into a project's database, after a safety copy
+  restore ITEM [--run RUN] [--from server|s3] [--as NEW] [--until 'YYYY-MM-DD HH:MM:SS'|latest] [--with-accounts] [--yes]
+  restore --everything [--run RUN] [--from server|s3] [--yes]
+                                   restore from the backups; ITEM: managed-mysql, managed-mysql/DB, managed-postgresql,
+                                   managed-postgresql/DB, redis/NAME
   backup run                       back up everything now (the daily timer runs this)
   backup list [--json]             the backups in each repository
   backup show [RUN] [--json]       a backup's parts and errors; the newest by default
@@ -84,6 +92,7 @@ fn main() -> ExitCode {
         ["capacity", "--json"] => capacity(true),
         ["firewall", rest @ ..] => firewall(rest),
         ["backup", rest @ ..] => backup(rest),
+        ["restore", rest @ ..] => restore(rest),
         ["lockout", "rollback"] => {
             let log = Terminal {
                 component: "lockout",
@@ -258,7 +267,7 @@ fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
     }
 }
 
-const PROJECT_USAGE: &str = "usage: coolify-dbhost project list [--all] [--json] | create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache] | show NAME [ENGINE] | test NAME [ENGINE] | rotate NAME [ENGINE] | allow NAME SOURCE... [--port PORT] | deny NAME | resize NAME MB | delete NAME ENGINE [--drop] [--yes]";
+const PROJECT_USAGE: &str = "usage: coolify-dbhost project list [--all] [--json] | create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache] | show NAME [ENGINE] | test NAME [ENGINE] | rotate NAME [ENGINE] | allow NAME SOURCE... [--port PORT] | deny NAME | resize NAME MB | delete NAME ENGINE [--drop] [--yes] | export NAME [--engine E] [--to FILE|-] | import NAME FILE|- [--engine E] [--yes]";
 
 fn terminal(engine: coolify_dbhost::projects::Engine) -> Terminal {
     use coolify_dbhost::projects::Engine;
@@ -501,11 +510,340 @@ fn project(args: &[&str]) -> io::Result<ExitCode> {
             coolify_dbhost_agent::backup::delete(&System, &terminal(e), &config, name, e, drop)
                 .map(|()| ExitCode::SUCCESS)
         }
+        ["export", name, flags @ ..] => export(&config, name, flags),
+        ["import", name, file, flags @ ..] => import(&config, name, file, flags),
         _ => {
             eprintln!("{PROJECT_USAGE}");
             Ok(ExitCode::from(2))
         }
     }
+}
+
+/// Asks for the exact text, as `confirm_exact` does, unless `--yes` was given.
+fn confirm_exact(expected: &str, yes: bool) -> io::Result<()> {
+    if yes {
+        return Ok(());
+    }
+    eprint!("Type '{expected}' to continue: ");
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if answer.trim_end_matches(['\r', '\n']) == expected {
+        Ok(())
+    } else {
+        Err(io::Error::other("cancelled; nothing was changed"))
+    }
+}
+
+/// `resolve_database NAME [ENGINE]`: the engine and database of a name, as `list --all` shows them.
+fn resolve_database(
+    config: &coolify_dbhost::config::Config,
+    name: &str,
+    engine: Option<coolify_dbhost::projects::Engine>,
+) -> io::Result<Option<(coolify_dbhost::projects::Engine, String, u64)>> {
+    use coolify_dbhost::projects::Engine;
+    let alt = name.replace('-', "_");
+    let found: Vec<_> = coolify_dbhost_agent::ops::all_databases(&System, config)?
+        .into_iter()
+        .filter(|d| d.engine != Engine::Redis && (d.database == name || d.database == alt))
+        .filter(|d| engine.is_none_or(|e| d.engine == e))
+        .collect();
+    if found.len() > 1 {
+        return Err(io::Error::other(format!(
+            "{name} exists in MySQL and in PostgreSQL: add --engine mysql or --engine postgresql"
+        )));
+    }
+    Ok(found
+        .into_iter()
+        .next()
+        .map(|d| (d.engine, d.database, d.bytes)))
+}
+
+fn engine_flag(value: Option<&&str>) -> io::Result<coolify_dbhost::projects::Engine> {
+    use coolify_dbhost::projects::Engine;
+    match value.and_then(|v| Engine::parse(v)) {
+        Some(e @ (Engine::Mysql | Engine::Postgresql)) => Ok(e),
+        _ => Err(io::Error::other(
+            "--engine is mysql or postgresql; a Redis is in the backups",
+        )),
+    }
+}
+
+/// `db-project export`.
+fn export(
+    config: &coolify_dbhost::config::Config,
+    name: &str,
+    flags: &[&str],
+) -> io::Result<ExitCode> {
+    use coolify_dbhost::projects::Engine;
+    use std::io::IsTerminal as _;
+    use std::process::{Command, Stdio};
+    let (mut engine, mut to) = (None, None);
+    let mut it = flags.iter();
+    while let Some(f) = it.next() {
+        match *f {
+            "--engine" => engine = Some(engine_flag(it.next())?),
+            "--to" => {
+                to = Some(
+                    *it.next()
+                        .ok_or_else(|| io::Error::other("--to needs a file or -"))?,
+                )
+            }
+            _ => return Err(io::Error::other(PROJECT_USAGE)),
+        }
+    }
+    let (engine, db, bytes) = resolve_database(config, name, engine)?.ok_or_else(|| {
+        io::Error::other(format!(
+            "no MySQL or PostgreSQL database is named {name}: coolify-dbhost project list --all"
+        ))
+    })?;
+    let log = Terminal {
+        component: coolify_dbhost_agent::restore::COMPONENT,
+    };
+    let Some(to) = to else {
+        coolify_dbhost_agent::restore::Restore::new(&System, config, &log)
+            .export(engine, &db, bytes)?;
+        return Ok(ExitCode::SUCCESS);
+    };
+    // A dump to a file of the operator's or to standard output, streamed without passing through the agent.
+    let (out, partial) = if to == "-" {
+        if io::stdout().is_terminal() {
+            return Err(io::Error::other(format!(
+                "a dump does not go to the terminal: redirect it, for example: coolify-dbhost project export {name} --to - > {db}.dump"
+            )));
+        }
+        (Stdio::inherit(), None)
+    } else {
+        if Path::new(to).exists() {
+            return Err(io::Error::other(format!("{to} exists already")));
+        }
+        let partial = format!("{to}.partial");
+        let file = std::os::unix::fs::OpenOptionsExt::mode(
+            std::fs::OpenOptions::new().write(true).create_new(true),
+            0o600,
+        )
+        .open(&partial)?;
+        (Stdio::from(file), Some(partial))
+    };
+    let argv = coolify_dbhost_agent::restore::dump_argv(engine, &db)?;
+    let passed = if engine == Engine::Mysql {
+        let mut dump = Command::new("docker")
+            .args(&argv)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let stdout = dump
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("mysqldump has no output"))?;
+        let mut gzip = Command::new("gzip")
+            .arg("-6")
+            .stdin(Stdio::from(stdout))
+            .stdout(out)
+            .spawn()?;
+        let a = dump.wait()?;
+        let b = gzip.wait()?;
+        a.success() && b.success()
+    } else {
+        Command::new("docker")
+            .args(&argv)
+            .stdin(Stdio::null())
+            .stdout(out)
+            .status()?
+            .success()
+    };
+    match (passed, partial) {
+        (false, partial) => {
+            if let Some(p) = partial {
+                let _ = std::fs::remove_file(p);
+            }
+            Err(io::Error::other(format!("the export of {db} failed")))
+        }
+        (true, Some(p)) => {
+            std::fs::rename(&p, to)?;
+            log.ok(&format!("exported {} database {db}: {to}", engine.as_str()))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        (true, None) => {
+            log.ok(&format!(
+                "exported {} database {db} to standard output",
+                engine.as_str()
+            ))?;
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// `db-project import`: the dump is copied into the imports directory first, which the import empties again.
+fn import(
+    config: &coolify_dbhost::config::Config,
+    name: &str,
+    file: &str,
+    flags: &[&str],
+) -> io::Result<ExitCode> {
+    use coolify_dbhost::projects::Engine;
+    use coolify_dbhost::restore::IMPORTS_DIR;
+    use coolify_dbhost_agent::host::Host as _;
+    use std::io::IsTerminal as _;
+    let (mut engine, mut yes) = (None, false);
+    let mut it = flags.iter();
+    while let Some(f) = it.next() {
+        match *f {
+            "--engine" => engine = Some(engine_flag(it.next())?),
+            "--yes" => yes = true,
+            _ => return Err(io::Error::other(PROJECT_USAGE)),
+        }
+    }
+    let (engine, db) = match resolve_database(config, name, engine)? {
+        Some((e, db, _)) => (e, db),
+        None => {
+            // A database that does not exist yet, such as a new tenant database: the dump tells the engine.
+            let db = name.replace('-', "_");
+            let e = match engine {
+                Some(e) => e,
+                None if file == "-" => {
+                    return Err(io::Error::other(format!(
+                        "{name} does not exist yet; with a dump on standard input, add --engine mysql or --engine postgresql"
+                    )));
+                }
+                None => {
+                    let head = System.run(
+                        "sh",
+                        &[
+                            "-c",
+                            "(gzip -dc -- \"$1\" 2>/dev/null || cat -- \"$1\") | head -c 5",
+                            "sh",
+                            file,
+                        ],
+                        None,
+                    )?;
+                    if head.stdout == "PGDMP" {
+                        Engine::Postgresql
+                    } else {
+                        Engine::Mysql
+                    }
+                }
+            };
+            (e, db)
+        }
+    };
+    let hex = coolify_dbhost_agent::mysql::random_hex(&System, 16)?;
+    let id = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    let path = coolify_dbhost::restore::import_path(&id)
+        .ok_or_else(|| io::Error::other("no name for the copy of the dump"))?;
+    System.create_dir(IMPORTS_DIR, 0o700)?;
+    let mut copy = std::os::unix::fs::OpenOptionsExt::mode(
+        std::fs::OpenOptions::new().write(true).create_new(true),
+        0o600,
+    )
+    .open(&path)?;
+    let copied = if file == "-" {
+        if io::stdin().is_terminal() {
+            let _ = std::fs::remove_file(&path);
+            return Err(io::Error::other(
+                "- reads the dump from standard input; pipe it in",
+            ));
+        }
+        io::copy(&mut io::stdin().lock(), &mut copy)
+    } else {
+        std::fs::File::open(file).and_then(|mut f| io::copy(&mut f, &mut copy))
+    };
+    drop(copy);
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&path);
+        return Err(io::Error::other(format!("{file} could not be read: {e}")));
+    }
+    eprintln!(
+        "The database '{db}' will be REPLACED by {file} if it exists, after a safety copy; otherwise it is created."
+    );
+    if let Err(e) = confirm_exact(&db, yes) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
+    let _data = coolify_dbhost_agent::lock::acquire(
+        paths::DATA_LOCK,
+        std::time::Duration::from_secs(5),
+        &mut || {},
+    )?;
+    let log = Terminal {
+        component: coolify_dbhost_agent::restore::COMPONENT,
+    };
+    coolify_dbhost_agent::restore::Restore::new(&System, config, &log)
+        .import(engine, &db, &path)
+        .map(|()| ExitCode::SUCCESS)
+}
+
+/// `db-restore ITEM [options]`: the same spec and checks as a restore from coolify-rs.
+fn restore(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost::protocol::{Action, Request};
+    use serde_json::Value;
+    let mut request = Request::new("00000000-0000-0000-0000-000000000000", Action::Restore);
+    let mut yes = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = |key: &str| -> io::Result<()> {
+            let v = it
+                .next()
+                .ok_or_else(|| io::Error::other(format!("--{key} needs a value")))?;
+            request
+                .args
+                .insert(key.to_owned(), Value::String((*v).to_owned()));
+            Ok(())
+        };
+        match *a {
+            "--run" => value("run")?,
+            "--from" => value("from")?,
+            "--as" => value("as")?,
+            "--until" => value("until")?,
+            "--with-accounts" => {
+                request
+                    .args
+                    .insert("with_accounts".into(), Value::Bool(true));
+            }
+            "--everything" => {
+                request
+                    .args
+                    .insert("item".into(), Value::String("everything".into()));
+            }
+            "--yes" => yes = true,
+            s if s.starts_with('-') || request.args.contains_key("item") => {
+                eprintln!("{USAGE}");
+                return Ok(ExitCode::from(2));
+            }
+            s => {
+                request
+                    .args
+                    .insert("item".into(), Value::String(s.to_owned()));
+            }
+        }
+    }
+    let spec = coolify_dbhost_agent::ops::restore_args(&System, &request)
+        .map_err(|e| io::Error::other(e.message))?;
+    let config = config()?;
+    let review = coolify_dbhost::restore::review(&spec, true, None);
+    eprintln!("{}\n{}", review.changes, review.safety);
+    confirm_exact(&spec.confirmation(), yes)?;
+    let _data = coolify_dbhost_agent::lock::acquire(
+        paths::DATA_LOCK,
+        std::time::Duration::from_secs(5),
+        &mut || {},
+    )?;
+    let log = Terminal {
+        component: coolify_dbhost_agent::restore::COMPONENT,
+    };
+    let r = coolify_dbhost_agent::restore::Restore::new(&System, &config, &log);
+    let done = r.run(&spec);
+    let outcome = r.outcome();
+    if let Some(aside) = &outcome.aside {
+        log.info(&format!("the previous data directory is kept at {aside}"))?;
+    }
+    done.map(|()| ExitCode::SUCCESS)
 }
 
 const BACKUP_USAGE: &str = "usage: coolify-dbhost backup run | list [--json] | show [RUN] [--json] | pitr [--json] | sync | verify [RUN] | free-space | unpause";

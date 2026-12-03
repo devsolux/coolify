@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS coolify_rs_dbhosts.jobs (
     state text NOT NULL,
     exit_code integer,
     progress jsonb,
+    result jsonb,
     host_offset bigint NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     started_at timestamptz,

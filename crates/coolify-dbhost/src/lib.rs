@@ -19,6 +19,7 @@ pub mod profiles;
 pub mod projects;
 pub mod protocol;
 pub mod redis;
+pub mod restore;
 pub mod settings;
 
 /// The release of coolify-rs. The agent carries the same; builds are told apart by their SHA-256.

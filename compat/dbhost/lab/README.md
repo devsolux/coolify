@@ -13,5 +13,7 @@ compat/dbhost/lab/lab.sh           # --keep leaves the container running
 
 - `contract.sh` is database-deployer's `examples/xsolux/contract.sh` at `a917bde`, unchanged: every statement a
   tenant application runs against the managed MySQL. It needs only the names the agent keeps.
+- `systemd-run` is a stub that starts the job in the background with `setsid`, so a job requested through
+  `coolify-dbhost rpc` runs as it would under systemd.
 - `systemctl`, `ufw` and `journalctl` are stubs in the lab. The port guard at boot, ufw, sshd and the lockout guard,
   fail2ban, swap, sysctl, timers and reboots are checked on a real server (`deploy/zenyx-cloud-8/README.md`).

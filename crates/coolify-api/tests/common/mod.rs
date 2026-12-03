@@ -93,7 +93,7 @@ impl coolify_dbhost_control::transport::Transport for NoServers {
         &'a self,
         _: &'a coolify_remote::Target,
         _: &'a std::path::Path,
-        _: &'static str,
+        _: &'a str,
     ) -> coolify_dbhost_control::transport::BoxFuture<
         'a,
         Result<(), coolify_dbhost_control::transport::TransportError>,

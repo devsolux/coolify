@@ -36,6 +36,7 @@
 //!   delete, in [`databases`].
 //! - The Backups page: the backups, the restorable period, one backup's parts, and the backup actions, in
 //!   [`backups`].
+//! - The Restore page, and a database's export and import, in [`restore`].
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -57,6 +58,7 @@ use serde_json::{Map, Value, json};
 
 mod backups;
 mod databases;
+mod restore;
 
 use crate::audit::Meta;
 use crate::auth::AuthCtx;
@@ -169,6 +171,27 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route(
             "/ui/database-hosts/{server}/backups/{run}",
             get(backups::show),
+        )
+        .route(
+            "/ui/database-hosts/{server}/restores/check",
+            post(restore::check),
+        )
+        .route("/ui/database-hosts/{server}/restores", post(restore::start))
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/{engine}/export",
+            post(restore::export),
+        )
+        .route(
+            "/ui/database-hosts/{server}/exports/{file}",
+            get(restore::download),
+        )
+        .route(
+            "/ui/database-hosts/{server}/imports/uploads",
+            post(restore::upload),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/{engine}/import",
+            post(restore::import),
         )
         .route_layer(from_fn_with_state(state, crate::session::ui_guard))
 }

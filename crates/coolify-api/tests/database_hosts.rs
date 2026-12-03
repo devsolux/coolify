@@ -1574,3 +1574,327 @@ async fn backups_are_read_and_started_and_a_project_is_deleted_with_the_password
     assert!(!task.to_string().contains(common::PASSWORD));
     h.finish().await;
 }
+
+/// A restore is reviewed, then started with the typed name and the password; an export is a task whose file streams
+/// back through coolify-rs; an import's dump goes to the server first and the import names it.
+#[tokio::test]
+async fn restores_exports_and_imports_go_through_the_admins() {
+    use axum::body::Body;
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
+
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    lab_ready(&alice).await;
+    let env = server
+        .host
+        .content(coolify_dbhost::paths::HOST_ENV)
+        .unwrap()
+        .replace("MANAGED_MYSQL_ENABLED=false", "MANAGED_MYSQL_ENABLED=true")
+        + "BACKUP_LOCAL_ENABLED=true\n";
+    server
+        .host
+        .file(coolify_dbhost::paths::HOST_ENV, &env)
+        .file(coolify_dbhost::backup::BACKUP_KEY, &"ab".repeat(32))
+        .file(
+            "/data/managed-mysql/projects/shop/project.conf",
+            "TYPE=single\nDATABASE=shop\nUSERNAME=shop\nPREFIX=\n",
+        )
+        .file(
+            "/data/managed-mysql/projects/shop/password",
+            &"c".repeat(48),
+        )
+        .answer("docker container inspect -f", 0, "healthy\n")
+        .answer(
+            "find /data/managed-mysql/projects",
+            0,
+            "/data/managed-mysql/projects/shop\n",
+        )
+        // The database shop exists, with a megabyte of data.
+        .answer(
+            "docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/root.cnf",
+            0,
+            "shop\t1048576\n",
+        );
+
+    // One backup on this server: the full MySQL dump holds shop.
+    let list = r#"[{"id":"m1","time":"2026-12-01T02:00:00Z","paths":["/manifest.json"],"tags":["run:20261201T020000Z","server:abc","manifest","complete"]}]"#;
+    let manifest = r#"{"format":3,"run":"20261201T020000Z","status":"complete","host":"db-01","completed":1764554400,"items":[{"item":"files","kind":"files","size":2048,"added":1024,"snapshot":"s1"},{"item":"managed-mysql/full","kind":"managed-mysql","size":4096,"added":1024,"snapshot":"s2","databases":{"shop":"CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"}}],"errors":[]}"#;
+    server
+        .host
+        .file(coolify_dbhost::backup::SERVER_ID_FILE, "abc\n")
+        .file("/var/backups/coolify-dbhost/restic/config", "x")
+        .answer_inner(" snapshots --json", 0, list)
+        .answer_inner(" dump --quiet m1 /manifest.json", 0, manifest);
+
+    // What the backup can restore: every MySQL database, shop, and everything; never the configuration alone.
+    let r = bob
+        .send(
+            "GET",
+            "/ui/database-hosts/ready/backups/20261201T020000Z",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(
+        r.json()["restorable"],
+        json!([
+            {"item": "managed-mysql", "source": "managed-mysql/full", "size": 4096},
+            {"item": "managed-mysql/shop", "source": "managed-mysql/full"},
+            {"item": "everything", "source": "", "size": 4096},
+        ])
+    );
+
+    // The review: what is replaced, the safety copy, and what to type.
+    let check = "/ui/database-hosts/ready/restores/check";
+    let body = json!({"item": "managed-mysql/shop", "run": "20261201T020000Z", "from": "server", "as": null});
+    assert_eq!(
+        bob.send("POST", check, Some(body.clone())).await.status,
+        403
+    );
+    let r = alice.send("POST", check, Some(body)).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let review = r.json();
+    assert_eq!(review["confirmation"], "shop");
+    assert_eq!(
+        review["spec"],
+        json!({"item": "managed-mysql/shop", "run": "20261201T020000Z", "from": "server"})
+    );
+    assert!(
+        review["review"]["changes"]
+            .as_str()
+            .unwrap()
+            .starts_with("The database shop is replaced by the backup 20261201T020000Z."),
+        "{review:#}"
+    );
+    assert!(
+        review["review"]["safety"]
+            .as_str()
+            .unwrap()
+            .starts_with("A safety copy of the present state is stored first"),
+        "{review:#}"
+    );
+    // A named backup that does not hold the part is refused before anything starts.
+    let r = alice
+        .send(
+            "POST",
+            check,
+            Some(json!({"item": "managed-mysql/crm", "run": "20261201T020000Z", "from": "server"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["run"][0],
+        "That backup holds no MySQL database crm."
+    );
+    // A request names a backup and where it is, or a point in time, as console-runner.py asks.
+    for (body, message) in [
+        (
+            json!({"item": "redis/shop"}),
+            ("run", "Choose a backup or a point in time."),
+        ),
+        (
+            json!({"item": "redis/shop", "run": "20261201T020000Z"}),
+            (
+                "from",
+                "Say where the backup is stored: on this server or in S3.",
+            ),
+        ),
+    ] {
+        let r = alice.send("POST", check, Some(body)).await;
+        assert_eq!(r.status, 422, "{}", r.body);
+        assert_eq!(r.json()["errors"][message.0][0], message.1, "{}", r.body);
+    }
+    for (body, field) in [
+        (json!({"item": "managed-mysql/../x"}), "item"),
+        (
+            json!({"item": "redis/shop", "until": "2026-12-03 10:00:00"}),
+            "until",
+        ),
+        (json!({"item": "managed-mysql/shop", "run": "../x"}), "run"),
+    ] {
+        let r = alice.send("POST", check, Some(body)).await;
+        assert_eq!(r.status, 422, "{}", r.body);
+        assert!(r.json()["errors"][field].is_array(), "{}", r.body);
+    }
+
+    // The start: the typed name, then the password; the task carries the spec, never the password.
+    let start = "/ui/database-hosts/ready/restores";
+    let r = alice
+        .send(
+            "POST",
+            start,
+            Some(json!({"item": "managed-mysql/shop", "run": "20261201T020000Z", "from": "server", "confirm": "sho", "password": common::PASSWORD})),
+        )
+        .await;
+    assert_eq!(r.json()["errors"]["confirm"][0], "Type shop to confirm.");
+    let r = alice
+        .send(
+            "POST",
+            start,
+            Some(json!({"item": "managed-mysql/shop", "run": "20261201T020000Z", "from": "server", "confirm": "shop", "password": "wrong"})),
+        )
+        .await;
+    assert_eq!(
+        r.json()["errors"]["password"][0],
+        "The provided password is incorrect."
+    );
+    let r = alice
+        .send(
+            "POST",
+            start,
+            Some(
+                json!({"item": "managed-mysql/shop", "run": "20261201T020000Z", "from": "server",
+                "confirm": "shop", "password": common::PASSWORD}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "restore");
+    assert_eq!(
+        job["summary"],
+        json!({"item": "managed-mysql/shop", "run": "20261201T020000Z", "from": "server"})
+    );
+    let task = finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+    assert!(!task.to_string().contains(common::PASSWORD));
+
+    // An export is a task of one database of MySQL or PostgreSQL.
+    let export = "/ui/database-hosts/ready/databases/shop/mysql/export";
+    assert_eq!(
+        bob.send("POST", export, Some(json!({"database": "shop"})))
+            .await
+            .status,
+        403
+    );
+    let r = alice
+        .send("POST", export, Some(json!({"database": "shop"})))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    assert_eq!(r.json()["job"]["action"], "database_export");
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/databases/shop/redis/export",
+            Some(json!({"database": "shop"})),
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+
+    // The file streams back with its size; only names the agent gives are asked for.
+    let name = "shop-mysql-20261203T101500Z.sql.gz";
+    server.host.file(
+        &coolify_dbhost::restore::export_path(name).unwrap(),
+        "the dump's bytes",
+    );
+    let path = format!("/ui/database-hosts/ready/exports/{name}");
+    assert_eq!(bob.send("GET", &path, None).await.status, 403);
+    let req = axum::http::Request::builder()
+        .uri(&path)
+        .header("cookie", &alice.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let res = h.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-length"], "16");
+    assert_eq!(res.headers()["cache-control"], "no-store");
+    assert_eq!(
+        res.headers()["content-disposition"],
+        format!("attachment; filename=\"{name}\"").as_str()
+    );
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"the dump's bytes");
+    for (path, status) in [
+        ("/ui/database-hosts/ready/exports/..%2Fhost.env", 404),
+        ("/ui/database-hosts/ready/exports/shop.sql.gz", 404),
+        (
+            "/ui/database-hosts/ready/exports/shop-mysql-20261101T101500Z.sql.gz",
+            404,
+        ),
+    ] {
+        assert_eq!(alice.send("GET", path, None).await.status, status, "{path}");
+    }
+
+    // An import: the dump goes to the server, then the import names it and the typed database.
+    const BOUNDARY: &str = "XboundaryX";
+    let upload_id = "0a1b2c3d-0000-4000-8000-000000000001";
+    let multipart = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"upload_id\"\r\n\r\n{upload_id}\r\n\
+         --{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"shop.sql\"\r\n\
+         Content-Type: application/octet-stream\r\n\r\nCREATE TABLE t (id INT PRIMARY KEY);\n\r\n--{BOUNDARY}--\r\n"
+    );
+    let send = |who: &Ui<'_>| {
+        axum::http::Request::builder()
+            .method("POST")
+            .uri("/ui/database-hosts/ready/imports/uploads")
+            .header("cookie", &who.cookie)
+            .header("x-csrf-token", &who.csrf)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(multipart.clone()))
+            .unwrap()
+    };
+    let res = h.app.clone().oneshot(send(&bob)).await.unwrap();
+    assert_eq!(res.status(), 403);
+    let res = h.app.clone().oneshot(send(&alice)).await.unwrap();
+    assert_eq!(res.status(), 201);
+    let uploaded: Value =
+        serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(uploaded["filename"], "shop.sql");
+    let upload = uploaded["upload"].as_str().unwrap().to_owned();
+    assert_eq!(
+        server
+            .host
+            .content(&coolify_dbhost::restore::import_path(&upload).unwrap())
+            .unwrap(),
+        "CREATE TABLE t (id INT PRIMARY KEY);\n"
+    );
+    let import = "/ui/database-hosts/ready/databases/shop/mysql/import";
+    let r = alice
+        .send(
+            "POST",
+            import,
+            Some(json!({"database": "shop", "upload": upload, "confirm": "sho"})),
+        )
+        .await;
+    assert_eq!(
+        r.json()["errors"]["confirm"][0],
+        "Type the database name to confirm."
+    );
+    let r = alice
+        .send(
+            "POST",
+            import,
+            Some(json!({"database": "shop", "upload": "../../etc/passwd", "confirm": "shop"})),
+        )
+        .await;
+    assert_eq!(r.json()["errors"]["upload"][0], "Upload the dump first.");
+    let r = alice
+        .send(
+            "POST",
+            import,
+            Some(json!({"database": "shop", "upload": upload, "confirm": "shop"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "database_import");
+    assert_eq!(
+        job["summary"],
+        json!({"project": "shop", "engine": "mysql", "database": "shop"})
+    );
+    let task = finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+    // However the import ended, the uploaded file is gone from the server.
+    assert!(
+        server
+            .host
+            .content(&coolify_dbhost::restore::import_path(&upload).unwrap())
+            .is_none(),
+        "{task:#}"
+    );
+    h.finish().await;
+}

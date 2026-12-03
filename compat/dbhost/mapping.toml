@@ -188,8 +188,9 @@ rust = ["apps/coolify-dbhost/src/redis.rs", "crates/coolify-dbhost/src/redis.rs"
 id = "projects"
 title = "db-project: create, list, show, test, rotate, allow, deny, delete, export, import"
 # Every engine: create, list, all, show, test, rotate, and delete with its safety copy; Redis also allow, deny and
-# resize. MySQL and PostgreSQL allow and deny are the Firewall page's rules. export and import come with db-restore.
-status = "partial"
+# resize. MySQL and PostgreSQL allow and deny are the Firewall page's rules. Export and import (MySQL and PostgreSQL)
+# share db-restore's loading and safety copy. Run on the lab host.
+status = "verified"
 deployer.paths = ["bin/db-project.sh"]
 deployer.symbols = [
   "valid_engine", "project_databases", "check_conflicts", "create_mysql", "project_size", "mysql_list_json",
@@ -200,7 +201,7 @@ deployer.symbols = [
 rust = [
   "crates/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/projects.rs",
   "apps/coolify-dbhost/src/pg_projects.rs", "apps/coolify-dbhost/src/redis.rs", "apps/coolify-dbhost/src/ops.rs",
-  "apps/coolify-dbhost/src/backup.rs", "apps/coolify-dbhost/src/main.rs",
+  "apps/coolify-dbhost/src/backup.rs", "apps/coolify-dbhost/src/main.rs", "apps/coolify-dbhost/src/restore.rs",
 ]
 
 [[component]]
@@ -231,7 +232,10 @@ rust = [
 [[component]]
 id = "restore"
 title = "db-restore: every part, point in time, copies, accounts, files, safety copies and undo"
-status = "planned"
+# Run on the lab host: every part, both engines to a point in time, beside and in place, the undo, the whole
+# PostgreSQL server, everything, and a restore started through rpc. The `files` part (restore_files) comes with the
+# recovery onto a new server.
+status = "partial"
 deployer.paths = ["bin/db-restore.sh"]
 deployer.symbols = [
   "select_run", "begin_safety", "end_safety", "safety_stream", "import_stream", "check_full", "extract_section",
@@ -240,7 +244,10 @@ deployer.symbols = [
   "restore_postgresql_server", "prepare_file", "import_managed_database", "load_file_database",
   "import_postgresql_database", "restore_redis", "restore_files", "restore_one", "restore_everything",
 ]
-rust = []
+rust = [
+  "crates/coolify-dbhost/src/restore.rs", "apps/coolify-dbhost/src/restore.rs", "apps/coolify-dbhost/src/ops.rs",
+  "apps/coolify-dbhost/src/main.rs",
+]
 
 [[component]]
 id = "module.monitoring"

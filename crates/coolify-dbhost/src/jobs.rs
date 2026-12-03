@@ -85,6 +85,9 @@ pub struct JobStatus {
     pub finished_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub progress: Option<Progress>,
+    /// What the job leaves for the next step: the safety copy of a restore, the file of an export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
 }
 
 impl JobStatus {
@@ -98,6 +101,7 @@ impl JobStatus {
             started_at: None,
             finished_at: None,
             progress: None,
+            result: None,
         }
     }
 

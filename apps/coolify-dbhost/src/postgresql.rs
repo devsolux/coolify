@@ -580,6 +580,17 @@ fn start(c: &Ctx, mut changed: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// `pg_compose up -d`: the server container again, for a recovery after its container was removed.
+pub fn up(h: &dyn Host, c: &Config) -> io::Result<()> {
+    compose(h, c, &["up", "-d", SERVICE])?;
+    h.create_dir(STATE_DIR, 0o700)?;
+    h.write_file(
+        &compose_state(),
+        format!("{}\n", compose_fingerprint(h, c)).as_bytes(),
+        0o600,
+    )
+}
+
 /// `pg_reload`: changed files and certificates without a restart. Values that need one set the flag.
 pub fn reload(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     query(h, "postgres", "SELECT pg_reload_conf()")?;

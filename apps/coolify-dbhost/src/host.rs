@@ -35,6 +35,8 @@ impl Output {
 
 pub trait Host {
     fn read_file(&self, path: &str) -> io::Result<String>;
+    /// Opens a file to stream its bytes, with its size: an export on its way to coolify-rs.
+    fn open_file(&self, path: &str) -> io::Result<(u64, Box<dyn io::Read + '_>)>;
     /// Runs `program` with `args` and `stdin`, and waits for it.
     fn run(&self, program: &str, args: &[&str], stdin: Option<&[u8]>) -> io::Result<Output>;
     /// `command -v name`: an executable of that name is on `PATH`.
@@ -55,6 +57,17 @@ pub trait Host {
         &self,
         producer: (&str, &[&str]),
         consumer: (&str, &[&str]),
+    ) -> io::Result<(Output, Output)>;
+
+    /// `producer | filter | consumer`, with the agent as the filter: every line the producer writes, line break
+    /// included, goes to `each`, which appends what passes on to its second argument. Without a consumer the lines
+    /// are only read. The producer is always read to its end, also after the consumer stopped, so it never fails with
+    /// a broken pipe. The outputs are the producer's (its stderr only) and the consumer's (exit 0 without one).
+    fn stream(
+        &self,
+        producer: (&str, &[&str]),
+        each: &mut dyn FnMut(&[u8], &mut Vec<u8>),
+        consumer: Option<(&str, &[&str])>,
     ) -> io::Result<(Output, Output)>;
 
     /// The exit code and stdout of a program, as the preflight reads them.
@@ -118,6 +131,12 @@ pub struct System;
 impl Host for System {
     fn read_file(&self, path: &str) -> io::Result<String> {
         std::fs::read_to_string(path)
+    }
+
+    fn open_file(&self, path: &str) -> io::Result<(u64, Box<dyn io::Read + '_>)> {
+        let f = std::fs::File::open(path)?;
+        let size = f.metadata()?.len();
+        Ok((size, Box::new(io::BufReader::new(f))))
     }
 
     fn run(&self, program: &str, args: &[&str], stdin: Option<&[u8]>) -> io::Result<Output> {
@@ -247,6 +266,104 @@ impl Host for System {
             stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
         };
         Ok((output(made), output(taken)))
+    }
+
+    fn stream(
+        &self,
+        producer: (&str, &[&str]),
+        each: &mut dyn FnMut(&[u8], &mut Vec<u8>),
+        consumer: Option<(&str, &[&str])>,
+    ) -> io::Result<(Output, Output)> {
+        use std::io::{BufRead as _, BufReader, BufWriter, Read as _};
+        let mut first = Command::new(producer.0)
+            .args(producer.1)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (Some(source), Some(mut first_err)) = (first.stdout.take(), first.stderr.take()) else {
+            let _ = first.kill();
+            let _ = first.wait();
+            return Err(io::Error::other(format!(
+                "{} gave no output stream",
+                producer.0
+            )));
+        };
+        let mut second = match consumer {
+            Some((program, args)) => match Command::new(program)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+            {
+                Ok(child) => Some(child),
+                Err(e) => {
+                    let _ = first.kill();
+                    let _ = first.wait();
+                    return Err(e);
+                }
+            },
+            None => None,
+        };
+        let sink = second.as_mut().and_then(|c| c.stdin.take());
+        let (read, made_err, taken) = std::thread::scope(|s| {
+            // The other streams are drained at once, so neither program stalls on a full pipe.
+            let made_err = s.spawn(move || {
+                let mut buf = Vec::new();
+                let _ = first_err.read_to_end(&mut buf);
+                buf
+            });
+            let taken = second.map(|child| s.spawn(move || child.wait_with_output()));
+            let mut sink = sink.map(|w| BufWriter::with_capacity(1 << 16, w));
+            let mut reader = BufReader::with_capacity(1 << 16, source);
+            let (mut line, mut out) = (Vec::new(), Vec::new());
+            let read = loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line) {
+                    Ok(0) => break Ok(()),
+                    Ok(_) => {}
+                    Err(e) => break Err(e),
+                }
+                out.clear();
+                each(&line, &mut out);
+                // A consumer that stopped reading is no reason to stop: its exit code tells what happened.
+                if !out.is_empty() && sink.as_mut().is_some_and(|w| w.write_all(&out).is_err()) {
+                    sink = None;
+                }
+            };
+            if let Some(mut w) = sink {
+                let _ = w.flush();
+            }
+            (
+                read,
+                made_err.join().unwrap_or_default(),
+                taken.map(|t| t.join()),
+            )
+        });
+        let status = first.wait()?;
+        read?;
+        let made = Output {
+            code: status.code(),
+            stdout: String::new(),
+            stderr: String::from_utf8_lossy(&made_err).into_owned(),
+        };
+        let taken = match taken {
+            None => Output {
+                code: Some(0),
+                ..Output::default()
+            },
+            Some(joined) => {
+                let o =
+                    joined.map_err(|_| io::Error::other("waiting for the consumer failed"))??;
+                Output {
+                    code: o.status.code(),
+                    stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+                }
+            }
+        };
+        Ok((made, taken))
     }
 }
 

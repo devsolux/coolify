@@ -65,7 +65,12 @@ pub(super) async fn show(
         )
         .await
         .map_err(call_error)?;
-    Ok(ok(json!({ "backup": backup })).into_response())
+    // What a restore can take from it: the rule is the agent's, so the page offers nothing it would refuse.
+    let restorable = backup["items"]
+        .as_array()
+        .map(|items| coolify_dbhost::restore::restorable(items))
+        .unwrap_or_default();
+    Ok(ok(json!({ "backup": backup, "restorable": restorable })).into_response())
 }
 
 #[derive(Deserialize, Default)]

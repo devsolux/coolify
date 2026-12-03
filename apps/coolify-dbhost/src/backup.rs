@@ -251,7 +251,7 @@ impl<'a> Backup<'a> {
     }
 
     /// `managed_mysql_meta DATABASE...`: what a dump of these databases holds, in the order of its sections.
-    fn mysql_meta(&self, databases: &[String]) -> io::Result<Map<String, Value>> {
+    pub(crate) fn mysql_meta(&self, databases: &[String]) -> io::Result<Map<String, Value>> {
         let mut options = Map::new();
         let mut views: u64 = 0;
         for db in databases {
@@ -325,7 +325,7 @@ impl<'a> Backup<'a> {
     }
 
     /// The `mysqldump` of the backup account, as a command line for `docker`.
-    fn mysqldump(extra: &[&str], databases: &[String]) -> Vec<String> {
+    pub(crate) fn mysqldump(extra: &[&str], databases: &[String]) -> Vec<String> {
         let mut argv: Vec<String> = [
             "exec",
             mysql::CONTAINER,
@@ -404,7 +404,7 @@ impl<'a> Backup<'a> {
     }
 
     /// `pg_database_options DATABASE`: encoding and locale as a CREATE DATABASE clause.
-    fn pg_options(&self, db: &str) -> io::Result<String> {
+    pub(crate) fn pg_options(&self, db: &str) -> io::Result<String> {
         if !pgbackrest::valid_database(db) {
             return Err(other(format!("'{db}' is not a database name")));
         }
@@ -438,7 +438,7 @@ impl<'a> Backup<'a> {
     }
 
     /// One database as `pg_dump -Fc`, uncompressed so restic deduplicates it.
-    fn store_pg_database(
+    pub(crate) fn store_pg_database(
         &self,
         w: &mut Writing,
         db: &str,

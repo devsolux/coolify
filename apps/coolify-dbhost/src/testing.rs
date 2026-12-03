@@ -130,6 +130,11 @@ impl Host for Fake {
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
 
+    fn open_file(&self, path: &str) -> io::Result<(u64, Box<dyn io::Read + '_>)> {
+        let bytes = self.read_file(path)?.into_bytes();
+        Ok((bytes.len() as u64, Box::new(io::Cursor::new(bytes))))
+    }
+
     fn run(&self, program: &str, args: &[&str], stdin: Option<&[u8]>) -> io::Result<Output> {
         let line = std::iter::once(program)
             .chain(args.iter().copied())
@@ -216,6 +221,33 @@ impl Host for Fake {
         let mut made = self.run(producer.0, producer.1, None)?;
         made.stdout.clear();
         let taken = self.run(consumer.0, consumer.1, None)?;
+        Ok((made, taken))
+    }
+
+    /// The producer's scripted stdout passes line by line through `each`; what comes out is the consumer's stdin, so a
+    /// test reads it with [`Fake::stdin_of`].
+    fn stream(
+        &self,
+        producer: (&str, &[&str]),
+        each: &mut dyn FnMut(&[u8], &mut Vec<u8>),
+        consumer: Option<(&str, &[&str])>,
+    ) -> io::Result<(Output, Output)> {
+        let mut made = self.run(producer.0, producer.1, None)?;
+        let text = std::mem::take(&mut made.stdout);
+        let mut passed = Vec::new();
+        let mut out = Vec::new();
+        for line in text.split_inclusive('\n') {
+            out.clear();
+            each(line.as_bytes(), &mut out);
+            passed.extend_from_slice(&out);
+        }
+        let taken = match consumer {
+            Some((program, args)) => self.run(program, args, Some(&passed))?,
+            None => Output {
+                code: Some(0),
+                ..Output::default()
+            },
+        };
         Ok((made, taken))
     }
 

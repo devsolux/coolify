@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use coolify_dbhost::config::valid_project_name;
 use coolify_dbhost::projects::{self as rules, Engine};
+use coolify_dbhost::restore::{Part, Spec};
 
 use crate::backup::Backup;
 use crate::host::Host;
@@ -851,6 +852,48 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
             Ok(())
         }
         Action::BackupUnpause => needs_host(host),
+        Action::Restore => {
+            needs_host(host)?;
+            let spec = restore_args(host, r)?;
+            // A request names its backup and where it is, as console-runner.py asks; the command line does not.
+            spec.check_request()
+                .map_err(|e| AgentError::invalid(e.field, e.message))?;
+            let expected = spec.confirmation();
+            if !r.confirmed(&expected) {
+                return Err(AgentError::invalid(
+                    "confirm",
+                    format!("Type {expected} to confirm."),
+                ));
+            }
+            Ok(())
+        }
+        Action::DatabaseExport => {
+            needs_host(host)?;
+            export_args(host, r).map(|_| ())
+        }
+        Action::DatabaseImport => {
+            // A refused import leaves nothing behind: the uploaded file goes too.
+            let refused = |e: AgentError| {
+                if let Some(path) = r
+                    .args
+                    .get("upload")
+                    .and_then(Value::as_str)
+                    .and_then(coolify_dbhost::restore::import_path)
+                {
+                    let _ = host.remove_file(&path);
+                }
+                e
+            };
+            needs_host(host).map_err(refused)?;
+            let (_, db, _) = import_args(host, r).map_err(refused)?;
+            if !r.confirmed(&db) {
+                return Err(refused(AgentError::invalid(
+                    "confirm",
+                    "Type the database name to confirm.",
+                )));
+            }
+            Ok(())
+        }
         Action::KeySaved => {
             needs_host(host)?;
             if !host.exists(coolify_dbhost::backup::BACKUP_KEY) {
@@ -863,6 +906,109 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
         }
         _ => Ok(()),
     }
+}
+
+/// A restore's spec, from the request's arguments: every rule between them, and the engine it needs set up here.
+pub fn restore_args(host: &dyn Host, r: &Request) -> Result<Spec, AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let spec = Spec::from_args(&r.args, chrono::Utc::now())
+        .map_err(|e| AgentError::invalid(e.field, e.message))?;
+    let needed = match spec.part {
+        Part::MysqlServer | Part::MysqlDatabase(_) => Some(Engine::Mysql),
+        Part::PostgresqlServer | Part::PostgresqlDatabase(_) => Some(Engine::Postgresql),
+        Part::Redis(_) => Some(Engine::Redis),
+        Part::Everything => None,
+    };
+    if let Some(engine) = needed.filter(|e| !engines(&c).contains(e)) {
+        return Err(AgentError::new(
+            ErrorCode::Refused,
+            format!("{} is not set up on this server.", engine.title()),
+        ));
+    }
+    if spec.part != Part::PostgresqlServer && !host.exists(coolify_dbhost::backup::BACKUP_KEY) {
+        return Err(AgentError::new(
+            ErrorCode::Refused,
+            "This server has no backup key. Put the saved key back first.",
+        ));
+    }
+    if spec.from == Some(coolify_dbhost::backup::Repository::S3) && !c.s3_configured() {
+        return Err(AgentError::invalid(
+            "from",
+            "S3 is not configured on this server.",
+        ));
+    }
+    Ok(spec)
+}
+
+/// The engine and database of an export or an import: MySQL or PostgreSQL, a name a restore could write, and, when
+/// the request names a project, one of its databases.
+fn dump_target(host: &dyn Host, r: &Request, c: &Config) -> Result<(Engine, String), AgentError> {
+    let engine = match Engine::parse(r.str_arg("engine")?) {
+        Some(e @ (Engine::Mysql | Engine::Postgresql)) => e,
+        _ => {
+            return Err(AgentError::invalid(
+                "engine",
+                "Export and import work with MySQL and PostgreSQL; a Redis is in the backups.",
+            ));
+        }
+    };
+    if !engines(c).contains(&engine) {
+        return Err(AgentError::new(
+            ErrorCode::Refused,
+            format!("{} is not set up on this server.", engine.title()),
+        ));
+    }
+    let db = r.str_arg("database")?;
+    let valid = match engine {
+        Engine::Mysql => coolify_dbhost::restore::valid_mysql_database(db),
+        _ => coolify_dbhost::restore::valid_pg_database(db),
+    };
+    if !valid {
+        return Err(AgentError::invalid(
+            "database",
+            "That is not a database name.",
+        ));
+    }
+    if let Some(project) = r.args.get("project").and_then(Value::as_str) {
+        let owns = match engine {
+            Engine::Mysql => projects::load(host, project).is_ok_and(|(p, _)| p.owns(db)),
+            _ => pg_projects::load(host, project).is_ok_and(|(p, _)| p.database == db),
+        };
+        if !owns {
+            return Err(AgentError::invalid(
+                "database",
+                "That database does not belong to the project.",
+            ));
+        }
+    }
+    Ok((engine, db.to_owned()))
+}
+
+/// An export: the database must exist; returns its size, for the free-space check.
+pub fn export_args(host: &dyn Host, r: &Request) -> Result<(Engine, String, u64), AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let (engine, db) = dump_target(host, r, &c)?;
+    let found = all_databases(host, &c)
+        .map_err(failed)?
+        .into_iter()
+        .find(|d| d.engine == engine && d.database == db)
+        .ok_or_else(|| AgentError::new(ErrorCode::NotFound, "There is no such database."))?;
+    Ok((engine, db, found.bytes))
+}
+
+/// An import: the uploaded file must be on the server, and the database name typed.
+pub fn import_args(host: &dyn Host, r: &Request) -> Result<(Engine, String, String), AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let (engine, db) = dump_target(host, r, &c)?;
+    let path = coolify_dbhost::restore::import_path(r.str_arg("upload")?)
+        .ok_or_else(|| AgentError::invalid("upload", "That is not an upload."))?;
+    if !host.exists(&path) {
+        return Err(AgentError::invalid(
+            "upload",
+            "The uploaded file is not on the server; upload it again.",
+        ));
+    }
+    Ok((engine, db, path))
 }
 
 /// The client address of the request's connection, if any.

@@ -98,6 +98,14 @@ pub enum Action {
     BackupUnpause,
     /// Records that the user has a copy of the backup key outside the server.
     KeySaved,
+    /// Brings back a part of a backup, to a point in time or into a copy, after a safety copy of what it replaces.
+    Restore,
+    /// Writes one database to a file in the exports directory.
+    DatabaseExport,
+    /// Loads an uploaded dump into one database of a project, after a safety copy.
+    DatabaseImport,
+    /// One export file: a JSON line with its size, then its bytes.
+    ExportRead,
 }
 
 /// How an action answers.
@@ -109,6 +117,8 @@ pub enum Kind {
     Write,
     /// Writes one JSON line per event until it ends.
     Stream,
+    /// Writes one JSON line, then the bytes of a file.
+    Download,
 }
 
 impl Action {
@@ -146,6 +156,10 @@ impl Action {
         Action::BackupFreeSpace,
         Action::BackupUnpause,
         Action::KeySaved,
+        Action::Restore,
+        Action::DatabaseExport,
+        Action::DatabaseImport,
+        Action::ExportRead,
     ];
 
     pub fn kind(self) -> Kind {
@@ -164,6 +178,7 @@ impl Action {
             | Action::BackupShow
             | Action::Pitr => Kind::Read,
             Action::JobFollow => Kind::Stream,
+            Action::ExportRead => Kind::Download,
             Action::Preflight
             | Action::SettingsSet
             | Action::Module
@@ -182,7 +197,10 @@ impl Action {
             | Action::BackupSync
             | Action::BackupFreeSpace
             | Action::BackupUnpause
-            | Action::KeySaved => Kind::Write,
+            | Action::KeySaved
+            | Action::Restore
+            | Action::DatabaseExport
+            | Action::DatabaseImport => Kind::Write,
         }
     }
 
@@ -221,6 +239,10 @@ impl Action {
             Action::BackupFreeSpace => "backup_free_space",
             Action::BackupUnpause => "backup_unpause",
             Action::KeySaved => "key_saved",
+            Action::Restore => "restore",
+            Action::DatabaseExport => "database_export",
+            Action::DatabaseImport => "database_import",
+            Action::ExportRead => "export_read",
         }
     }
 

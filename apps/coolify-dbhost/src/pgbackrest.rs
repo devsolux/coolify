@@ -78,6 +78,17 @@ fn healthy(h: &dyn Host) -> bool {
 /// `_pg_oneoff NETWORK COMMAND ARGS...`: as user postgres in a container of the server image with the data directory,
 /// the pgBackRest configuration and the repository, for when the server itself does not run.
 fn oneoff(h: &dyn Host, c: &Config, network: &str, args: &[&str]) -> io::Result<Output> {
+    oneoff_with(h, c, network, "pgbackrest", args)
+}
+
+/// [`oneoff`] with another entrypoint of the image.
+fn oneoff_with(
+    h: &dyn Host,
+    c: &Config,
+    network: &str,
+    entrypoint: &str,
+    args: &[&str],
+) -> io::Result<Output> {
     let mounts = [
         format!("{HOME}/data:/var/lib/postgresql"),
         format!("{HOME}/pgbackrest:/etc/pgbackrest:ro"),
@@ -104,7 +115,7 @@ fn oneoff(h: &dyn Host, c: &Config, network: &str, args: &[&str]) -> io::Result<
         argv.push("-v");
         argv.push(m);
     }
-    argv.extend(["--entrypoint", "pgbackrest", &image]);
+    argv.extend(["--entrypoint", entrypoint, &image]);
     argv.extend_from_slice(args);
     h.run("docker", &argv, None)
 }
@@ -657,6 +668,284 @@ pub fn test_pitr(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     log.ok(&format!(
         "PostgreSQL {db} recovered to {target} UTC: {tables} table(s)"
     ))
+}
+
+/// `_pg_after_archive REPO TARGET`: the archive ends before `target`, so its end is the state at that time.
+fn after_archive(h: &dyn Host, c: &Config, repo: u8, target: &str) -> bool {
+    archive_end(h, c, repo).is_some_and(|end| end.as_str() < target)
+}
+
+/// `_pg_wait_promoted SECONDS`: the server recovers and leaves recovery; a crash or a restart ends the wait at once.
+fn wait_promoted(h: &dyn Host, log: &dyn Sink, limit: u64) -> io::Result<bool> {
+    let inspect = |f: &str| {
+        h.run(
+            "docker",
+            &["container", "inspect", "-f", f, CONTAINER],
+            None,
+        )
+        .ok()
+        .filter(Output::ok)
+        .map(|o| o.stdout.trim().to_owned())
+    };
+    let restarts = inspect("{{.RestartCount}}").unwrap_or_default();
+    let mut waited = 0;
+    while waited < limit {
+        let state =
+            inspect("{{.State.Status}} {{.RestartCount}}").unwrap_or_else(|| "missing 0".into());
+        if state != format!("running {restarts}") {
+            log.error("PostgreSQL stopped during the recovery:")?;
+            let tail = h
+                .run("docker", &["logs", "--tail", "15", CONTAINER], None)
+                .map(|o| format!("{}{}", o.stdout, o.stderr))
+                .unwrap_or_default();
+            for line in tail.lines().filter(|l| {
+                ["FATAL", "PANIC", "ERROR", "recovery"]
+                    .iter()
+                    .any(|w| l.contains(w))
+            }) {
+                log.error(line)?;
+            }
+            return Ok(false);
+        }
+        // hot_standby is off: the server accepts no connection before the recovery has ended.
+        if postgresql::query(h, "postgres", "SELECT pg_is_in_recovery()")
+            .is_ok_and(|v| v.trim() == "f")
+        {
+            return Ok(true);
+        }
+        if waited > 0 && waited % 60 == 0 {
+            log.info(&format!("replaying WAL ({} min)", waited / 60))?;
+        }
+        h.sleep(Duration::from_secs(2));
+        waited += 2;
+    }
+    log.error(&format!("the recovery did not finish within {limit}s"))?;
+    Ok(false)
+}
+
+/// The data directory of the server on the host.
+fn host_data() -> String {
+    format!("{HOME}/data")
+}
+
+/// What a whole-cluster recovery moved aside, and how far it got: [`pitr_cluster`] puts it back when it fails.
+struct Aside<'a> {
+    h: &'a dyn Host,
+    log: &'a dyn Sink,
+    c: &'a Config,
+    aside: String,
+    failed: String,
+    moved: bool,
+    done: bool,
+}
+
+impl Aside<'_> {
+    /// `_rollback`.
+    fn rollback(&mut self) {
+        if self.done {
+            return;
+        }
+        self.done = true;
+        let h = self.h;
+        let _ = self
+            .log
+            .error("the recovery failed; the previous data directory is put back");
+        let _ = h.run("docker", &["stop", "--timeout", "120", CONTAINER], None);
+        let data = host_data();
+        if h.exists(&data) {
+            let _ = h.run("mv", &["--", &data, &self.failed], None);
+        }
+        if self.moved {
+            let _ = h.run("mv", &["--", &self.aside, &data], None);
+        } else {
+            let _ = h.run(
+                "install",
+                &["-d", "-m", "0700", "-o", "999", "-g", "999", &data],
+                None,
+            );
+        }
+        if self.failed.starts_with(&format!("{HOME}/data.failed-")) {
+            let _ = h.run("rm", &["-rf", "--", &self.failed], None);
+        }
+        if self.moved {
+            let started = if docker::exists(h, CONTAINER) {
+                h.succeeds("docker", &["start", CONTAINER])
+            } else {
+                postgresql::up(h, self.c).is_ok()
+            };
+            if !started || docker::wait_healthy(h, self.log, CONTAINER, 900).is_err() {
+                let _ = self.log.error(&format!(
+                    "the previous server did not become healthy either; see docker logs {CONTAINER}"
+                ));
+            }
+        }
+    }
+}
+
+impl Drop for Aside<'_> {
+    fn drop(&mut self) {
+        self.rollback();
+    }
+}
+
+/// `pg_pitr_cluster TIME|latest [server|s3]`: the whole server to that UTC time, in place. The previous data directory
+/// stays as `data.before-STAMP` (returned) for an instant undo; a failure puts it back. Without a server and data
+/// (a new server) this is the disaster recovery.
+///
+/// The server continues on a new timeline. A later recovery to a time between the target of this one and the moment
+/// it ran may pick a backup of the abandoned branch; PostgreSQL then stops with "not a child of this server's
+/// history" and the previous data is put back. A physical backup right after this (the restore takes one) avoids it.
+pub fn pitr_cluster(
+    h: &dyn Host,
+    log: &dyn Sink,
+    c: &Config,
+    target: &str,
+    repo: Option<&str>,
+) -> io::Result<Option<String>> {
+    let latest = target == "latest";
+    if !latest && !rules::valid_pg_time(target) {
+        return Err(io::Error::other(
+            "the time must be 'YYYY-MM-DD HH:MM:SS' (UTC) or latest",
+        ));
+    }
+    let repo = repo_number(c, repo)?;
+    let network = if repo == 2 { NETWORK } else { "none" };
+    if !h.exists(&format!("{HOME}/compose.yaml")) || !h.exists(&conf_path()) {
+        return Err(io::Error::other(
+            "PostgreSQL is not set up here: run the PostgreSQL component first",
+        ));
+    }
+    if !h.succeeds("docker", &["image", "inspect", &image(c)]) {
+        return Err(io::Error::other(format!(
+            "the image {} is missing: run the PostgreSQL component first",
+            image(c)
+        )));
+    }
+    // Commits in the segment that is being written exist only in the running server: they are archived before it stops.
+    let sealed = seal_archive(h, log, c)?;
+    let target_arg = format!("--target={target}+00");
+    let args: Vec<&str> = if latest {
+        if !window(h, c)
+            .iter()
+            .any(|w| w.repo.as_str() == repo_name(repo))
+        {
+            return Err(io::Error::other(
+                "there is no physical backup of PostgreSQL in that backup target",
+            ));
+        }
+        vec!["--type=default"]
+    } else if !running(h) && after_archive(h, c, repo, target) {
+        // Without a server (disaster recovery) nothing is newer than the archive: its end is the state at that time.
+        log.info(&format!(
+            "the archive ends before {target} UTC; its newest state is the state at that time"
+        ))?;
+        vec!["--type=default"]
+    } else {
+        check_window(h, c, repo, target, sealed.as_deref())?;
+        vec!["--type=time", &target_arg, "--target-action=promote"]
+    };
+    let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let data = host_data();
+    let mut aside = Aside {
+        h,
+        log,
+        c,
+        aside: format!("{HOME}/data.before-{stamp}"),
+        failed: format!("{HOME}/data.failed-{stamp}"),
+        moved: false,
+        done: false,
+    };
+    if docker::exists(h, CONTAINER) {
+        log.info("stopping PostgreSQL")?;
+        if !h.succeeds("docker", &["stop", "--timeout", "300", CONTAINER]) {
+            aside.done = true;
+            return Err(io::Error::other(format!(
+                "PostgreSQL could not be stopped; nothing was changed: docker start {CONTAINER}"
+            )));
+        }
+    }
+    let has_files = h
+        .run("ls", &["-A", &data], None)
+        .is_ok_and(|o| o.ok() && !o.stdout.trim().is_empty());
+    if has_files {
+        if !h.succeeds("mv", &["--", &data, &aside.aside]) {
+            aside.done = true;
+            let _ = h.run("docker", &["start", CONTAINER], None);
+            return Err(io::Error::other(
+                "the data directory could not be moved aside; nothing was changed",
+            ));
+        }
+        // mv keeps the old time stamp; the maintenance window removes copies by age, counted from now.
+        let _ = h.run("touch", &["--", &aside.aside], None);
+        aside.moved = true;
+        log.ok(&format!(
+            "the previous data directory is kept as {}",
+            aside.aside
+        ))?;
+    } else {
+        let _ = h.run("rm", &["-rf", "--", &data], None);
+    }
+    h.must(
+        "install",
+        &["-d", "-m", "0700", "-o", "999", "-g", "999", &data],
+    )?;
+    log.info(&format!(
+        "restoring the physical backup ({}) up to {}",
+        if repo == 1 { "this server" } else { "S3" },
+        if latest {
+            "the end of the archive".to_owned()
+        } else {
+            format!("{target} UTC")
+        }
+    ))?;
+    let repo_arg = format!("--repo={repo}");
+    let pg_data = data_dir(c);
+    let mut script: Vec<&str> = vec![
+        "bash",
+        "-c",
+        "mkdir -p -m 0700 \"$1\" && exec pgbackrest --stanza=main --log-level-console=warn \"${@:2}\" restore",
+        "restore",
+        &pg_data,
+        &repo_arg,
+    ];
+    script.extend(args.iter().copied());
+    let out = oneoff_with(h, c, network, "bash", &script[1..])?;
+    if !out.ok() {
+        log.error(&format!("pgBackRest: {}", clip(&tail3(&out), 300)))?;
+        return Err(io::Error::other(
+            "the physical backup could not be restored",
+        ));
+    }
+    let started = if docker::exists(h, CONTAINER) {
+        h.succeeds("docker", &["start", CONTAINER])
+    } else {
+        postgresql::up(h, c).is_ok()
+    };
+    if !started || !wait_promoted(h, log, 43_200)? {
+        return Err(io::Error::other("PostgreSQL did not recover"));
+    }
+    docker::wait_healthy(h, log, CONTAINER, 900)?;
+    aside.done = true;
+    // The server continues on a new timeline; check proves that its WAL reaches the archive.
+    if !pgbr(h, c, &["--log-level-console=error", "check"]).is_ok_and(|o| o.ok()) {
+        log.warn("pgBackRest check failed after the recovery; check the backups")?;
+    }
+    log.ok(&format!(
+        "PostgreSQL recovered to {}",
+        if latest {
+            "the end of the archive".to_owned()
+        } else {
+            format!("{target} UTC")
+        }
+    ))?;
+    if aside.moved {
+        log.info(&format!(
+            "undo: stop {CONTAINER}, replace {data} by {}, start it; delete {} when no longer needed",
+            aside.aside, aside.aside
+        ))?;
+        return Ok(Some(aside.aside.clone()));
+    }
+    Ok(None)
 }
 
 /// `shuf -n 1`.

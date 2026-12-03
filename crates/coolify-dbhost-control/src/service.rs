@@ -6,6 +6,7 @@
 //! that had not ended. A task the host does not know ended with coolify-rs, before it reached the host.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use chrono::{DateTime, Utc};
 use coolify_db::Db;
 use coolify_dbhost::VERSION;
 use coolify_dbhost::jobs::{FollowEvent, JobState, Level, LogEntry};
-use coolify_dbhost::protocol::{Action, Answer, ErrorCode, Reply, Request, Secrets};
+use coolify_dbhost::protocol::{Action, AgentError, Answer, ErrorCode, Reply, Request, Secrets};
 use coolify_remote::{HostKeyCheck, Target};
 use rand::RngCore as _;
 use serde::Serialize;
@@ -567,6 +568,45 @@ impl DbHosts {
                 "The agent's answer is not valid.".into(),
             )),
         }
+    }
+
+    /// Copies the dump of an import to the server, into the imports directory under a new id, which the import
+    /// task names (`upload`). The import removes the file however it ends; so does a refusal.
+    pub async fn upload_import(&self, server_id: i64, local: &Path) -> Result<String, CallError> {
+        let target = self.target(server_id).await.map_err(CallError::Transport)?;
+        let id = new_id();
+        let remote = coolify_dbhost::restore::import_path(&id)
+            .ok_or_else(|| CallError::Transport("No name for the uploaded file.".into()))?;
+        let t = self.0.transport.as_ref();
+        t.run(
+            &target,
+            &agent::imports_dir_script(),
+            "dbhost.import.prepare",
+            agent::WRITE_TIMEOUT,
+        )
+        .await?;
+        t.upload(&target, local, &remote).await?;
+        Ok(id)
+    }
+
+    /// Streams an export from the server: its size and its bytes. `file` is checked here and again by the agent.
+    pub async fn download_export(
+        &self,
+        server_id: i64,
+        file: &str,
+    ) -> Result<(u64, Output), CallError> {
+        if !coolify_dbhost::restore::valid_export_file(file) {
+            return Err(CallError::Agent(AgentError::new(
+                ErrorCode::NotFound,
+                "There is no such export.",
+            )));
+        }
+        let target = self.target(server_id).await.map_err(CallError::Transport)?;
+        let mut request = Request::new(new_id(), Action::ExportRead);
+        request
+            .args
+            .insert("file".into(), Value::String(file.to_owned()));
+        agent::download(self.0.transport.as_ref(), &target, &request).await
     }
 
     /// A read that is kept as the host's observation of `kind`. When the host cannot be reached, the last one

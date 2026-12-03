@@ -73,6 +73,14 @@ pub(crate) fn discard_upload_script() -> String {
     format!("rm -f {new}", new = paths::AGENT_UPLOAD)
 }
 
+/// The directory an import's dump is uploaded to: root's only.
+pub(crate) fn imports_dir_script() -> String {
+    format!(
+        "install -d -m 0700 {dir}",
+        dir = coolify_dbhost::restore::IMPORTS_DIR
+    )
+}
+
 pub(crate) fn activate_script() -> String {
     format!(
         "mv -f {new} {agent}",
@@ -170,6 +178,45 @@ pub async fn follow(
         .script()
         .map_err(|e| CallError::Transport(format!("The request could not be encoded: {e}")))?;
     Ok(t.stream(target, &script).await?)
+}
+
+/// The longest first line of `export_read`: its answer, before the file's bytes.
+const MAX_DOWNLOAD_HEADER: u64 = 64 * 1024;
+
+/// Starts `export_read`: the agent's first line is its answer with the file's size, the rest of the stream is
+/// the file. Returns the size and the stream, positioned at the file's first byte.
+pub async fn download(
+    t: &dyn Transport,
+    target: &Target,
+    request: &Request,
+) -> Result<(u64, Output), CallError> {
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+    let script = request
+        .script()
+        .map_err(|e| CallError::Transport(format!("The request could not be encoded: {e}")))?;
+    let mut out = t.stream(target, &script).await?;
+    let mut header = Vec::new();
+    (&mut out)
+        .take(MAX_DOWNLOAD_HEADER)
+        .read_until(b'\n', &mut header)
+        .await
+        .map_err(|e| CallError::Transport(format!("The download stopped: {e}")))?;
+    let text = String::from_utf8(header)
+        .map_err(|_| CallError::Agent(AgentError::failed("The agent's answer is not valid.")))?;
+    match Answer::parse(&text).map_err(CallError::Agent)? {
+        Reply::Data(v) => {
+            let size = v
+                .get("size")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| {
+                    CallError::Agent(AgentError::failed("The agent's answer is not valid."))
+                })?;
+            Ok((size, out))
+        }
+        Reply::Job(_) => Err(CallError::Agent(AgentError::failed(
+            "The agent's answer is not valid.",
+        ))),
+    }
 }
 
 /// Checks the answer of `agent_info`: the protocol of this coolify-rs and the build it installed.

@@ -75,6 +75,7 @@ impl Agent<'_> {
             Kind::Read => self.read(&request),
             Kind::Write => self.write(&request),
             Kind::Stream => return self.follow(&request, out, pause),
+            Kind::Download => return self.download(&request, out),
         };
         write_line(
             out,
@@ -142,6 +143,39 @@ impl Agent<'_> {
                 "{} is not a read.",
                 other.as_str()
             ))),
+        }
+    }
+
+    /// `export_read`: one answer line with the file's size, then its bytes. Only a name that `database_export` gives is
+    /// served, from the exports directory; nothing else on the server can be read this way.
+    fn download(&self, r: &Request, out: &mut dyn Write) -> io::Result<()> {
+        let opened = (|| {
+            if r.action != Action::ExportRead {
+                return Err(AgentError::failed(format!(
+                    "{} is not a download.",
+                    r.action.as_str()
+                )));
+            }
+            let file = r.str_arg("file")?;
+            let path = coolify_dbhost::restore::export_path(file).ok_or_else(|| {
+                AgentError::invalid("file", "That is not an export of this server.")
+            })?;
+            match self.host.open_file(&path) {
+                Ok((size, reader)) => Ok((file.to_owned(), size, reader)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Err(AgentError::new(
+                    ErrorCode::NotFound,
+                    "The export is gone: exports are removed 7 days after they were made.",
+                )),
+                Err(e) => Err(io_failed(&e)),
+            }
+        })();
+        match opened {
+            Err(e) => write_line(out, &Answer::error(e)),
+            Ok((file, size, mut reader)) => {
+                write_line(out, &Answer::data(json!({"file": file, "size": size})))?;
+                io::copy(&mut reader, out)?;
+                out.flush()
+            }
         }
     }
 

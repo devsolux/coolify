@@ -35,12 +35,13 @@ pub trait Transport: Send + Sync {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<String, TransportError>>;
 
-    /// Writes the local file `local` to `remote` on the server.
+    /// Writes the local file `local` to `remote` on the server. `remote` is built from constant paths and a
+    /// checked id, never from what a user typed; the transport quotes it all the same.
     fn upload<'a>(
         &'a self,
         target: &'a Target,
         local: &'a Path,
-        remote: &'static str,
+        remote: &'a str,
     ) -> BoxFuture<'a, Result<(), TransportError>>;
 
     /// Runs `script` and streams its standard output until it ends or the stream is dropped.
@@ -101,7 +102,7 @@ impl Transport for RemoteTransport {
         &'a self,
         target: &'a Target,
         local: &'a Path,
-        remote: &'static str,
+        remote: &'a str,
     ) -> BoxFuture<'a, Result<(), TransportError>> {
         Box::pin(async move {
             self.remote

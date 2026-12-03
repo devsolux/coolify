@@ -247,6 +247,7 @@ impl Transport for FakeServer {
                     let _ = std::fs::remove_file(self.upload_path());
                     String::new()
                 }
+                "dbhost.import.prepare" => String::new(),
                 "dbhost.agent.activate" => {
                     std::fs::rename(self.upload_path(), self.agent_path()).unwrap();
                     String::new()
@@ -260,10 +261,25 @@ impl Transport for FakeServer {
         &'a self,
         target: &'a Target,
         local: &'a Path,
-        remote: &'static str,
+        remote: &'a str,
     ) -> BoxFuture<'a, Result<(), TransportError>> {
         Box::pin(async move {
             self.check(target)?;
+            if let Some(upload) = remote
+                .strip_prefix(coolify_dbhost::restore::IMPORTS_DIR)
+                .and_then(|r| r.strip_prefix('/'))
+                .and_then(|r| r.strip_suffix(".upload"))
+            {
+                // A dump for an import: it lands on the host, as `base64 -d >` writes it.
+                assert_eq!(
+                    coolify_dbhost::restore::import_path(upload).as_deref(),
+                    Some(remote)
+                );
+                let text = String::from_utf8(std::fs::read(local).unwrap()).unwrap();
+                self.host.file(remote, &text);
+                self.ops.lock().unwrap().push("dbhost.import.upload");
+                return Ok(());
+            }
             assert_eq!(remote, paths::AGENT_UPLOAD);
             let mut bytes = std::fs::read(local).unwrap();
             if self.damage.swap(false, Ordering::SeqCst) {

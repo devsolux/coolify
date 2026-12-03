@@ -761,3 +761,156 @@ async fn an_enrollment_starts_once_and_again_only_after_it_failed() {
     );
     lab.test.drop_db().await;
 }
+
+/// A restore outlives coolify-rs: the host's job goes on while coolify-rs restarts in the middle of following it,
+/// and the next start copies the rest of its log once and keeps its result, the undo that "Restore Safety Copy"
+/// offers.
+#[tokio::test]
+async fn a_restart_in_the_middle_of_a_restore_keeps_its_log_and_its_undo() {
+    use coolify_dbhost::jobs::LogEntry;
+    let lab = Lab::new().await;
+    let first = FakeServer::new(&lab.server_root);
+    let id = coolify_dbhost_control::service::new_id();
+    let mut request = Request::new(id.clone(), Action::Restore);
+    request
+        .args
+        .insert("item".into(), serde_json::json!("managed-mysql/shop"));
+    records::insert(
+        &lab.test.db,
+        &NewJob {
+            id: &id,
+            server_id: SERVER,
+            team_id: 0,
+            user_id: Some(1),
+            action: "restore",
+            summary: serde_json::json!({ "item": "managed-mysql/shop" }),
+        },
+    )
+    .await
+    .unwrap();
+    records::set_state(&lab.test.db, &id, JobState::Running)
+        .await
+        .unwrap();
+
+    // The host's job, as its systemd unit leaves it: five lines, then the end with the undo.
+    let store = first.store();
+    let coolify_dbhost_agent::store::Created::New(mut status) =
+        store.create(&request, chrono::Utc::now()).unwrap()
+    else {
+        panic!("the job existed already");
+    };
+    let msgs = [
+        "backup 20261201T020000Z (complete, server): 9 items",
+        "present state stored; undo with: coolify-dbhost restore managed-mysql/shop --run 20261203T101500Z --from server",
+        "loading managed-mysql/shop",
+        "shop restored: 1 table(s) and view(s)",
+        "older backups are no longer a starting point for a recovery of shop to a point in time; run Back Up Now",
+    ];
+    for msg in msgs {
+        store
+            .append(
+                &id,
+                &LogEntry {
+                    ts: chrono::Utc::now(),
+                    level: Level::Info,
+                    component: "restore".into(),
+                    msg: msg.into(),
+                    progress: None,
+                },
+            )
+            .unwrap();
+    }
+    let undo = serde_json::json!({
+        "undo": [{ "item": "managed-mysql/shop", "run": "20261203T101500Z", "from": "server" }]
+    });
+    status.state = JobState::Succeeded;
+    status.exit_code = Some(0);
+    status.started_at = Some(chrono::Utc::now());
+    status.finished_at = Some(chrono::Utc::now());
+    status.result = Some(undo.clone());
+    store.save(&status).unwrap();
+
+    // coolify-rs follows, copies three lines, and is gone.
+    *first.hang_after.lock().unwrap() = Some(3);
+    let before = lab.hosts(
+        &first,
+        Timing {
+            read_timeout: Duration::from_secs(600),
+            ..fast()
+        },
+    );
+    before.ensure_following(&records::find(&lab.test.db, &id).await.unwrap().unwrap());
+    for _ in 0..500 {
+        if lab.messages(&id).await.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(lab.messages(&id).await.len(), 3);
+    let stopped = records::find(&lab.test.db, &id).await.unwrap().unwrap();
+    assert!(!stopped.state.is_final());
+    assert_eq!(stopped.result, None);
+    first.down.store(true, Ordering::SeqCst);
+
+    let second = FakeServer::new(&lab.server_root);
+    let after = lab.hosts(&second, fast());
+    assert_eq!(after.reconcile().await.unwrap(), 1);
+    let ended = lab.wait_until_ended(&id).await;
+    assert_eq!(ended.state, JobState::Succeeded);
+    assert_eq!(ended.result, Some(undo));
+    assert_eq!(
+        lab.messages(&id).await,
+        msgs.iter()
+            .map(|m| (Level::Info, "restore".to_owned(), (*m).to_owned()))
+            .collect::<Vec<_>>()
+    );
+    lab.test.drop_db().await;
+}
+
+/// An import's dump goes to the imports directory under a new id; an export streams back after the agent's answer.
+#[tokio::test]
+async fn an_import_uploads_its_dump_and_an_export_streams_back() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+
+    let local = lab.bundle_dir.join("dump.sql");
+    std::fs::write(&local, "CREATE TABLE t (id INT PRIMARY KEY);\n").unwrap();
+    let upload = hosts.upload_import(SERVER, &local).await.unwrap();
+    let remote = coolify_dbhost::restore::import_path(&upload).unwrap();
+    assert_eq!(
+        server.host.read_file(&remote).unwrap(),
+        "CREATE TABLE t (id INT PRIMARY KEY);\n"
+    );
+    assert_eq!(
+        *server.ops.lock().unwrap(),
+        ["dbhost.import.prepare", "dbhost.import.upload"]
+    );
+
+    let name = "shop-mysql-20261203T101500Z.sql.gz";
+    server.host.file(
+        &coolify_dbhost::restore::export_path(name).unwrap(),
+        "the dump's bytes",
+    );
+    let (size, mut out) = hosts.download_export(SERVER, name).await.unwrap();
+    let mut bytes = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut out, &mut bytes)
+        .await
+        .unwrap();
+    assert_eq!(
+        (size, bytes.as_slice()),
+        (16, b"the dump's bytes".as_slice())
+    );
+
+    // Only a name the agent gives is asked for; a gone one says why.
+    for wrong in ["../etc/shadow", "shop.sql.gz"] {
+        assert!(hosts.download_export(SERVER, wrong).await.is_err());
+    }
+    let gone = hosts
+        .download_export(SERVER, "shop-mysql-20261101T101500Z.sql.gz")
+        .await
+        .err()
+        .unwrap();
+    assert!(gone.to_string().starts_with("The export is gone"), "{gone}");
+    lab.test.drop_db().await;
+}

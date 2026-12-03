@@ -74,6 +74,7 @@ pub fn run_with_lock(
             .to_string_lossy()
             .into_owned()
     };
+    let result = std::cell::RefCell::new(None);
     let outcome = Job {
         host,
         log: &log,
@@ -81,6 +82,7 @@ pub fn run_with_lock(
         set_state: &set_state,
         setup_lock,
         data_lock: &data_lock,
+        result: &result,
     }
     .run();
     let passed = match outcome {
@@ -97,6 +99,7 @@ pub fn run_with_lock(
     };
     status.exit_code = Some(if passed { 0 } else { 1 });
     status.finished_at = Some(Utc::now());
+    status.result = result.into_inner();
     store.save(&status)?;
     Ok(status.state)
 }
@@ -129,6 +132,9 @@ fn component(action: Action, request: &Request) -> &'static str {
         | Action::BackupFreeSpace
         | Action::BackupUnpause => backup::COMPONENT,
         Action::KeySaved => backups::COMPONENT,
+        Action::Restore | Action::DatabaseExport | Action::DatabaseImport => {
+            crate::restore::COMPONENT
+        }
         _ => "setup",
     }
 }
@@ -165,6 +171,8 @@ struct Job<'a> {
     set_state: &'a dyn Fn(JobState),
     setup_lock: &'a str,
     data_lock: &'a str,
+    /// What the job leaves for coolify-rs beside its log: the safety copies of a restore, the file of an export.
+    result: &'a std::cell::RefCell<Option<serde_json::Value>>,
 }
 
 impl Job<'_> {
@@ -455,10 +463,60 @@ impl Job<'_> {
                 backups::key_saved(self.host, self.log)?;
                 Ok(true)
             }
+            Action::Restore => {
+                let spec = ops::restore_args(self.host, self.request).map_err(invalid)?;
+                if !self.request.confirmed(&spec.confirmation()) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "the restore was not confirmed",
+                    ));
+                }
+                let (_, config, _) = settings::load(self.host)?;
+                let _data = self.data_lock(std::time::Duration::from_secs(3600))?;
+                let restore = crate::restore::Restore::new(self.host, &config, self.log);
+                let done = restore.run(&spec);
+                self.keep(&restore.outcome());
+                done?;
+                Ok(true)
+            }
+            Action::DatabaseExport => {
+                let (engine, db, bytes) =
+                    ops::export_args(self.host, self.request).map_err(invalid)?;
+                let (_, config, _) = settings::load(self.host)?;
+                let file = crate::restore::Restore::new(self.host, &config, self.log)
+                    .export(engine, &db, bytes)?;
+                *self.result.borrow_mut() = Some(file);
+                Ok(true)
+            }
+            Action::DatabaseImport => {
+                let (engine, db, path) =
+                    ops::import_args(self.host, self.request).map_err(invalid)?;
+                if !self.request.confirmed(&db) {
+                    let _ = self.host.remove_file(&path);
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "the database name was not confirmed",
+                    ));
+                }
+                let (_, config, _) = settings::load(self.host)?;
+                let _data = self.data_lock(std::time::Duration::from_secs(3600))?;
+                let restore = crate::restore::Restore::new(self.host, &config, self.log);
+                let done = restore.import(engine, &db, &path);
+                self.keep(&restore.outcome());
+                done?;
+                Ok(true)
+            }
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{} is not a job", other.as_str()),
             )),
+        }
+    }
+
+    /// Keeps a restore's outcome as the job's result, also when the restore failed: its safety copies are what undoes it.
+    fn keep(&self, outcome: &crate::restore::Outcome) {
+        if let Ok(v) = serde_json::to_value(outcome) {
+            *self.result.borrow_mut() = Some(v);
         }
     }
 

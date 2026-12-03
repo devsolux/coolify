@@ -182,6 +182,13 @@ pub fn apply_all(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     Ok(())
 }
 
+/// `apply_pg_project NAME`: one project to its declared state, as after a restore of its database.
+pub fn apply_one(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
+    require(h, c)?;
+    let (p, password) = load(h, name)?;
+    apply(h, log, c, &p, &password)
+}
+
 /// `pg_create_project NAME EXTENSIONS CONNECTIONS`.
 pub fn create(h: &dyn Host, log: &dyn Sink, c: &Config, wanted: &PgProject) -> io::Result<()> {
     let name = &wanted.name;

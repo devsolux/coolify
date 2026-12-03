@@ -24,6 +24,7 @@ pub mod preflight;
 pub mod projects;
 pub mod redis;
 pub mod restic;
+pub mod restore;
 pub mod rpc;
 pub mod runner;
 pub mod settings;

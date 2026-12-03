@@ -83,7 +83,7 @@ pub(super) async fn list(
 }
 
 /// The project and engine of a path, checked here before the agent checks them again.
-fn project_path(project: &str, engine: &str) -> Result<Engine, ApiError> {
+pub(super) fn project_path(project: &str, engine: &str) -> Result<Engine, ApiError> {
     let engine = Engine::parse(engine);
     match engine {
         Some(e) if valid_project_name(project) => Ok(e),
