@@ -88,11 +88,11 @@ async fn server_batches_leave_out_the_patch_check_result() {
     tdb.drop_db().await;
 }
 
-/// `RecordsWorkerHost`: on a v4.6.0 schema the execution stores the host; on v4.5.3 it has no
-/// such column and the insert still works.
+/// `RecordsWorkerHost`: with the column (v4.6.0 and later) the execution stores the host; a schema
+/// from before v4.6.0 has no such column and the insert still works.
 #[tokio::test]
 async fn executions_record_the_worker_host_when_the_column_exists() {
-    // The baseline is v4.6.0: drop the columns to start from a v4.5.3 database.
+    // The baseline (v4.7.9) has the columns: drop them for a schema from before v4.6.0.
     let tdb = TestDb::new(&format!(
         "{SEED}
 ALTER TABLE scheduled_task_executions DROP COLUMN worker_host;

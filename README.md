@@ -98,8 +98,8 @@ upgrades and installing a local build: [docs/INSTALL.md](docs/INSTALL.md).
 ### Move from Coolify
 
 coolify-rs takes over a Coolify server in place, with the same database, secrets, SSH keys and running resources, and
-Coolify can take it back. Each release takes over one Coolify release: coolify-rs 1.0.0 takes over Coolify 4.7.9. Back
-up, run the dry-run check, then the same installer: [docs/MIGRATING.md](docs/MIGRATING.md).
+Coolify can take it back. Each release names the Coolify releases it takes over: coolify-rs 1.0.0 takes over Coolify
+4.7.9 and 4.7.10. Back up, run the dry-run check, then the same installer: [docs/MIGRATING.md](docs/MIGRATING.md).
 
 ### Run it against an existing Coolify database
 

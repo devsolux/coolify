@@ -1,0 +1,640 @@
+{
+  "schema_version": 1,
+  "run_id": "run-fb4bf6a36-f55221789",
+  "upstream_from": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+  "upstream_to": "f55221789d0f39a1157de2e4728b5538cb916d33",
+  "stage": "analyzed",
+  "commits": [
+    {
+      "sha": "b055cfef4db069d3dbb5e1fe44d67aee0413a61f",
+      "subject": "feat(services): add DBX one-click template (#11786)",
+      "categories": [
+        "tests",
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "7acd6f7aae2d2c7389205f045610dfdc686e049b",
+      "subject": "feat(service): add LiveKit (#11898)",
+      "categories": [
+        "tests",
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "92f528bf4e70963653d1d2c2b56ff2b6e2b0e2ed",
+      "subject": "feat(service): add ALTCHA Sentinel (#11787)",
+      "categories": [
+        "tests",
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "ceb35c2d506e8789145569dcebef62cd66a784d4",
+      "subject": "feat(service): add notifuse one-click service template (#11876)",
+      "categories": [
+        "tests",
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "6f8c7e94b8bc251ce61e8059ae8062a0a2f545ee",
+      "subject": "feat(service): add Backrest service template (#11895)",
+      "categories": [
+        "frontend",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "afa9aa6a35bcf9e25f6d75d61d6a097359f8ad99",
+      "subject": "docs: remove external TLS redirect design",
+      "categories": [
+        "documentation"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "9f2c812bd4217750f3b949b678a9ecfc78ffd584",
+      "subject": "fix(git): scope the Git credentials of preview deployments to the repository (#12675)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "deployment_engine"
+      ],
+      "security_sensitive": true,
+      "files": 9
+    },
+    {
+      "sha": "9a3c2eaf6ecb289c77cc98d6341baaccc1f50433",
+      "subject": "chore(deps): replace Laravel Vet with the official Composer cooldown",
+      "categories": [
+        "documentation",
+        "dependency_upgrade",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 4
+    },
+    {
+      "sha": "c5058afe1872978242f754a4393a5ee192e5e24a",
+      "subject": "chore(deps): upgrade docker dependencies",
+      "categories": [
+        "documentation",
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "183bc4fd6531c98931887403cb469ba317696f80",
+      "subject": "chore(deps): update composer dependencies",
+      "categories": [
+        "documentation",
+        "dependency_upgrade"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "022eb980e213ec993738c371fe25d4f0116fc63c",
+      "subject": "chore(deps): update npm dependencies",
+      "categories": [
+        "dependency_upgrade"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "43353aae65728754b5e6c636a01be81dc49cfd11",
+      "subject": "docs(changelog): remove the v4.7.6 entries that v4.7.7 repeated",
+      "categories": [
+        "documentation"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "bcb041e0a7b513e8c71e37877f187c661d3e127e",
+      "subject": "feat(scripts): align the arch tag removal with the manifest cleanup",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "c74f12d1430c65a8c99ddc6a9fe8ab6fba03e0e1",
+      "subject": "fix(scripts): apply the remaining manifest cleanup rules to the arch tag removal",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "2aa639a147e387d88124bf514c30f8b851958d70",
+      "subject": "ci: remove the arch tags with the token of the workflow",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 1
+    },
+    {
+      "sha": "010052cd3a77e01ba1af535a2f28376d51700ac9",
+      "subject": "feat(scripts): remove the sha tags and finish the deletions on docker.io",
+      "categories": [
+        "build_release"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "bf55cbcec248edcce4d37967516e6b5ab190c7a4",
+      "subject": "fix: minimum upstream version (#12625)",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "configuration",
+        "build_release",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 12
+    },
+    {
+      "sha": "6a6c7a8a6ad8c113dc4c6526afec9aced5fa9f6e",
+      "subject": "fix(proxy): ensure only the stack and external networks of services",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic",
+        "container_integration"
+      ],
+      "security_sensitive": false,
+      "files": 5
+    },
+    {
+      "sha": "ca4087e6ecbe5a1cfbc93bb28139c50f565dcc69",
+      "subject": "fix(env): suggest shared variables when editing an existing variable",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend",
+        "domain_logic"
+      ],
+      "security_sensitive": true,
+      "files": 8
+    },
+    {
+      "sha": "3e0c7724a8ef3d2a124ab146cf5fdcd140c47557",
+      "subject": "fix(api): list service storages without loading a wrong morph class",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "62a1cabb6d8a86ac5b2ffe86d181b1abaca8190f",
+      "subject": "fix(api): return the existing deployment uuid when a deploy is skipped",
+      "categories": [
+        "documentation",
+        "tests",
+        "api_change"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "75e498685059de348a53dec7187319e1008b45fa",
+      "subject": "fix(proxy): create new Caddy dynamic configurations from the Add modal",
+      "categories": [
+        "documentation",
+        "tests",
+        "frontend"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "ae2da15aa21f383520dc781fc0ded6622cecf93f",
+      "subject": "fix(image-scan): resolve every variable in Compose image references",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "3f9f5d0f43b7944fb800c67b0d70ff2a34a10129",
+      "subject": "fix(tests): pin host keys in server command tests and rename GetRollbackImages::allows",
+      "categories": [
+        "tests",
+        "frontend",
+        "api_change",
+        "deployment_engine"
+      ],
+      "security_sensitive": false,
+      "files": 6
+    },
+    {
+      "sha": "a6dc4ca87f3242c8aab96e8d00376d374a5d90a9",
+      "subject": "fix(service): bind pi-hole dns ports to localhost by default",
+      "categories": [
+        "documentation",
+        "service_templates"
+      ],
+      "security_sensitive": false,
+      "files": 2
+    },
+    {
+      "sha": "937acada3f7d67ae7dd324aca5213c85b2eedd10",
+      "subject": "fix(clone): keep bind-mounted config files as files when cloning a service",
+      "categories": [
+        "documentation",
+        "tests",
+        "domain_logic"
+      ],
+      "security_sensitive": false,
+      "files": 3
+    },
+    {
+      "sha": "f55221789d0f39a1157de2e4728b5538cb916d33",
+      "subject": "feat(release): bump coolify version to v4.7.10",
+      "categories": [
+        "documentation",
+        "unclassified"
+      ],
+      "security_sensitive": false,
+      "files": 14
+    }
+  ],
+  "plan": {
+    "schema_version": 1,
+    "upstream_from": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+    "upstream_to": "f55221789d0f39a1157de2e4728b5538cb916d33",
+    "commits": [
+      "b055cfef4db069d3dbb5e1fe44d67aee0413a61f",
+      "7acd6f7aae2d2c7389205f045610dfdc686e049b",
+      "92f528bf4e70963653d1d2c2b56ff2b6e2b0e2ed",
+      "ceb35c2d506e8789145569dcebef62cd66a784d4",
+      "6f8c7e94b8bc251ce61e8059ae8062a0a2f545ee",
+      "afa9aa6a35bcf9e25f6d75d61d6a097359f8ad99",
+      "9f2c812bd4217750f3b949b678a9ecfc78ffd584",
+      "9a3c2eaf6ecb289c77cc98d6341baaccc1f50433",
+      "c5058afe1872978242f754a4393a5ee192e5e24a",
+      "183bc4fd6531c98931887403cb469ba317696f80",
+      "022eb980e213ec993738c371fe25d4f0116fc63c",
+      "43353aae65728754b5e6c636a01be81dc49cfd11",
+      "bcb041e0a7b513e8c71e37877f187c661d3e127e",
+      "c74f12d1430c65a8c99ddc6a9fe8ab6fba03e0e1",
+      "2aa639a147e387d88124bf514c30f8b851958d70",
+      "010052cd3a77e01ba1af535a2f28376d51700ac9",
+      "bf55cbcec248edcce4d37967516e6b5ab190c7a4",
+      "6a6c7a8a6ad8c113dc4c6526afec9aced5fa9f6e",
+      "ca4087e6ecbe5a1cfbc93bb28139c50f565dcc69",
+      "3e0c7724a8ef3d2a124ab146cf5fdcd140c47557",
+      "62a1cabb6d8a86ac5b2ffe86d181b1abaca8190f",
+      "75e498685059de348a53dec7187319e1008b45fa",
+      "ae2da15aa21f383520dc781fc0ded6622cecf93f",
+      "3f9f5d0f43b7944fb800c67b0d70ff2a34a10129",
+      "a6dc4ca87f3242c8aab96e8d00376d374a5d90a9",
+      "937acada3f7d67ae7dd324aca5213c85b2eedd10",
+      "f55221789d0f39a1157de2e4728b5538cb916d33"
+    ],
+    "categories": [
+      "documentation",
+      "tests",
+      "frontend",
+      "api_change",
+      "domain_logic",
+      "deployment_engine",
+      "container_integration",
+      "configuration",
+      "dependency_upgrade",
+      "build_release",
+      "service_templates",
+      "unclassified"
+    ],
+    "security_sensitive": true,
+    "risk": "high",
+    "risk_reasons": [
+      "security-sensitive (3 signals)",
+      "category ApiChange",
+      "category DomainLogic",
+      "category DependencyUpgrade",
+      "category Configuration",
+      "category DeploymentEngine",
+      "category ContainerIntegration",
+      "deployment/container behaviour in an implemented component"
+    ],
+    "affected_components": [
+      {
+        "component": "deployment.engine",
+        "status": "planned",
+        "reasons": [
+          "path app/Http/Controllers/Api/DeployController.php",
+          "path app/Jobs/ApplicationDeploymentJob.php"
+        ],
+        "rust_paths": [],
+        "rust_packages": []
+      },
+      {
+        "component": "deployment.git-import",
+        "status": "implemented",
+        "reasons": [
+          "path app/Jobs/ApplicationDeploymentJob.php",
+          "path app/Models/Application.php",
+          "upstream test tests/Feature/DeploymentGitKnownHostsTest.php",
+          "upstream test tests/Feature/GitHttpsCredentialCommandsTest.php",
+          "symbol app/Models/Application.php::buildGitCheckoutCommand()",
+          "symbol app/Models/Application.php::generateGitImportCommands()",
+          "symbol app/Models/Application.php::setGitImportSettings()"
+        ],
+        "rust_paths": [
+          "crates/coolify-jobs/src/applications/deploy/git.rs",
+          "crates/coolify-jobs/src/applications/deploy/build.rs"
+        ],
+        "rust_packages": [
+          "coolify-jobs"
+        ]
+      },
+      {
+        "component": "api.deploy-queue",
+        "status": "implemented",
+        "reasons": [
+          "path app/Http/Controllers/Api/ApplicationsController.php",
+          "path app/Http/Controllers/Api/DeployController.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/routes/applications.rs"
+        ],
+        "rust_packages": [
+          "coolify-api"
+        ]
+      },
+      {
+        "component": "services.api",
+        "status": "implemented",
+        "reasons": [
+          "path app/Http/Controllers/Api/ServicesController.php",
+          "path app/Models/Service.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/routes/services.rs",
+          "crates/coolify-api/src/ui_shared/operations.rs",
+          "crates/coolify-db/src/services.rs"
+        ],
+        "rust_packages": [
+          "coolify-api",
+          "coolify-db"
+        ]
+      },
+      {
+        "component": "services.templates",
+        "status": "implemented",
+        "reasons": [
+          "path public/svgs/altcha.svg",
+          "path public/svgs/backrest.svg",
+          "path public/svgs/dbx.png",
+          "path public/svgs/livekit.svg",
+          "path public/svgs/notifuse.svg",
+          "path templates/compose/altcha.yaml",
+          "path templates/compose/backrest.yaml",
+          "path templates/compose/dbx.yaml",
+          "path templates/compose/livekit.yaml",
+          "path templates/compose/notifuse.yaml",
+          "path templates/compose/pi-hole.yaml",
+          "path templates/service-templates-latest.json",
+          "path templates/service-templates.json"
+        ],
+        "rust_paths": [
+          "templates/service-templates-latest.json",
+          "crates/coolify-jobs/src/services/templates.rs",
+          "frontend/public/svgs/"
+        ],
+        "rust_packages": [
+          "coolify-jobs"
+        ]
+      },
+      {
+        "component": "image-scan",
+        "status": "implemented",
+        "reasons": [
+          "path app/Services/ImageScan/ComposeImageVariable.php",
+          "path app/Services/ImageScan/ResourceScans.php",
+          "upstream test tests/Unit/ImageScan/ComposeImageVariableTest.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-jobs/src/image_scan/"
+        ],
+        "rust_packages": [
+          "coolify-jobs"
+        ]
+      },
+      {
+        "component": "proxy.networks",
+        "status": "implemented",
+        "reasons": [
+          "path bootstrap/helpers/proxy.php",
+          "path bootstrap/helpers/services.php",
+          "symbol bootstrap/helpers/proxy.php::collectDockerNetworksByServer()"
+        ],
+        "rust_paths": [
+          "crates/coolify-jobs/src/server_ops/proxy.rs",
+          "crates/coolify-jobs/src/services/mod.rs"
+        ],
+        "rust_packages": [
+          "coolify-jobs"
+        ]
+      },
+      {
+        "component": "versions.components",
+        "status": "implemented",
+        "reasons": [
+          "path bootstrap/helpers/versions.php",
+          "path config/constants.php",
+          "upstream test tests/Feature/CheckForUpdatesTraefikTest.php",
+          "upstream test tests/Unit/CheckForUpdatesJobTest.php",
+          "path upstream.json"
+        ],
+        "rust_paths": [
+          "crates/coolify-jobs/src/server_ops/mod.rs",
+          "crates/coolify-jobs/src/kernel.rs",
+          "crates/coolify-jobs/upstream.json",
+          "crates/coolify-jobs/versions.json"
+        ],
+        "rust_packages": [
+          "coolify-jobs"
+        ]
+      },
+      {
+        "component": "env.shared-suggestions",
+        "status": "implemented",
+        "reasons": [
+          "path app/Livewire/Project/Shared/EnvironmentVariable/Add.php",
+          "path app/Livewire/Project/Shared/EnvironmentVariable/Show.php",
+          "path app/Traits/HasSharedVariableAutocomplete.php",
+          "path resources/views/livewire/project/shared/environment-variable/add.blade.php",
+          "path resources/views/livewire/project/shared/environment-variable/show.blade.php"
+        ],
+        "rust_paths": [
+          "crates/coolify-api/src/ui_shared/envs.rs",
+          "frontend/src/components/shared/EnvVarInput.svelte",
+          "frontend/src/components/shared/EnvRow.svelte",
+          "frontend/src/components/shared/EnvironmentVariables.svelte"
+        ],
+        "rust_packages": [
+          "coolify-api"
+        ]
+      }
+    ],
+    "unmapped_files": [
+      "app/Actions/Application/GetRollbackImages.php",
+      "composer.json",
+      "composer.lock",
+      "docker/development/Dockerfile",
+      "docker/production/Dockerfile",
+      "openapi.json",
+      "openapi.yaml",
+      "package-lock.json",
+      "package.json",
+      "release.json",
+      "scripts/sync-cdn.sh",
+      "scripts/tmp-remove-arch-tags.sh",
+      "vet.json"
+    ],
+    "route_diff": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "migrations": [],
+    "actions": [
+      {
+        "id": "regenerate_route_inventory",
+        "layer": "a",
+        "description": "regenerate compat/api/upstream-routes.json"
+      },
+      {
+        "id": "review_component:deployment.git-import",
+        "layer": "d",
+        "description": "port behaviour change into deployment.git-import (path app/Jobs/ApplicationDeploymentJob.php; path app/Models/Application.php; upstream test tests/Feature/DeploymentGitKnownHostsTest.php; upstream test tests/Feature/GitHttpsCredentialCommandsTest.php; symbol app/Models/Application.php::buildGitCheckoutCommand(); symbol app/Models/Application.php::generateGitImportCommands(); symbol app/Models/Application.php::setGitImportSettings())"
+      },
+      {
+        "id": "review_component:api.deploy-queue",
+        "layer": "d",
+        "description": "port behaviour change into api.deploy-queue (path app/Http/Controllers/Api/ApplicationsController.php; path app/Http/Controllers/Api/DeployController.php)"
+      },
+      {
+        "id": "review_component:services.api",
+        "layer": "d",
+        "description": "port behaviour change into services.api (path app/Http/Controllers/Api/ServicesController.php; path app/Models/Service.php)"
+      },
+      {
+        "id": "review_component:services.templates",
+        "layer": "d",
+        "description": "port behaviour change into services.templates (path public/svgs/altcha.svg; path public/svgs/backrest.svg; path public/svgs/dbx.png; path public/svgs/livekit.svg; path public/svgs/notifuse.svg; path templates/compose/altcha.yaml; path templates/compose/backrest.yaml; path templates/compose/dbx.yaml; path templates/compose/livekit.yaml; path templates/compose/notifuse.yaml; path templates/compose/pi-hole.yaml; path templates/service-templates-latest.json; path templates/service-templates.json)"
+      },
+      {
+        "id": "review_component:image-scan",
+        "layer": "d",
+        "description": "port behaviour change into image-scan (path app/Services/ImageScan/ComposeImageVariable.php; path app/Services/ImageScan/ResourceScans.php; upstream test tests/Unit/ImageScan/ComposeImageVariableTest.php)"
+      },
+      {
+        "id": "review_component:proxy.networks",
+        "layer": "d",
+        "description": "port behaviour change into proxy.networks (path bootstrap/helpers/proxy.php; path bootstrap/helpers/services.php; symbol bootstrap/helpers/proxy.php::collectDockerNetworksByServer())"
+      },
+      {
+        "id": "review_component:versions.components",
+        "layer": "d",
+        "description": "port behaviour change into versions.components (path bootstrap/helpers/versions.php; path config/constants.php; upstream test tests/Feature/CheckForUpdatesTraefikTest.php; upstream test tests/Unit/CheckForUpdatesJobTest.php; path upstream.json)"
+      },
+      {
+        "id": "review_component:env.shared-suggestions",
+        "layer": "d",
+        "description": "port behaviour change into env.shared-suggestions (path app/Livewire/Project/Shared/EnvironmentVariable/Add.php; path app/Livewire/Project/Shared/EnvironmentVariable/Show.php; path app/Traits/HasSharedVariableAutocomplete.php; path resources/views/livewire/project/shared/environment-variable/add.blade.php; path resources/views/livewire/project/shared/environment-variable/show.blade.php)"
+      }
+    ],
+    "validation": [
+      [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-api"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-db"
+      ],
+      [
+        "cargo",
+        "test",
+        "-p",
+        "coolify-jobs"
+      ]
+    ],
+    "escalation": {
+      "reasons": [
+        "high risk: requires explicit human approval before integration",
+        "13 behaviour-relevant files are not covered by the mapping registry"
+      ],
+      "decision_required": "approve or reject the generated patch and assign the semantic port of the listed components"
+    },
+    "mapping_coverage": 0.5185185185185185,
+    "unresolved_questions": [
+      "some files matched no classification rule; extend PATH_RULES"
+    ]
+  },
+  "branch": null,
+  "base_commit": null,
+  "worktree": null,
+  "generated_files": [],
+  "patch_file": null,
+  "prompt_pack": null,
+  "attempts": [],
+  "verdict": null,
+  "recommended_action": "analysis only: re-run with generation to produce a patch",
+  "started_at": "2026-12-03T20:56:06Z",
+  "updated_at": "2026-12-03T20:56:08Z"
+}

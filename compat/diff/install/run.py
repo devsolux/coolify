@@ -6,7 +6,7 @@
 Images are coolify-rs/coolify-rs:<tag> in the local Docker. Without stages, all run in order, and both VMs
 are deleted at the end even after a failure. Stages: clean-vms up rs diff-clean refuse firstrun diff-first
 rerun deploy abort upgrade adopt delete. The work folder receives raw dumps with the throwaway installs'
-secrets; `delete` removes the dumps too. Upstream installs UP_VERSION (default 4.7.9, the release coolify-rs
+secrets; `delete` removes the dumps too. Upstream installs UP_VERSION (default 4.7.10, the release coolify-rs
 takes over) from .upstream/snapshot-<version>.
 """
 import os
@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-UP_VERSION = os.environ.get("UP_VERSION", "4.7.9")
+UP_VERSION = os.environ.get("UP_VERSION", "4.7.10")
 UP_SNAPSHOT = ROOT / f".upstream/snapshot-{UP_VERSION}"
 UP, RS = "coolify-rs-agent-install-up", "coolify-rs-agent-install-rs"
 UP_PORT, RS_PORT = "28093", "28094"

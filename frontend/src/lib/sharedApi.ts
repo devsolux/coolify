@@ -85,7 +85,11 @@ export interface EnvValues {
   legacy_escaping_changes_value: boolean;
 }
 
-export type AvailableVars = Record<'team' | 'project' | 'environment' | 'server', string[]> & { vault_keys_url?: string | null };
+export type AvailableVars = Record<'team' | 'project' | 'environment' | 'server', string[]> & {
+  vault_keys_url?: string | null;
+  /** `EnvVarInput::$scopeUrls`: the page that adds the variables of each scope. */
+  scope_urls?: Record<string, string>;
+};
 
 export interface EnvInput {
   key: string;

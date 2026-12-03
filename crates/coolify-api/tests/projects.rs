@@ -344,9 +344,8 @@ async fn teams_expose_two_factor_flag_on_main_schema() {
 
 #[tokio::test]
 async fn older_upstream_database_is_read_only() {
-    // A 4.5.0 database lacks migrations this build expects: the 9 up to v4.5.3, the 15 of v4.6.0,
-    // the 27 of v4.7.5 and the 11 of v4.7.9.
-    let h = Harness::on_4_5_0().await;
+    // A Coolify older than v4.7.9 lacks a migration this build expects.
+    let h = Harness::on_older_coolify().await;
     let reason = h
         .tdb
         .db
@@ -354,7 +353,11 @@ async fn older_upstream_database_is_read_only() {
         .read_only_reason
         .clone()
         .unwrap_or_default();
-    assert!(reason.contains("missing 62 upstream migration"), "{reason}");
+    assert!(reason.contains("missing 1 upstream migration"), "{reason}");
+    assert!(
+        reason.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
+        "{reason}"
+    );
     // Reads keep working and adapt to the missing columns.
     let t = h.get("/api/v1/team", "acme_owner_read").await.json();
     assert!(t.get("is_two_factor_required").is_none());

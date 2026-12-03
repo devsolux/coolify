@@ -14,8 +14,10 @@ Untrusted input means:
 
 Values are bound with `.bind(..)` and never become SQL text.
 
-The audit was done on 2026-12-03, on the working tree of the sqlx 0.9 upgrade. It covers the 389 sites there. Line
-numbers in the table at the end are from that tree.
+The audit was done on 2026-12-03, on the working tree of the sqlx 0.9 upgrade, and covered the 389 sites there. The
+1.0.0 schema reset then removed three, all class (a): the two of the bootstrap steps and a baseline loader of the
+`testing` module. That leaves 386. Line numbers in the table at the end are from the audited tree, updated for the
+files the reset changed.
 
 ## Classes
 
@@ -31,13 +33,13 @@ No site lets untrusted input into the SQL text. Every site is (a) or (a) with (b
 
 | Crate | Production sites | Test sites | (a) | (a) + (b) | (c) |
 | --- | --- | --- | --- | --- | --- |
-| `coolify-db` | 276 | 10 | 257 | 29 | 0 |
+| `coolify-db` | 274 | 9 | 254 | 29 | 0 |
 | `coolify-api` | 67 | 4 | 70 | 1 | 0 |
 | `coolify-jobs` | 10 | 10 | 20 | 0 | 0 |
 | `coolify-dbhost-control` | 8 | 0 | 8 | 0 | 0 |
 | `coolify-plugins` | 3 | 0 | 3 | 0 | 0 |
 | `coolify-rs` | 0 | 1 | 1 | 0 | 0 |
-| **Total** | **364** | **25** | **359** | **30** | **0** |
+| **Total** | **362** | **24** | **356** | **30** | **0** |
 
 Test sites are files under `tests/` and `coolify-db`'s `testing` module. Values written in a test's own code count as
 code-owned literals.
@@ -161,8 +163,7 @@ The rules a new `AssertSqlSafe` site must keep, and the evidence for the current
 | `crates/coolify-db/src/audit.rs` | 582, 598, 631 | - | Team and sensitivity fragments from literal `if`s; sort pair and column from literal callers. |
 | `crates/coolify-db/src/auth.rs` | 73, 83 | - | `token_columns`: literals chosen by schema flags. |
 | `crates/coolify-db/src/auth_pages.rs` | 323, 331 | - | `OAUTH_COLUMNS` constant. |
-| `crates/coolify-db/src/bootstrap.rs` | 87 | - | The upstream schema dump, compiled in with `include_str!` from `compat/baseline/`. |
-| `crates/coolify-db/src/bootstrap/steps.rs` | 155, 176 | - | `DOMAIN_COLUMNS` constant (tables and columns). |
+| `crates/coolify-db/src/bootstrap.rs` | 84 | - | The upstream schema dump, compiled in with `include_str!` from `compat/baseline/`. |
 | `crates/coolify-db/src/canvas.rs` | 121, 133, 233, 350, 421, 546, 573, 599, 681 | - | Fixed lists and `DATABASE_TABLES`; `rows(sql: impl SqlSafeStr)` callers pass literals; `update_subscription` refuses a name outside `[a-z_]`. |
 | `crates/coolify-db/src/compose.rs` | 48, 69, 500 | 476 | `ENV_COLUMNS` constant; owner column from a match; literal column names with generated `$n`. |
 | `crates/coolify-db/src/dashboard.rs` | 100 | - | `projects::RESOURCE_TABLES`; a literal filter. |
@@ -198,7 +199,7 @@ The rules a new `AssertSqlSafe` site must keep, and the evidence for the current
 | `crates/coolify-db/src/tag_pages.rs` | 121, 209 | - | Literal SELECTs over a fixed (table, class) list. |
 | `crates/coolify-db/src/team_pages.rs` | 251, 257, 269, 411, 421, 436, 447, 457, 680, 689, 870 | - | Fixed table lists; `invitation_columns` by schema flag; team filter and sort from match arms. |
 | `crates/coolify-db/src/teams.rs` | 149 | - | A literal chosen by a schema flag. |
-| `crates/coolify-db/src/testing.rs` | 80, 90, 94, 107, 139 | - | Test-only (`testing` feature): random database name, `include_str!` schema dumps, seed SQL written in the tests. |
+| `crates/coolify-db/src/testing.rs` | 58, 68, 83, 115 | - | Test-only (`testing` feature): random database name, `include_str!` schema dumps, seed SQL written in the tests. |
 | `crates/coolify-db/src/traffic.rs` | 114, 123, 132 | - | Literal SELECTs over a fixed table list; destination constants. |
 | `crates/coolify-db/src/ui_servers.rs` | 24 | - | Table parameter; the only caller iterates a literal list. |
 | `crates/coolify-db/src/users.rs` | 56, 65, 140 | - | `COLUMNS` constant; fragments chosen by schema flags. |
@@ -217,4 +218,4 @@ The rules a new `AssertSqlSafe` site must keep, and the evidence for the current
 | `crates/coolify-jobs/tests/scheduler.rs` | 65 | - | Test: constants and literals. |
 | `crates/coolify-jobs/tests/service_parser.rs` | 56, 64, 94, 179 | - | Test: literal tables; column names from checked-in fixtures. |
 | `crates/coolify-plugins/src/portable.rs` | 57 | - | `CLOSED_COLUMNS` constant (`applications.build_pack`); not plugin data. |
-| `crates/coolify-plugins/src/store.rs` | 133, 142 | - | `COLUMNS` constant. |
+| `crates/coolify-plugins/src/store.rs` | 125, 134 | - | `COLUMNS` constant. |

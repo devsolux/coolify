@@ -354,14 +354,72 @@ impl Srv {
     }
 }
 
-/// `versions.json`, which `CheckForUpdatesJob` refreshes upstream.
+/// `get_versions_data()`: `versions.json`, which `CheckForUpdatesJob` refreshes, with the minimum
+/// versions of `upstream.json` applied ([`apply_minimum_versions`]).
 pub fn versions_data() -> Value {
-    std::fs::read_to_string(crate::kernel::data_dir().join("versions.json"))
+    let mut versions = std::fs::read_to_string(crate::kernel::data_dir().join("versions.json"))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_else(|| {
             serde_json::from_str(include_str!("../../versions.json")).unwrap_or(Value::Null)
-        })
+        });
+    apply_minimum_versions(&mut versions);
+    versions
+}
+
+/// Upstream's `upstream.json` of v4.7.10: the minimum helper, Sentinel and Traefik version of each
+/// line that the release was tested with.
+const UPSTREAM_PINS: &str = include_str!("../../upstream.json");
+
+/// v4.7.10 `get_versions_data()`: a helper, Sentinel or Traefik version that is older than the pin
+/// of its line in `upstream.json`, or that is of another line, becomes the pin. A component's pin
+/// replaces the whole entry, so `sentinel-host` gets the pinned digest with the pinned version. The
+/// helper and Sentinel entries are under `coolify`, where this port's `versions.json` keeps them.
+pub fn apply_minimum_versions(versions: &mut Value) {
+    let pins: Value = serde_json::from_str(UPSTREAM_PINS).unwrap_or(Value::Null);
+    let Some(pins) = pins.as_object() else {
+        return;
+    };
+    if !versions.is_object() {
+        *versions = serde_json::json!({});
+    }
+    for (name, lines) in pins {
+        let Some(lines) = lines.as_object() else {
+            continue;
+        };
+        for (line, pin) in lines {
+            let Some(minimum) = pin.get("version").and_then(Value::as_str) else {
+                continue;
+            };
+            let path = if name == "traefik" {
+                format!("/traefik/{line}")
+            } else {
+                format!("/coolify/{name}/version")
+            };
+            let latest = versions.pointer(&path).map(php_string).unwrap_or_default();
+            let prefix = format!("{}.", line.get(1..).unwrap_or_default());
+            if latest.starts_with(&prefix)
+                && crate::compose_parser::php::version_compare(&latest, minimum) >= 0
+            {
+                continue;
+            }
+            let (parent, key, value) = if name == "traefik" {
+                ("traefik", line.as_str(), Value::String(minimum.to_owned()))
+            } else {
+                ("coolify", name.as_str(), pin.clone())
+            };
+            let Some(root) = versions.as_object_mut() else {
+                return;
+            };
+            let slot = root.entry(parent).or_insert_with(|| serde_json::json!({}));
+            if !slot.is_object() {
+                *slot = serde_json::json!({});
+            }
+            if let Some(map) = slot.as_object_mut() {
+                map.insert(key.to_owned(), value);
+            }
+        }
+    }
 }
 
 /// `get_latest_sentinel_version()`.
@@ -371,6 +429,20 @@ pub fn latest_sentinel_version() -> String {
         .and_then(Value::as_str)
         .unwrap_or("0.0.0")
         .to_string()
+}
+
+/// PHP `(string)` of a JSON value.
+fn php_string(value: &Value) -> String {
+    match value {
+        Value::Null | Value::Bool(false) => String::new(),
+        Value::Bool(true) => "1".into(),
+        Value::Number(n) => n.as_i64().map_or_else(
+            || crate::compose_parser::php::float_to_string(n.as_f64().unwrap_or_default()),
+            |i| i.to_string(),
+        ),
+        Value::String(s) => s.clone(),
+        Value::Array(_) | Value::Object(_) => "Array".into(),
+    }
 }
 
 /// `getHelperVersion()`: the constant, unless the stored one is newer.
@@ -464,5 +536,97 @@ impl Jobs {
         } else {
             Ok(srv.run_quiet(commands, op).await)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::apply_minimum_versions;
+
+    fn pinned(mut versions: Value) -> Value {
+        apply_minimum_versions(&mut versions);
+        versions
+    }
+
+    /// `upstream.json` of v4.7.10.
+    fn pins() -> Value {
+        serde_json::from_str(super::UPSTREAM_PINS).unwrap()
+    }
+
+    /// v4.7.10 `never offers an older version of a component than upstream.json pins`.
+    #[test]
+    fn never_offers_an_older_version_than_the_pin() {
+        let pins = pins();
+        for (helper, sentinel, traefik) in
+            [("1.0.0", "1.0.0", "3.6.0"), ("2.0.0", "2.0.0", "3.7.999")]
+        {
+            let versions = pinned(json!({
+                "coolify": {
+                    "v4": {"version": "4.0.10"},
+                    "helper": {"version": helper},
+                    "sentinel": {"version": sentinel},
+                    "sentinel-host": {"version": sentinel, "digest": "sha256:cdn"},
+                },
+                "traefik": {"v3.6": traefik},
+            }));
+            assert_eq!(versions["coolify"]["helper"], pins["helper"]["v1"]);
+            assert_eq!(versions["coolify"]["sentinel"], pins["sentinel"]["v1"]);
+            assert_eq!(
+                versions["coolify"]["sentinel-host"],
+                pins["sentinel-host"]["v1"]
+            );
+            assert_eq!(
+                versions["traefik"]["v3.6"],
+                pins["traefik"]["v3.6"]["version"]
+            );
+            assert_eq!(
+                versions["traefik"]["v3.7"],
+                pins["traefik"]["v3.7"]["version"]
+            );
+            assert_eq!(versions["coolify"]["v4"]["version"], "4.0.10");
+        }
+    }
+
+    /// v4.7.10 `keeps the CDN versions of the other components when it keeps the running Coolify
+    /// version`: a newer version of the line stays.
+    #[test]
+    fn keeps_a_newer_version_of_the_line() {
+        let versions = pinned(json!({
+            "coolify": {"sentinel": {"version": "1.999.0"}},
+            "traefik": {"v3.6": "3.6.999"},
+        }));
+        assert_eq!(
+            versions["coolify"]["sentinel"],
+            json!({"version": "1.999.0"})
+        );
+        assert_eq!(versions["traefik"]["v3.6"], "3.6.999");
+    }
+
+    /// v4.7.10 `reads the versions of upstream.json until the first update check`.
+    #[test]
+    fn reads_the_pins_without_a_versions_file() {
+        let versions = pinned(Value::Null);
+        assert_eq!(versions["coolify"]["helper"]["version"], "1.0.19");
+        assert!(
+            versions["coolify"]["sentinel-host"]["digest"]
+                .as_str()
+                .unwrap()
+                .starts_with("sha256:")
+        );
+        assert!(
+            versions["traefik"]["v3.7"]
+                .as_str()
+                .unwrap()
+                .starts_with("3.7.")
+        );
+    }
+
+    /// A version of the line that is not newer than the pin, as PHP's `version_compare` orders it.
+    #[test]
+    fn a_prerelease_of_the_pin_is_older() {
+        let versions = pinned(json!({"traefik": {"v3.8": "3.8.0-rc1"}}));
+        assert_eq!(versions["traefik"]["v3.8"], "3.8.0");
     }
 }

@@ -7,9 +7,11 @@ Verify these claims against the repository before relying on them.
 | | |
 |---|---|
 | Version | `1.0.0` (`Cargo.toml`, `[workspace.package]`) |
-| Takes over | Coolify 4.7.9, tag `v4.7.9` @ `fb4bf6a3671e423e02e93591cd339b80f008d4f3` (`coolify_domain::version::COOLIFY_VERSION`) |
-| Databases `boot` upgrades | Coolify 4.5.3 to 4.7.8; an older database is served read-only |
-| Upstream analysed and integrated up to | `fb4bf6a3…` (`migration/state.json`: `last_analyzed`, `last_integrated`) |
+| Implements | Coolify 4.7.10, tag `v4.7.10` @ `f55221789d0f39a1157de2e4728b5538cb916d33` (`coolify_domain::version::COOLIFY_VERSION`) |
+| Takes over | the databases of Coolify 4.7.9 (`v4.7.9` @ `fb4bf6a3671e423e02e93591cd339b80f008d4f3`) and 4.7.10, whose schema and migrations are the same (`TAKES_OVER`) |
+| Schema baseline | `compat/baseline/upstream-4.7.9-*.sql`; `bootstrap::MIGRATIONS` is empty. A database from an older Coolify is served read-only and left unchanged |
+| Upstream analysed up to | `f55221789…`, v4.7.10 (`migration/state.json`: `last_analyzed`; run `run-fb4bf6a36-f55221789`) |
+| Upstream integrated up to | `fb4bf6a3…`, v4.7.9 (`last_integrated`); `coolify-port mark-integrated --run-id run-fb4bf6a36-f55221789` records the 4.7.10 port once it is merged |
 | Toolchain | Rust 1.100.1, MSRV 1.100 (`rust-toolchain.toml`); Node.js 24 or newer for the web UI (`.nvmrc`, `engines`) |
 
 ## Where things are documented
@@ -31,7 +33,7 @@ Verify these claims against the repository before relying on them.
 docker compose up -d --wait && ./scripts/testing-host-up.sh
 COOLIFY_RS_TEST_SSH=127.0.0.1:2223 COOLIFY_RS_TEST_SSH_KEY=compat/testing-host/secrets/id_ed25519 ./scripts/test.sh
 (cd frontend && npm ci && npm run check && npm run build)   # UI type check and build
-./scripts/reference-up.sh && ./scripts/reference-seed.sh    # official coollabsio/coolify:4.7.9 on 127.0.0.1:18000
+./scripts/reference-up.sh && ./scripts/reference-seed.sh    # official coollabsio/coolify:4.7.10 on 127.0.0.1:18000
 python3 compat/diff/differential.py --tokens compat/reference/secrets/tokens.json
 ./scripts/verify-encrypter-interop.sh
 ```

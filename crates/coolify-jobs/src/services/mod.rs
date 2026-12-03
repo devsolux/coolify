@@ -67,6 +67,39 @@ fn has_networks(_service: &ServiceRow) -> bool {
     true
 }
 
+/// v4.7.10 `Service::proxyNetworks()`: the networks of a service that the proxy needs, the stack
+/// network (the service uuid) and the external networks of its Compose file, each once. Docker
+/// Compose creates the internal networks itself, with the project name as prefix, so the proxy
+/// must not create global networks of those names. A Compose file that does not parse gives the
+/// stack network alone.
+pub fn proxy_networks(uuid: &str, compose_raw: Option<&str>) -> Vec<String> {
+    let mut out = vec![uuid.to_owned()];
+    let parsed = compose_raw.and_then(|raw| validate::parse_docker_compose_yaml(raw).ok());
+    let Some(PhpValue::Array(networks)) = parsed.as_ref().and_then(|y| php::get(y, "networks"))
+    else {
+        return out;
+    };
+    for (key, network) in networks {
+        if !matches!(network, PhpValue::Array(_))
+            || !php::get(network, "external").is_some_and(validate::filter_bool)
+        {
+            continue;
+        }
+        // `(string) data_get($network, 'name', $key)`.
+        let name = match php::get(network, "name") {
+            Some(name) => php::to_string(name),
+            None => match key {
+                coolify_compat::yaml::Key::Str(k) => k.clone(),
+                coolify_compat::yaml::Key::Int(i) => i.to_string(),
+            },
+        };
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// `StartService::predefinedNetworkConnectCommand($service, $serviceName, $serviceConfig)`.
 pub fn predefined_network_connect_command(
     uuid: &str,
@@ -1451,5 +1484,38 @@ mod start_command_tests {
         assert!(commands[2].starts_with("bash -c "), "{}", commands[2]);
         assert!(commands[2].contains("docker rm -f"), "{}", commands[2]);
         assert!(removed_volume_commands(&[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod proxy_network_tests {
+    use super::proxy_networks;
+
+    /// v4.7.10 `ServiceInternalComposeNetworksTest`: the stack network and the external networks,
+    /// not the internal ones.
+    #[test]
+    fn the_proxy_needs_the_stack_and_external_networks_of_a_service() {
+        let compose = "services:\n  app:\n    image: nginx:alpine\n    networks: [backend, shared]\n  \
+            db:\n    image: postgres:16-alpine\n    networks: [backend, named]\nnetworks:\n  \
+            backend: {}\n  named:\n    name: explicit-internal\n  shared:\n    \
+            name: my-shared-network\n    external: true\n  plain:\n    external: 'yes'\n  \
+            again:\n    name: svc-uuid\n    external: true\n";
+        assert_eq!(
+            proxy_networks("svc-uuid", Some(compose)),
+            ["svc-uuid", "my-shared-network", "plain"]
+        );
+    }
+
+    #[test]
+    fn an_invalid_compose_file_still_gives_the_stack_network() {
+        assert_eq!(
+            proxy_networks("svc-uuid", Some("services: [\n")),
+            ["svc-uuid"]
+        );
+        assert_eq!(proxy_networks("svc-uuid", None), ["svc-uuid"]);
+        assert_eq!(
+            proxy_networks("svc-uuid", Some("services:\n  a:\n    image: x\n")),
+            ["svc-uuid"]
+        );
     }
 }

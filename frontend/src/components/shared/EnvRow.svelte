@@ -281,7 +281,7 @@
             <label class="mb-1 flex items-center gap-1 text-sm font-medium">Value</label>
             <div class="relative">
               {#if loaded}
-                <EnvVarInput id="value" bind:value {availableVars} disabled={!canEditValue} required={row.is_redis_credential} placeholder={composeInfo?.default ?? ''} />
+                <EnvVarInput id="value" bind:value {availableVars} scopeUrls={availableVars.scope_urls} disabled={!canEditValue} required={row.is_redis_credential} placeholder={composeInfo?.default ?? ''} />
               {:else}
                 <div class="input input-with-password-toggle flex items-center text-neutral-500 dark:text-fg-dim" aria-busy="true">Loading value...</div>
               {/if}

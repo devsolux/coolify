@@ -310,8 +310,9 @@ pub(crate) fn git_lfs_skip_smudge_prefix(lfs: bool, only_checkout: bool) -> &'st
 }
 
 /// `Application::setGitImportSettings(...)`.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn set_git_import_settings(
+fn set_git_import_settings(
     dep: &str,
     clone: &str,
     s: ImportSettings,
@@ -347,6 +348,37 @@ pub(crate) fn set_git_import_settings_with(
     base_dir: &str,
     only_checkout: bool,
 ) -> String {
+    git_import_settings(
+        dep,
+        clone,
+        s,
+        public,
+        commit,
+        git_ssh_command,
+        git_config_options,
+        base_dir,
+        only_checkout,
+        None,
+    )
+}
+
+/// `Application::setGitImportSettings(..., untrustedSshCommand: $untrustedSshCommand)` (v4.7.10).
+/// For an untrusted source, `untrusted_ssh` is the SSH command without a key: the steps that read
+/// the checked-out content (checkout, submodules, Git LFS) use it, and only the fetch from origin
+/// uses the key. Its submodules are updated after the checkout of the pull request instead.
+#[allow(clippy::too_many_arguments)]
+fn git_import_settings(
+    dep: &str,
+    clone: &str,
+    s: ImportSettings,
+    public: bool,
+    commit: &str,
+    git_ssh_command: Option<&str>,
+    git_config_options: Option<&str>,
+    base_dir: &str,
+    only_checkout: bool,
+    untrusted_ssh: Option<&str>,
+) -> String {
     static SHORT_SHA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\A[0-9a-fA-F]{7,39}\z").unwrap_or_else(|_| unreachable!())
     });
@@ -361,6 +393,8 @@ pub(crate) fn set_git_import_settings_with(
             git_ssh::git_ssh_command(dep, None, None, true)
         ),
     };
+    let content_ssh =
+        untrusted_ssh.map_or_else(|| ssh.clone(), |u| format!("GIT_SSH_COMMAND=\"{u}\""));
     let mut cmd = format!(
         "{}{clone}",
         git_lfs_skip_smudge_prefix(s.lfs, only_checkout)
@@ -368,8 +402,13 @@ pub(crate) fn set_git_import_settings_with(
     if commit != "HEAD" {
         let c = quote(commit);
         if s.shallow {
+            let prefix = if untrusted_ssh.is_some() {
+                format!("{content_ssh} ")
+            } else {
+                String::new()
+            };
             let checkout =
-                format!("{git} -c advice.detachedHead=false checkout {c} >/dev/null 2>&1");
+                format!("{prefix}{git} -c advice.detachedHead=false checkout {c} >/dev/null 2>&1");
             if SHORT_SHA.is_match(commit) {
                 // A remote cannot fetch a short SHA: fetch the tip of each branch and let the
                 // checkout expand it, then the full history when it is not a branch tip.
@@ -384,11 +423,11 @@ pub(crate) fn set_git_import_settings_with(
             }
         } else {
             cmd = format!(
-                "{cmd} && cd {dir} && {ssh} {git} -c advice.detachedHead=false checkout {c} >/dev/null 2>&1"
+                "{cmd} && cd {dir} && {content_ssh} {git} -c advice.detachedHead=false checkout {c} >/dev/null 2>&1"
             );
         }
     }
-    if s.submodules && !only_checkout {
+    if s.submodules && !only_checkout && untrusted_ssh.is_none() {
         cmd = format!("{cmd} && cd {dir} && if [ -f .gitmodules ]; then");
         if public {
             cmd = format!(
@@ -397,15 +436,113 @@ pub(crate) fn set_git_import_settings_with(
         }
         let flags = if s.shallow { "--depth=1" } else { "" };
         cmd = format!(
-            "{cmd} echo 'Updating submodules.' && {git} submodule sync && {ssh} {git} submodule update --init --recursive {flags}; fi"
+            "{cmd} echo 'Updating submodules.' && {git} submodule sync && {content_ssh} {git} submodule update --init --recursive {flags}; fi"
         );
     }
     if s.lfs && !only_checkout {
         cmd = format!(
-            "{cmd} && cd {dir} && if {git} lfs ls-files -n | grep -q .; then echo 'Downloading Git LFS objects.' && {ssh} {git} lfs pull; fi"
+            "{cmd} && cd {dir} && if {git} lfs ls-files -n | grep -q .; then echo 'Downloading Git LFS objects.' && {content_ssh} {git} lfs pull; fi"
         );
     }
     cmd
+}
+
+/// `gitRepositoryCredentialOptions($repositoryUrl, $username, $password)` (v4.7.10): `git -c`
+/// options that send a credential only to one repository, its path with and without `.git`, which
+/// also covers its Git LFS endpoint. Git matches `http.<url>` by whole path segments, so submodules
+/// and LFS URLs of other repositories on the same host get no credential. Returns the options and
+/// the Basic auth value, which the deployment redacts from its logs.
+pub(crate) fn git_repository_credential_options(
+    repository_url: &str,
+    username: &str,
+    password: &str,
+) -> (String, String) {
+    use base64::Engine as _;
+    let trimmed = repository_url.trim_end_matches('/');
+    let path = trimmed.strip_suffix(".git").unwrap_or(trimmed);
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
+    let options = [path.to_owned(), format!("{path}.git")]
+        .iter()
+        .map(|url| {
+            format!(
+                "-c {}",
+                quote(&format!(
+                    "http.{url}.extraHeader=Authorization: Basic {basic}"
+                ))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    (options, basic)
+}
+
+/// `gitSshCommandWithoutKey($deploymentUuid)` (v4.7.10): the SSH command of an untrusted source
+/// for the steps that read its content. It sends no key.
+pub(crate) fn git_ssh_command_without_key(dep: &str) -> String {
+    format!(
+        "{} -o IdentityFile=none -o IdentitiesOnly=yes",
+        git_ssh::git_ssh_command(dep, None, None, true)
+    )
+}
+
+/// The user info of an http(s) repository URL as `parse_url()` gives it (`user`, and `pass` or an
+/// empty string, both still percent-encoded), and the URL without it as
+/// `(string) Url::fromString($url)->withUserInfo('')` renders it: the scheme in lower case, the
+/// port as a number, and a path of `/` left out. `None` where `parse_url()` fails.
+fn split_user_info(url: &str) -> Option<(String, String, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    let (user_info, host_port) = match authority.rfind('@') {
+        Some(at) => (Some(&authority[..at]), &authority[at + 1..]),
+        None => (None, authority),
+    };
+    let (user, pass) = match user_info.map(|u| u.split_once(':').unwrap_or((u, ""))) {
+        Some((u, p)) => (u.to_owned(), p.to_owned()),
+        None => (String::new(), String::new()),
+    };
+    let (host, port) = if let Some(end) = host_port.strip_prefix('[').and_then(|r| r.find(']')) {
+        (
+            &host_port[..end + 2],
+            host_port[end + 2..].strip_prefix(':'),
+        )
+    } else {
+        match host_port.rsplit_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (host_port, None),
+        }
+    };
+    let port = match port {
+        Some("") | None => String::new(),
+        Some(p) if p.bytes().all(|b| b.is_ascii_digit()) => format!(":{}", p.parse::<u16>().ok()?),
+        Some(_) => return None,
+    };
+    let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
+    let (path, rest) = tail.split_at(path_end);
+    let path = if path == "/" { "" } else { path };
+    let (query, fragment) = match rest.split_once('#') {
+        Some((q, f)) => (q, f),
+        None => (rest, ""),
+    };
+    let query = if query.len() > 1 { query } else { "" };
+    let fragment = if fragment.is_empty() {
+        String::new()
+    } else {
+        format!("#{fragment}")
+    };
+    Some((
+        format!(
+            "{}://{host}{port}{path}{query}{fragment}",
+            scheme.to_lowercase()
+        ),
+        user,
+        pass,
+    ))
+}
+
+/// Laravel `filled()` of a string.
+fn filled(value: &str) -> bool {
+    !value.trim().is_empty()
 }
 
 /// What `generateGitImportCommands()` returns.
@@ -414,6 +551,8 @@ pub(super) struct GitImport {
     pub commands: Vec<Cmd>,
     pub branch: String,
     pub full_repo_url: String,
+    /// The Basic auth values of `gitRepositoryCredentialOptions()`, for the log redaction.
+    pub secrets: Vec<String>,
 }
 
 /// Inputs of `generateGitImportCommands()` for the deployment (pull request 0, in the helper).
@@ -438,6 +577,22 @@ pub(super) struct ImportInput<'a> {
     pub git_type: Option<&'a str>,
     /// `gitHttpsCredentialConfigOption()` ("other" type with HTTPS credentials).
     pub https_option: Option<&'a str>,
+    /// The username (or `""`) and the decrypted password of that credential, when
+    /// `usesGitHttpsCredential()`.
+    pub https_credential: Option<(&'a str, &'a str)>,
+    /// `$untrusted_source` (v4.7.10): a pull request from a fork, or one whose branch Coolify does
+    /// not know to be in the repository. Its content gets the credential only for the repository
+    /// of the application: an HTTPS credential goes only to the repository path, and an SSH key
+    /// is used only to fetch.
+    pub untrusted_source: bool,
+}
+
+impl ImportInput<'_> {
+    /// `$untrustedSshCommand`.
+    fn untrusted_ssh(&self) -> Option<String> {
+        self.untrusted_source
+            .then(|| git_ssh_command_without_key(self.dep))
+    }
 }
 
 fn hidden(command: String) -> Cmd {
@@ -458,15 +613,25 @@ fn ssh_key_setup(dep: &str, private_key_b64: &str) -> Vec<Cmd> {
     ]
 }
 
-/// `buildGitCheckoutCommand($target, $gitSshCommand, $gitConfigOptions)`.
+/// `buildGitCheckoutCommand($target, $gitSshCommand, $gitConfigOptions, $untrustedSshCommand)`.
+/// The SSH command without a key of an untrusted source replaces `ssh` also for the checkout,
+/// which downloads Git LFS objects.
 fn git_checkout_command(
     target: &str,
     settings: ImportSettings,
     ssh: &str,
     git_config: Option<&str>,
+    untrusted_ssh: Option<&str>,
 ) -> String {
     let git = git_config.map_or_else(|| "git".to_owned(), |o| format!("git {o}"));
     let mut command = format!("{git} checkout {}", quote(target));
+    let ssh = match untrusted_ssh {
+        Some(u) => {
+            command = format!("GIT_SSH_COMMAND=\"{u}\" {command}");
+            u
+        }
+        None => ssh,
+    };
     if settings.submodules {
         command.push_str(&format!(
             " && GIT_SSH_COMMAND=\"{ssh}\" {git} submodule update --init --recursive"
@@ -494,11 +659,17 @@ fn github_pull_request_fetch(
         i.settings,
         &git_ssh::git_ssh_command(i.dep, None, None, true),
         git_config,
+        i.untrusted_ssh().as_deref(),
     );
+    // The origin URL of an untrusted clone has no token, so its fetch needs the credential options.
+    let fetch = match git_config {
+        Some(o) if i.untrusted_source => format!("git {o} fetch"),
+        _ => "git fetch".to_owned(),
+    };
     let second = in_docker(
         i.dep,
         &format!(
-            "{}cd {dir} && git fetch origin {} && {checkout}",
+            "{}cd {dir} && {fetch} origin {} && {checkout}",
             git_lfs_skip_smudge_prefix(i.settings.lfs, false),
             quote(&branch)
         ),
@@ -522,11 +693,18 @@ fn pull_request_clone(
     }
     let dir = quote(&format!("/artifacts/{}", i.dep));
     let pr_branch = format!("pr-{}-coolify", i.pull_request_id);
+    let untrusted = i.untrusted_ssh();
     let echo = |branch: &str| hidden(in_docker(i.dep, &format!("echo 'Checking out {branch}'")));
     let fetch = |branch: &str| {
         format!(
             "{clone} && cd {dir} && {ssh_prefix} {git} fetch origin {branch} && {}",
-            git_checkout_command(&pr_branch, i.settings, ssh, git_config)
+            git_checkout_command(
+                &pr_branch,
+                i.settings,
+                ssh,
+                git_config,
+                untrusted.as_deref()
+            )
         )
     };
     match i.git_type {
@@ -545,7 +723,13 @@ fn pull_request_clone(
             (
                 format!(
                     "{clone} && cd {dir} && {ssh_prefix} {}",
-                    git_checkout_command(i.commit, i.settings, ssh, git_config)
+                    git_checkout_command(
+                        i.commit,
+                        i.settings,
+                        ssh,
+                        git_config,
+                        untrusted.as_deref()
+                    )
                 ),
                 i.branch.to_owned(),
             )
@@ -572,9 +756,26 @@ pub(super) fn generate_git_import_commands(i: &ImportInput<'_>) -> Result<GitImp
     let base_dir = format!("/artifacts/{}", i.dep);
     let dir = quote(&base_dir);
     let key_location = format!("/root/.ssh/id_rsa_coolify_{}", i.dep);
+    let untrusted = i.untrusted_ssh();
+    // `setGitImportSettings(...)` with the inputs every branch shares.
+    let import_settings = |clone: &str, public: bool, ssh: Option<&str>, option: Option<&str>| {
+        git_import_settings(
+            i.dep,
+            clone,
+            i.settings,
+            public,
+            i.commit,
+            ssh,
+            option,
+            &base_dir,
+            false,
+            untrusted.as_deref(),
+        )
+    };
     let depth = if i.settings.shallow { " --depth=1" } else { "" };
     let mut submodules = String::new();
-    if i.settings.submodules {
+    // An untrusted source fetches its submodules after the checkout of its own commit.
+    if i.settings.submodules && !i.untrusted_source {
         submodules.push_str(" --recurse-submodules");
         if i.settings.shallow {
             submodules.push_str(" --shallow-submodules");
@@ -586,19 +787,18 @@ pub(super) fn generate_git_import_commands(i: &ImportInput<'_>) -> Result<GitImp
         DeploymentType::Source => {
             let source = i.source.ok_or("The application has no git source.")?;
             if !source.is_github() {
-                return oauth_import(i, source, clone, &base_dir);
+                return oauth_import(i, source, clone, &import_settings);
             }
             if source.is_public() {
                 let full = format!("{}/{}", source.html_url(), i.repository);
                 clone = format!("{clone} {} {dir}", quote(&full));
-                clone = set_git_import_settings(
-                    i.dep, &clone, i.settings, true, i.commit, None, None, &base_dir,
-                );
+                clone = import_settings(&clone, true, None, None);
                 let (commands, branch) = github_pull_request_fetch(i, clone, None);
                 return Ok(GitImport {
                     commands,
                     branch,
                     full_repo_url: full,
+                    secrets: Vec::new(),
                 });
             }
             let token = i.github_token.ok_or("No GitHub App installation token.")?;
@@ -606,33 +806,45 @@ pub(super) fn generate_git_import_commands(i: &ImportInput<'_>) -> Result<GitImp
             let html = source.html_url();
             let scheme = html.split_once("://").map_or("https", |(s, _)| s);
             let host = url_host(html).unwrap_or_default();
-            let option = crate::git_http::git_token_url_rewrite_options(
-                &format!("{scheme}://x-access-token:{encoded}@{host}/"),
-                &format!("{scheme}://{host}/"),
-                &host,
-                source.row.get("custom_user").and_then(Value::as_str),
-            );
+            let untrusted_clone_url = format!("{scheme}://{host}/{}.git", i.repository);
+            let mut secrets = Vec::new();
+            let option = if i.untrusted_source {
+                let (option, basic) = git_repository_credential_options(
+                    &untrusted_clone_url,
+                    "x-access-token",
+                    token,
+                );
+                secrets.push(basic);
+                option
+            } else {
+                crate::git_http::git_token_url_rewrite_options(
+                    &format!("{scheme}://x-access-token:{encoded}@{host}/"),
+                    &format!("{scheme}://{host}/"),
+                    &host,
+                    source.row.get("custom_user").and_then(Value::as_str),
+                )
+            };
             clone = clone.replacen("git clone", &format!("git {option} clone"), 1);
             let repo_url = format!(
                 "{scheme}://x-access-token:{encoded}@{host}/{}.git",
                 i.repository
             );
-            clone = format!("{clone} {} {dir}", quote(&repo_url));
-            clone = set_git_import_settings(
-                i.dep,
-                &clone,
-                i.settings,
-                false,
-                i.commit,
-                None,
-                Some(&option),
-                &base_dir,
-            );
+            // The origin URL of an untrusted clone has no token, so relative submodule URLs do
+            // not get it. `full_repo_url` keeps it: the deployment uses it only for `ls-remote`
+            // of the repository itself.
+            let origin = if i.untrusted_source {
+                &untrusted_clone_url
+            } else {
+                &repo_url
+            };
+            clone = format!("{clone} {} {dir}", quote(origin));
+            clone = import_settings(&clone, false, None, Some(&option));
             let (commands, branch) = github_pull_request_fetch(i, clone, Some(&option));
             Ok(GitImport {
                 commands,
                 branch,
                 full_repo_url: repo_url,
+                secrets,
             })
         }
         DeploymentType::DeployKey => {
@@ -645,16 +857,7 @@ pub(super) fn generate_git_import_commands(i: &ImportInput<'_>) -> Result<GitImp
                 "GIT_SSH_COMMAND=\"{ssh}\" {clone} {} {dir}",
                 quote(i.repository)
             );
-            let command = set_git_import_settings(
-                i.dep,
-                &base,
-                i.settings,
-                false,
-                i.commit,
-                Some(&ssh),
-                None,
-                &base_dir,
-            );
+            let command = import_settings(&base, false, Some(&ssh), None);
             let mut commands = ssh_key_setup(i.dep, &key_b64);
             let prefix = format!("GIT_SSH_COMMAND=\"{ssh}\"");
             let (command, branch) =
@@ -664,28 +867,40 @@ pub(super) fn generate_git_import_commands(i: &ImportInput<'_>) -> Result<GitImp
                 commands,
                 branch,
                 full_repo_url: i.repository.to_owned(),
+                secrets: Vec::new(),
             })
         }
         DeploymentType::Other => {
-            if let Some(option) = i.https_option {
+            let mut option = i.https_option.map(str::to_owned);
+            let mut origin = i.repository.to_owned();
+            let mut secrets = Vec::new();
+            if i.untrusted_source && is_http_url(i.repository) {
+                // The credential moves out of the URL, which git saves as origin, to a header
+                // for the repository only.
+                let (clone_url, url_user, url_pass) =
+                    split_user_info(i.repository).ok_or(INVALID_REPOSITORY)?;
+                let (username, password) = match i.https_credential {
+                    Some((u, p)) => (u.to_owned(), p.to_owned()),
+                    None => (url_user, url_pass),
+                };
+                option = (filled(&username) || filled(&password)).then(|| {
+                    let (option, basic) =
+                        git_repository_credential_options(&clone_url, &username, &password);
+                    secrets.push(basic);
+                    option
+                });
+                origin = clone_url;
+            }
+            if let Some(option) = &option {
                 clone = clone.replace("git clone", &format!("git {option} clone"));
             }
-            clone = format!("{clone} {} {dir}", quote(i.repository));
-            clone = set_git_import_settings(
-                i.dep,
-                &clone,
-                i.settings,
-                true,
-                i.commit,
-                None,
-                i.https_option,
-                &base_dir,
-            );
+            clone = format!("{clone} {} {dir}", quote(&origin));
+            clone = import_settings(&clone, true, None, option.as_deref());
             let ssh = git_ssh_command(i.dep, i.port, Some("/root/.ssh/id_rsa"), false);
             let prefix = format!("GIT_SSH_COMMAND=\"{ssh}\"");
             let mut commands = Vec::new();
             let (clone, branch) =
-                pull_request_clone(i, clone, &prefix, &ssh, i.https_option, &mut commands);
+                pull_request_clone(i, clone, &prefix, &ssh, option.as_deref(), &mut commands);
             commands.push(hidden(in_docker(i.dep, &clone)));
             // `gitCommandsAsShellCommand($commands)`: one command joined with `&&`.
             let joined = commands
@@ -697,50 +912,96 @@ pub(super) fn generate_git_import_commands(i: &ImportInput<'_>) -> Result<GitImp
                 commands: vec![hidden(joined)],
                 branch,
                 full_repo_url: i.repository.to_owned(),
+                secrets,
             })
         }
     }
 }
 
-/// The `GitlabApp` / `GiteaApp` branch of `generateGitImportCommands()` (pull request 0).
+/// `preg_match('#\Ahttps?://#i', $url)`.
+fn is_http_url(url: &str) -> bool {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// `setGitImportSettings()` of one import: (clone command, public, SSH command, Git options) to the
+/// commands that follow the clone.
+type ImportSettingsFn<'a> = dyn Fn(&str, bool, Option<&str>, Option<&str>) -> String + 'a;
+
+/// The `GitlabApp` / `GiteaApp` branch of `generateGitImportCommands()`.
 fn oauth_import(
     i: &ImportInput<'_>,
     source: &Source,
     clone: String,
-    base_dir: &str,
+    import_settings: &ImportSettingsFn<'_>,
 ) -> Result<GitImport, String> {
     use base64::Engine as _;
-    let dir = quote(base_dir);
+    let base_dir = format!("/artifacts/{}", i.dep);
+    let dir = quote(&base_dir);
+    let untrusted = i.untrusted_ssh();
+    let pr_branch = format!("pr-{}-coolify", i.pull_request_id);
+    let pull_request_ref = if source.is_gitea() {
+        format!("pull/{}/head", i.pull_request_id)
+    } else {
+        format!("merge-requests/{}/head", i.pull_request_id)
+    };
     if source.is_connected() {
         let token = i.oauth_token.ok_or("No access token for the git source.")?;
         let encoded = urlencoding_raw(token);
         let (scheme, host, prefix) = crate::git_http::oauth_url_parts(source.html_url());
-        let option = crate::git_http::git_token_url_rewrite_options(
-            &format!("{scheme}://oauth2:{encoded}@{host}{prefix}/"),
-            &format!("{scheme}://{host}{prefix}/"),
-            crate::git_http::host_without_port(&host),
-            source.row.get("custom_user").and_then(Value::as_str),
-        );
+        let untrusted_clone_url = format!("{scheme}://{host}{prefix}/{}.git", i.repository);
+        let mut secrets = Vec::new();
+        let option = if i.untrusted_source {
+            let (option, basic) =
+                git_repository_credential_options(&untrusted_clone_url, "oauth2", token);
+            secrets.push(basic);
+            option
+        } else {
+            crate::git_http::git_token_url_rewrite_options(
+                &format!("{scheme}://oauth2:{encoded}@{host}{prefix}/"),
+                &format!("{scheme}://{host}{prefix}/"),
+                crate::git_http::host_without_port(&host),
+                source.row.get("custom_user").and_then(Value::as_str),
+            )
+        };
         let clone = clone.replacen("git clone", &format!("git {option} clone"), 1);
         let repo_url = format!(
             "{scheme}://oauth2:{encoded}@{host}{prefix}/{}.git",
             i.repository
         );
-        let base = format!("{clone} {} {dir}", quote(&repo_url));
-        let command = set_git_import_settings(
-            i.dep,
-            &base,
-            i.settings,
-            false,
-            i.commit,
-            None,
-            Some(&option),
-            base_dir,
-        );
+        // The origin URL of an untrusted clone has no token, so relative submodule URLs do not
+        // get it.
+        let origin = if i.untrusted_source {
+            &untrusted_clone_url
+        } else {
+            &repo_url
+        };
+        let base = format!("{clone} {} {dir}", quote(origin));
+        let mut command = import_settings(&base, false, None, Some(&option));
+        let mut commands = Vec::new();
+        let mut branch = i.branch.to_owned();
+        if i.pull_request_id != 0 {
+            branch = format!("{pull_request_ref}:{pr_branch}");
+            commands.push(in_docker(i.dep, &format!("echo 'Checking out {branch}'")));
+            let checkout = git_checkout_command(
+                &pr_branch,
+                i.settings,
+                &git_ssh::git_ssh_command(i.dep, None, None, true),
+                Some(&option),
+                untrusted.as_deref(),
+            );
+            command = format!(
+                "{command} && cd {dir} && git {option} fetch origin {} && {checkout}",
+                quote(&branch)
+            );
+        }
+        commands.push(in_docker(i.dep, &command));
+        // `$commands->implode(' && ')`.
         return Ok(GitImport {
-            commands: vec![hidden(in_docker(i.dep, &command))],
-            branch: i.branch.to_owned(),
+            commands: vec![hidden(commands.join(" && "))],
+            branch,
             full_repo_url: repo_url,
+            secrets,
         });
     }
     if let Some(key) = i.source_key {
@@ -757,32 +1018,35 @@ fn oauth_import(
             "GIT_SSH_COMMAND=\"{ssh}\" {clone} {} {dir}",
             quote(i.repository)
         );
-        let command = set_git_import_settings(
-            i.dep,
-            &base,
-            i.settings,
-            false,
-            i.commit,
-            Some(&ssh),
-            None,
-            base_dir,
-        );
+        let mut command = import_settings(&base, false, Some(&ssh), None);
         let mut commands = ssh_key_setup(i.dep, &key_b64);
+        let mut branch = i.branch.to_owned();
+        if i.pull_request_id != 0 {
+            branch = format!("{pull_request_ref}:{pr_branch}");
+            commands.push(hidden(in_docker(
+                i.dep,
+                &format!("echo 'Checking out {branch}'"),
+            )));
+            command = format!(
+                "{command} && cd {dir} && GIT_SSH_COMMAND=\"{ssh}\" git fetch origin {branch} && {}",
+                git_checkout_command(&pr_branch, i.settings, &ssh, None, untrusted.as_deref())
+            );
+        }
         commands.push(hidden(in_docker(i.dep, &command)));
         return Ok(GitImport {
             commands,
-            branch: i.branch.to_owned(),
+            branch,
             full_repo_url: i.repository.to_owned(),
+            secrets: Vec::new(),
         });
     }
     let clone = format!("{clone} {} {dir}", quote(i.repository));
-    let clone = set_git_import_settings(
-        i.dep, &clone, i.settings, true, i.commit, None, None, base_dir,
-    );
+    let clone = import_settings(&clone, true, None, None);
     Ok(GitImport {
         commands: vec![hidden(in_docker(i.dep, &clone))],
         branch: i.branch.to_owned(),
         full_repo_url: i.repository.to_owned(),
+        secrets: Vec::new(),
     })
 }
 
@@ -1072,6 +1336,8 @@ mod tests {
             pull_request_id,
             git_type,
             https_option: Some(option),
+            https_credential: None,
+            untrusted_source: false,
         };
         let g = generate_git_import_commands(&input(0, None)).unwrap();
         let c = &g.commands[0].command;
@@ -1238,6 +1504,8 @@ mod tests {
             pull_request_id: 0,
             git_type: None,
             https_option: None,
+            https_credential: None,
+            untrusted_source: false,
         })
         .unwrap();
         assert_eq!(
@@ -1345,6 +1613,8 @@ mod tests {
             pull_request_id: 0,
             git_type: None,
             https_option: None,
+            https_credential: None,
+            untrusted_source: false,
         })
         .unwrap();
         assert_eq!(g.full_repo_url, "https://github.com/o/r");
@@ -1383,11 +1653,360 @@ mod tests {
                     pull_request_id: 0,
                     git_type: None,
                     https_option: None,
+                    https_credential: None,
+                    untrusted_source: false,
                 });
                 assert_eq!(r.err().as_deref(), Some(INVALID_REPOSITORY), "{repository}");
             }
         }
         assert!(!is_option_like("https://example.com/-o/r"));
         assert!(!is_option_like("git@example.com:o/r.git"));
+    }
+
+    /// A command as it reads inside `docker exec ... bash -c '...'`.
+    fn in_exec(command: &str) -> String {
+        command.replace('\'', "'\\''")
+    }
+
+    fn untrusted_input<'a>(
+        kind: DeploymentType,
+        source: Option<&'a Source>,
+        repository: &'a str,
+        pull_request_id: i64,
+        git_type: Option<&'a str>,
+        untrusted_source: bool,
+    ) -> ImportInput<'a> {
+        ImportInput {
+            dep: "abc",
+            branch: "main",
+            repository,
+            port: "22",
+            kind,
+            source,
+            settings: ImportSettings {
+                shallow: false,
+                submodules: true,
+                lfs: false,
+            },
+            commit: "HEAD",
+            private_key: Some("KEY"),
+            github_token: Some("tok"),
+            oauth_token: Some("tk"),
+            source_key: None,
+            pull_request_id,
+            git_type,
+            https_option: None,
+            https_credential: None,
+            untrusted_source,
+        }
+    }
+
+    /// `gitRepositoryCredentialOptions()` (v4.7.10): the repository path with and without `.git`.
+    #[test]
+    fn repository_credential_options() {
+        let (options, basic) =
+            git_repository_credential_options("https://h.test/o/r.git/", "x-access-token", "tok");
+        assert_eq!(basic, "eC1hY2Nlc3MtdG9rZW46dG9r");
+        assert_eq!(
+            options,
+            "-c 'http.https://h.test/o/r.extraHeader=Authorization: Basic eC1hY2Nlc3MtdG9rZW46dG9r' \
+             -c 'http.https://h.test/o/r.git.extraHeader=Authorization: Basic eC1hY2Nlc3MtdG9rZW46dG9r'"
+        );
+        assert_eq!(
+            git_ssh_command_without_key("abc"),
+            format!(
+                "{} -o IdentityFile=none -o IdentitiesOnly=yes",
+                git_ssh::git_ssh_command("abc", None, None, true)
+            )
+        );
+    }
+
+    /// `parse_url()` user info and `Url::fromString($url)->withUserInfo('')`.
+    #[test]
+    fn user_info_moves_out_of_the_url() {
+        let split = |u: &str| split_user_info(u);
+        assert_eq!(
+            split("HTTPS://user:pa%40ss@H.test:0443/r.git?x=1#f"),
+            Some((
+                "https://H.test:443/r.git?x=1#f".into(),
+                "user".into(),
+                "pa%40ss".into()
+            ))
+        );
+        assert_eq!(
+            split("https://u@h.test/r"),
+            Some(("https://h.test/r".into(), "u".into(), String::new()))
+        );
+        assert_eq!(
+            split("https://a@b:c@h.test/r"),
+            Some(("https://h.test/r".into(), "a@b".into(), "c".into()))
+        );
+        assert_eq!(
+            split("https://h.test/"),
+            Some(("https://h.test".into(), String::new(), String::new()))
+        );
+        assert_eq!(
+            split("http://[::1]:8080/r.git"),
+            Some((
+                "http://[::1]:8080/r.git".into(),
+                String::new(),
+                String::new()
+            ))
+        );
+        assert_eq!(split("https://h.test:port/r"), None);
+        assert!(is_http_url("HTTPS://h.test/r") && is_http_url("http://h"));
+        assert!(!is_http_url("git@h.test:r.git") && !is_http_url("ssh://h.test/r"));
+    }
+
+    /// v4.7.10: a fork's preview gets the GitHub App token only for the repository, its origin
+    /// URL has no token, and its submodules are updated after the checkout, with no SSH key.
+    #[test]
+    fn an_untrusted_preview_sends_the_github_token_only_to_its_repository() {
+        let source = Source {
+            row: serde_json::from_str(r#"{"html_url":"https://github.com","is_public":false}"#)
+                .unwrap(),
+            morph: GITHUB_APP.into(),
+        };
+        let input = |untrusted| {
+            untrusted_input(
+                DeploymentType::Source,
+                Some(&source),
+                "o/r",
+                7,
+                Some("github"),
+                untrusted,
+            )
+        };
+        let g = generate_git_import_commands(&input(true)).unwrap();
+        let c = &g.commands[0].command;
+        let (option, basic) = git_repository_credential_options(
+            "https://github.com/o/r.git",
+            "x-access-token",
+            "tok",
+        );
+        let no_key = git_ssh_command_without_key("abc");
+        assert!(
+            c.contains(&in_exec(&format!(
+                "git {option} clone -b 'main' -- 'https://github.com/o/r.git' '/artifacts/abc'"
+            ))),
+            "{c}"
+        );
+        assert!(
+            c.contains(&in_exec(&format!(
+                "cd '/artifacts/abc' && git {option} fetch origin 'pull/7/head:pr-7-coolify' && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git {option} checkout 'pr-7-coolify' && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git {option} submodule update --init --recursive"
+            ))),
+            "{c}"
+        );
+        assert!(
+            !c.contains("insteadOf") && !c.contains("--recurse-submodules"),
+            "{c}"
+        );
+        assert!(!c.contains("x-access-token:tok@"), "{c}");
+        assert_eq!(
+            g.full_repo_url,
+            "https://x-access-token:tok@github.com/o/r.git"
+        );
+        assert_eq!(g.secrets, vec![basic]);
+
+        // A preview of a branch in the repository keeps the token for the whole host.
+        let g = generate_git_import_commands(&input(false)).unwrap();
+        let c = &g.commands[0].command;
+        assert!(
+            c.contains("insteadOf") && c.contains("--recurse-submodules"),
+            "{c}"
+        );
+        assert!(
+            c.contains("'\\''https://x-access-token:tok@github.com/o/r.git'\\''"),
+            "{c}"
+        );
+        assert!(!c.contains("IdentityFile=none"), "{c}");
+        assert!(g.secrets.is_empty());
+    }
+
+    /// v4.7.10: the HTTPS credential of an untrusted preview goes in a header for the repository
+    /// path, not for the host, and leaves the URL that git saves as origin.
+    #[test]
+    fn an_untrusted_preview_sends_the_https_credential_only_to_its_repository() {
+        let host_option = "-c 'http.https://h.test/.extraHeader=Authorization: Basic dTpw'";
+        let input = ImportInput {
+            https_option: Some(host_option),
+            https_credential: Some(("u", "p")),
+            ..untrusted_input(
+                DeploymentType::Other,
+                None,
+                "https://h.test/r.git",
+                5,
+                Some("gitlab"),
+                true,
+            )
+        };
+        let g = generate_git_import_commands(&input).unwrap();
+        let c = &g.commands[0].command;
+        let (option, basic) = git_repository_credential_options("https://h.test/r.git", "u", "p");
+        let ssh = git_ssh_command("abc", "22", Some("/root/.ssh/id_rsa"), false);
+        let no_key = git_ssh_command_without_key("abc");
+        assert_eq!(basic, "dTpw");
+        assert!(!c.contains("http.https://h.test/.extraHeader"), "{c}");
+        assert!(
+            c.contains(&in_exec(&format!(
+                "git {option} clone -b 'main' -- 'https://h.test/r.git' '/artifacts/abc'"
+            ))),
+            "{c}"
+        );
+        assert!(
+            c.contains(&in_exec(&format!(
+                "GIT_SSH_COMMAND=\"{ssh}\" git {option} fetch origin merge-requests/5/head:pr-5-coolify && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git {option} checkout 'pr-5-coolify' && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git {option} submodule update --init --recursive"
+            ))),
+            "{c}"
+        );
+        assert_eq!(g.secrets, vec!["dTpw".to_owned()]);
+
+        // A credential in the URL moves to the header too.
+        let input = untrusted_input(
+            DeploymentType::Other,
+            None,
+            "https://user:pa%40ss@h.test/r.git",
+            5,
+            Some("gitlab"),
+            true,
+        );
+        let g = generate_git_import_commands(&input).unwrap();
+        let c = &g.commands[0].command;
+        let (option, basic) =
+            git_repository_credential_options("https://h.test/r.git", "user", "pa%40ss");
+        assert!(
+            c.contains(&in_exec(&format!(
+                "git {option} clone -b 'main' -- 'https://h.test/r.git'"
+            ))),
+            "{c}"
+        );
+        assert!(!c.contains("pa%40ss@"), "{c}");
+        assert_eq!(g.full_repo_url, "https://user:pa%40ss@h.test/r.git");
+        assert_eq!(g.secrets, vec![basic]);
+
+        // Without a credential there is nothing to send.
+        let input = untrusted_input(
+            DeploymentType::Other,
+            None,
+            "https://h.test/r.git",
+            5,
+            Some("gitlab"),
+            true,
+        );
+        let g = generate_git_import_commands(&input).unwrap();
+        let c = &g.commands[0].command;
+        assert!(
+            c.contains(&in_exec("git clone -b 'main' -- 'https://h.test/r.git'")),
+            "{c}"
+        );
+        assert!(!c.contains("extraHeader") && g.secrets.is_empty(), "{c}");
+    }
+
+    /// v4.7.10: the deploy key of an untrusted preview is used only to fetch.
+    #[test]
+    fn an_untrusted_preview_uses_the_deploy_key_only_to_fetch() {
+        let mut input = untrusted_input(
+            DeploymentType::DeployKey,
+            None,
+            "git@h.test:o/r.git",
+            3,
+            Some("github"),
+            true,
+        );
+        input.settings.lfs = true;
+        input.settings.shallow = true;
+        input.commit = "0123456789abcdef0123456789abcdef01234567";
+        let g = generate_git_import_commands(&input).unwrap();
+        let c = &g.commands.last().unwrap().command;
+        let ssh = git_ssh_command("abc", "22", Some("/root/.ssh/id_rsa_coolify_abc"), true);
+        let no_key = git_ssh_command_without_key("abc");
+        let commit = "'0123456789abcdef0123456789abcdef01234567'";
+        assert!(
+            c.contains(&in_exec(&format!(
+                "GIT_SSH_COMMAND=\"{ssh}\" git fetch --depth=1 origin {commit} && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git -c advice.detachedHead=false checkout {commit}"
+            ))),
+            "{c}"
+        );
+        assert!(
+            c.contains(&in_exec(&format!(
+                "then echo 'Downloading Git LFS objects.' && GIT_SSH_COMMAND=\"{no_key}\" git lfs pull; fi"
+            ))),
+            "{c}"
+        );
+        assert!(
+            c.contains(&in_exec(&format!(
+                "GIT_SSH_COMMAND=\"{ssh}\" git fetch origin pull/3/head:pr-3-coolify && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git checkout 'pr-3-coolify' && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git submodule update --init --recursive"
+            ))),
+            "{c}"
+        );
+        assert!(!c.contains("Updating submodules.") && !c.contains("--recurse-submodules"));
+    }
+
+    /// The pull request of a GitLab or Gitea source: its merge request or pull request ref,
+    /// with the token only for the repository when untrusted (v4.7.10).
+    #[test]
+    fn oauth_sources_fetch_the_pull_request() {
+        let source = |morph: &str| Source {
+            row: serde_json::from_str(
+                r#"{"html_url":"https://git.test/","access_token":"x","refresh_token":"y"}"#,
+            )
+            .unwrap(),
+            morph: morph.into(),
+        };
+        let gitlab = source(GITLAB_APP);
+        let input = untrusted_input(
+            DeploymentType::Source,
+            Some(&gitlab),
+            "o/r",
+            3,
+            Some("gitlab"),
+            true,
+        );
+        let g = generate_git_import_commands(&input).unwrap();
+        let c = &g.commands[0].command;
+        let (option, basic) =
+            git_repository_credential_options("https://git.test/o/r.git", "oauth2", "tk");
+        let no_key = git_ssh_command_without_key("abc");
+        assert_eq!(g.branch, "merge-requests/3/head:pr-3-coolify");
+        assert!(
+            c.starts_with("docker exec abc bash -c 'echo '\\''Checking out merge-requests/3/head:pr-3-coolify'\\'''"),
+            "{c}"
+        );
+        assert!(
+            c.contains(&in_exec(&format!(
+                "git {option} clone -b 'main' -- 'https://git.test/o/r.git'"
+            ))),
+            "{c}"
+        );
+        assert!(
+            c.contains(&in_exec(&format!(
+                "git {option} fetch origin 'merge-requests/3/head:pr-3-coolify' && \
+                 GIT_SSH_COMMAND=\"{no_key}\" git {option} checkout 'pr-3-coolify'"
+            ))),
+            "{c}"
+        );
+        assert_eq!(g.full_repo_url, "https://oauth2:tk@git.test/o/r.git");
+        assert_eq!(g.secrets, vec![basic]);
+
+        let gitea = source(GITEA_APP);
+        let input = untrusted_input(
+            DeploymentType::Source,
+            Some(&gitea),
+            "o/r",
+            3,
+            Some("gitea"),
+            false,
+        );
+        let g = generate_git_import_commands(&input).unwrap();
+        assert_eq!(g.branch, "pull/3/head:pr-3-coolify");
+        assert!(g.commands[0].command.contains("insteadOf"));
+        assert!(g.secrets.is_empty());
     }
 }

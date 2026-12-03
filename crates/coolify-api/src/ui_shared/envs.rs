@@ -14,6 +14,7 @@ use coolify_db::database_parts as parts;
 use coolify_db::records::Record;
 use coolify_db::resource_envs::{self as re, ManagedQuery, NewEnv, flag};
 use coolify_db::servers::ColumnValue as C;
+use coolify_db::shared_variables::Scope;
 use coolify_jobs::compose_parser::env as cenv;
 use coolify_jobs::compose_parser::{php, service_parser, validate};
 use coolify_jobs::databases::env::{Owner, escape_env_variables, resolve_references};
@@ -649,22 +650,33 @@ async fn list(
     .into_response())
 }
 
-/// `availableSharedVariables`.
+/// `availableSharedVariables` of `HasSharedVariableAutocomplete` (v4.7.10): the shared variable
+/// keys of the team, project, environment and server of the resource (`destination.server`, so
+/// databases have server variables too), each only when the user may view that scope's variables
+/// (`viewSharedVariables`). `scope_urls` are the pages that add them (`EnvVarInput::$scopeUrls`),
+/// with the uuids of the resource's scopes instead of the route's (ca4087e6e).
 async fn available(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
     Path((kind, uuid)): P,
 ) -> ApiResult {
     let res = find(&state, &ctx, &kind, &uuid).await?;
-    let team = re::shared_keys(&state.db, res.team_id, "team", None).await?;
+    let viewable = |scope: Scope| {
+        crate::routes::shared_envs::scope_allows(&ctx, scope, coolify_domain::AccessLevel::Read)
+    };
+    let team = if viewable(Scope::Team) {
+        re::shared_keys(&state.db, res.team_id, "team", None).await?
+    } else {
+        Vec::new()
+    };
     let project = match res.project_id {
-        Some(id) => {
+        Some(id) if viewable(Scope::Project(id)) => {
             re::shared_keys(&state.db, res.team_id, "project", Some(("project_id", id))).await?
         }
-        None => Vec::new(),
+        _ => Vec::new(),
     };
     let environment = match res.environment_id {
-        Some(id) => {
+        Some(id) if viewable(Scope::Environment(id)) => {
             re::shared_keys(
                 &state.db,
                 res.team_id,
@@ -673,15 +685,26 @@ async fn available(
             )
             .await?
         }
-        None => Vec::new(),
+        _ => Vec::new(),
     };
-    // The route of a database page has no application or service uuid: no server variables.
-    let server = match (res.class, res.server_id) {
-        (Class::Database, _) | (_, None) => Vec::new(),
-        (_, Some(id)) => {
-            re::shared_keys(&state.db, res.team_id, "server", Some(("server_id", id))).await?
+    let server_row = match res.server_id {
+        Some(id) => coolify_db::servers::find_by_id(&state.db, id).await?,
+        None => None,
+    };
+    let server = match &server_row {
+        Some(s) if viewable(Scope::Server(s.id)) => {
+            re::shared_keys(&state.db, res.team_id, "server", Some(("server_id", s.id))).await?
         }
+        _ => Vec::new(),
     };
+    let environment_url = match (&res.project_uuid, &res.environment_uuid) {
+        (Some(p), Some(e)) => format!("/shared-variables/environments/project/{p}/environment/{e}"),
+        _ => "/shared-variables/environments".to_owned(),
+    };
+    let server_url = server_row.as_ref().map_or_else(
+        || "/shared-variables/servers".to_owned(),
+        |s| format!("/shared-variables/server/{}", s.uuid),
+    );
     let vault_keys_url =
         coolify_db::secret_managers::link_with_token(&state.db, &res.morph, res.id)
             .await?
@@ -693,6 +716,13 @@ async fn available(
         "server": server,
         // `hasSecretManagerSource()`: the keys are fetched only when a reference is typed.
         "vault_keys_url": vault_keys_url,
+        "scope_urls": {
+            "team": "/shared-variables/team",
+            "project": "/shared-variables/projects",
+            "environment": environment_url,
+            "server": server_url,
+            "default": "/shared-variables",
+        },
     }))
     .into_response())
 }

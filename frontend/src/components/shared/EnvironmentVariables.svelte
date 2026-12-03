@@ -554,7 +554,7 @@
           <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
             <label for="value" class="mb-0! flex items-center gap-1 text-sm font-medium leading-4">Value <span class="text-red-500">*</span></label>
           </div>
-          <EnvVarInput id="value" placeholder="production" required password={false} bind:value={addValue} availableVars={available} />
+          <EnvVarInput id="value" placeholder="production" required password={false} bind:value={addValue} availableVars={available} scopeUrls={available.scope_urls} />
           <div class="mt-1.5 text-xs text-neutral-500 dark:text-fg-faint">
             Tip: Type <span class="font-mono text-coollabs dark:text-brand-light">{'{{'}</span> to reference a shared environment variable
           </div>

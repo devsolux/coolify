@@ -11,13 +11,12 @@ retain that license; they are unmodified unless noted:
 
   crates/coolify-port/tests/fixtures/v4.5.0/api.php       (routes/api.php @ v4.5.0)
   crates/coolify-port/tests/fixtures/v4.5.0/Kernel.php    (app/Http/Kernel.php @ v4.5.0)
-  compat/baseline/upstream-4.5.0-schema.sql               (pg_dump of the schema created by Coolify 4.5.0 migrations)
-  compat/baseline/upstream-4.5.0-migrations.sql           (migration names of Coolify 4.5.0)
-  compat/baseline/upstream-4.5.3-schema.sql               (pg_dump of the schema created by Coolify 4.5.3 migrations)
-  compat/baseline/upstream-4.5.3-migrations.sql           (migration names of Coolify 4.5.3)
+  compat/baseline/upstream-4.7.9-schema.sql               (pg_dump of the schema created by Coolify 4.7.9 migrations)
+  compat/baseline/upstream-4.7.9-migrations.sql           (migration names of Coolify 4.7.9)
   CLOUDFLARE_RANGES in crates/coolify-api/src/ip.rs       (isCloudflareIp() list, bootstrap/helpers/shared.php)
   compat/api/upstream-routes.json, compat/api/reference-route-list-4.5.0.json
   compat/baseline/supported-migrations.txt                (generated from Coolify source)
+  compat/baseline/historical-migrations.txt               (generated from Coolify's git history)
 
 frontend/src/upstream/ contains files copied from Coolify main @ b5823c7:
   css/app.css, css/fonts.css, css/utilities.css   (Apache-2.0, Copyright coolLabs Technologies; unmodified)

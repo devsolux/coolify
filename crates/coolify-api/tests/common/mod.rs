@@ -140,10 +140,11 @@ impl Harness {
         Self::build(TestDb::new(&format!("{SEED}\n{extra}")).await).await
     }
 
-    /// A database at the older upstream 4.5.0 schema.
-    pub async fn on_4_5_0() -> Self {
-        use coolify_db::testing::{MIGRATIONS_4_5_0, SCHEMA_4_5_0};
-        Self::build(TestDb::with_baseline(SCHEMA_4_5_0, MIGRATIONS_4_5_0, SEED).await).await
+    /// The database of a Coolify older than the releases coolify-rs takes over
+    /// (`coolify_db::testing::OLDER_COOLIFY_SQL`): read-only, with `teams.is_two_factor_required`
+    /// missing.
+    pub async fn on_older_coolify() -> Self {
+        Self::with_extra_sql(coolify_db::testing::OLDER_COOLIFY_SQL).await
     }
 
     async fn build(tdb: TestDb) -> Self {

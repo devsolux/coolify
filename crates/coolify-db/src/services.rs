@@ -724,6 +724,39 @@ pub async fn sub_set_status(
     Ok(done.rows_affected() > 0)
 }
 
+/// v4.7.10 `clone_service()`: each file storage of a cloned service part gets the content, type,
+/// owner and mode of the source part's file storage with the same mount path. The saved Compose
+/// file has no `content:` anymore, so parsing the clone makes each bind a directory. Of two source
+/// storages with one mount path the later wins (`keyBy('mount_path')`). Returns the rows changed.
+pub async fn copy_file_storages(
+    db: &Db,
+    kind: SubKind,
+    source_id: i64,
+    target_id: i64,
+    now: NaiveDateTime,
+) -> DbResult<u64> {
+    db.ensure_writable()?;
+    let done = sqlx::query(
+        "UPDATE local_file_volumes t \
+         SET content = s.content, is_directory = s.is_directory, chown = s.chown, chmod = s.chmod, \
+             updated_at = $4 \
+         FROM (SELECT DISTINCT ON (mount_path) mount_path, content, is_directory, chown, chmod \
+               FROM local_file_volumes WHERE resource_type = $1 AND resource_id = $2 \
+                 AND mount_path IS NOT NULL \
+               ORDER BY mount_path, id DESC) s \
+         WHERE t.resource_type = $1 AND t.resource_id = $3 AND t.mount_path = s.mount_path \
+           AND (t.content IS DISTINCT FROM s.content OR t.is_directory IS DISTINCT FROM s.is_directory \
+                OR t.chown IS DISTINCT FROM s.chown OR t.chmod IS DISTINCT FROM s.chmod)",
+    )
+    .bind(kind.morph())
+    .bind(source_id)
+    .bind(target_id)
+    .bind(now)
+    .execute(db.pool())
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// `$sub->last_online_at = now(); $sub->save()` of `GetContainersStatus`.
 pub async fn sub_touch_online(db: &Db, kind: SubKind, id: i64, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;

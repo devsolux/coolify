@@ -7,7 +7,7 @@ name: coolify-rs-reference
 
 services:
   coolify:
-    image: "coollabsio/coolify:${COOLIFY_REFERENCE_VERSION:-4.7.9}"
+    image: "coollabsio/coolify:${COOLIFY_REFERENCE_VERSION:-4.7.10}"
     env_file:
       - ./secrets/reference.envfile
     environment:

@@ -977,6 +977,9 @@ pub async fn refresh_versions_from(
     if let Err(e) = std::fs::write(&path, text) {
         tracing::warn!(error = %e, "Could not store versions.json");
     }
+    // v4.7.10: `$versions = get_versions_data()`, so the minimum versions of `upstream.json`
+    // apply to what is returned and to the helper version, not to the stored file.
+    crate::server_ops::apply_minimum_versions(&mut versions);
     // `update_helper_version($versions)`.
     if let Some(helper) = versions
         .pointer("/coolify/helper/version")

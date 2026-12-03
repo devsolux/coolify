@@ -1,7 +1,5 @@
-//! Per-test databases loaded with an upstream baseline schema (default: Coolify
-//! v4.7.9, built as the v4.6.0 dump plus `bootstrap::MIGRATIONS`, which is what
-//! `coolify-rs boot` does on an empty database; v4.6.0 and v4.5.3 are kept to test the
-//! upgrade of older Coolify databases, 4.5.0 to test databases too old to upgrade).
+//! Per-test databases loaded with the upstream baseline schema, Coolify v4.7.9 (which v4.7.10
+//! shares), as `coolify-rs boot` creates it on an empty database.
 //!
 //! Requires `COOLIFY_RS_TEST_DATABASE_URL` (an admin connection, e.g. the
 //! `compose.yaml` Postgres). Missing infrastructure is a hard failure, never
@@ -17,22 +15,12 @@ use sqlx::{Connection, Executor, PgConnection};
 
 use crate::{Db, DbConfig};
 
-/// The dump [`TestDb::new`] loads before it applies `bootstrap::MIGRATIONS`: Coolify v4.6.0 until
-/// a v4.7.9 dump is captured (then this is that dump, and the migrations are all listed).
-pub const BASELINE_SCHEMA: &str =
-    include_str!("../../../compat/baseline/upstream-4.6.0-schema.sql");
-pub const BASELINE_MIGRATIONS: &str =
-    include_str!("../../../compat/baseline/upstream-4.6.0-migrations.sql");
-/// A database Coolify v4.6.0 created, for the upgrade tests.
-pub const SCHEMA_4_6_0: &str = include_str!("../../../compat/baseline/upstream-4.6.0-schema.sql");
-pub const MIGRATIONS_4_6_0: &str =
-    include_str!("../../../compat/baseline/upstream-4.6.0-migrations.sql");
-pub const SCHEMA_4_5_3: &str = include_str!("../../../compat/baseline/upstream-4.5.3-schema.sql");
-pub const MIGRATIONS_4_5_3: &str =
-    include_str!("../../../compat/baseline/upstream-4.5.3-migrations.sql");
-pub const SCHEMA_4_5_0: &str = include_str!("../../../compat/baseline/upstream-4.5.0-schema.sql");
-pub const MIGRATIONS_4_5_0: &str =
-    include_str!("../../../compat/baseline/upstream-4.5.0-migrations.sql");
+/// A Coolify release older than the baseline, for the read-only tests: what the baseline was before
+/// upstream added `teams.is_two_factor_required` (v4.5.1). Run after the seed, so the seed's rows
+/// stay. The guard counts that one migration missing; reads must cope with the missing column.
+pub const OLDER_COOLIFY_SQL: &str = "DELETE FROM migrations \
+     WHERE migration = '2026_10_25_115811_add_is_two_factor_required_to_teams_table'; \
+     ALTER TABLE teams DROP COLUMN is_two_factor_required;";
 
 #[derive(Debug)]
 pub struct TestDb {
@@ -58,19 +46,9 @@ fn with_database(url: &str, name: &str) -> String {
 }
 
 impl TestDb {
-    /// Creates a fresh database with the current upstream schema (Coolify v4.7.9: the baseline
-    /// dump, its migrations table, then `bootstrap::MIGRATIONS`), and `seed_sql` applied.
+    /// Creates a fresh database with the upstream schema as `coolify-rs boot` creates it (the
+    /// baseline dump, its migrations table, then `bootstrap::MIGRATIONS`), and `seed_sql` applied.
     pub async fn new(seed_sql: &str) -> Self {
-        Self::create(BASELINE_SCHEMA, BASELINE_MIGRATIONS, true, seed_sql).await
-    }
-
-    /// Like [`new`](Self::new) with an explicit baseline (schema dump + migrations rows), left as
-    /// that upstream release created it: `bootstrap::MIGRATIONS` are not applied.
-    pub async fn with_baseline(schema: &str, migrations: &str, seed_sql: &str) -> Self {
-        Self::create(schema, migrations, false, seed_sql).await
-    }
-
-    async fn create(schema: &str, migrations: &str, upgrade: bool, seed_sql: &str) -> Self {
         let admin_url = admin_url();
         let name = format!("t_{:016x}", rand::rng().random::<u64>());
         let mut admin = PgConnection::connect(&admin_url)
@@ -87,20 +65,18 @@ impl TestDb {
         let mut conn = PgConnection::connect(&url)
             .await
             .expect("connect test database");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(schema))
+        sqlx::raw_sql(sqlx::AssertSqlSafe(crate::bootstrap::schema_sql()))
             .execute(&mut conn)
             .await
             .expect("load baseline schema");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(migrations))
+        sqlx::raw_sql(crate::bootstrap::MIGRATIONS_SQL)
             .execute(&mut conn)
             .await
             .expect("load migrations table");
         conn.close().await.ok();
-        if upgrade {
-            crate::bootstrap::apply_migrations(&url, crate::bootstrap::MIGRATIONS)
-                .await
-                .expect("apply bootstrap migrations");
-        }
+        crate::bootstrap::apply_migrations(&url, crate::bootstrap::MIGRATIONS)
+            .await
+            .expect("apply bootstrap migrations");
         let mut conn = PgConnection::connect(&url)
             .await
             .expect("reconnect test database");

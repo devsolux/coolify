@@ -2176,6 +2176,8 @@ pub async fn clone_service(
             let Some(source) = sources.iter().find(|x| x.name == sub.name) else {
                 continue;
             };
+            // v4.7.10: the bind-mounted files stay files, with their content, owner and mode.
+            svc::copy_file_storages(&state.db, kind, source.id, sub.id, state.now()).await?;
             if !clone_volumes {
                 continue;
             }

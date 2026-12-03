@@ -1,9 +1,10 @@
-# Upstream migration names that existed on the Coolify v4 line but are not in the v4.7.5 tree
+# Upstream migration names that existed on the Coolify v4 line but are not in the v4.7.9 tree
 # (renamed or deleted later). Long-lived installations still list some of them in their
 # `migrations` table; the schema guard treats them as known, neither unknown nor required.
-# Generated from upstream 378ce3735c4522ebb6b68e93b909b0511f278763 (v4.7.5). Do not edit by hand:
-#   git log v4.7.5 --no-renames --name-only --format= -- database/migrations | sort -u
-#   minus `git ls-tree --name-only v4.7.5 database/migrations/`, without directory and `.php`.
+# Generated from upstream fb4bf6a3671e423e02e93591cd339b80f008d4f3 (v4.7.9); v4.7.10 gives the same
+# list. Do not edit by hand:
+#   git log v4.7.9 --no-renames --name-only --format= -- database/migrations | sort -u
+#   minus `git ls-tree --name-only v4.7.9 database/migrations/`, without directory and `.php`.
 2018_08_08_100000_create_telescope_entries_table
 2019_08_19_000000_create_failed_jobs_table
 2023_03_20_112810_create_jobs_table

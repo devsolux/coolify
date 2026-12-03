@@ -748,7 +748,9 @@ async fn cdn_jobs_use_a_local_fake() {
     );
     endpoint.reply(
         "/versions.json",
-        r#"{"coolify": {"v4": {"version": "9.9.9"}, "helper": {"version": "9.0.0"}}}"#,
+        // A helper version of the pinned line: v4.7.10 replaces one of another line, such as
+        // 9.0.0, with the minimum version of `upstream.json` (bf55cbcec).
+        r#"{"coolify": {"v4": {"version": "9.9.9"}, "helper": {"version": "1.0.99"}}}"#,
     );
     let dir = tempfile::tempdir().unwrap();
     let base = format!("http://127.0.0.1:{port}");
@@ -780,8 +782,14 @@ async fn cdn_jobs_use_a_local_fake() {
         .fetch_one(t.db.pool())
         .await
         .unwrap(),
-        "9.0.0"
+        "1.0.99"
     );
+    // The returned versions have the minimum versions; the stored file is the CDN's.
+    assert_eq!(versions["traefik"]["v3.7"], "3.7.20");
+    let stored: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("versions.json")).unwrap())
+            .unwrap();
+    assert!(stored.get("traefik").is_none(), "{stored}");
     // A failing CDN leaves everything alone.
     assert!(
         kernel::refresh_versions_from(&jobs, "http://127.0.0.1:1/versions.json", dir.path(), 1)

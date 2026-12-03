@@ -21,8 +21,9 @@ pub const SUPPORTED_MIGRATIONS_FILE: &str =
 pub const HISTORICAL_MIGRATIONS_FILE: &str =
     include_str!("../../../compat/baseline/historical-migrations.txt");
 
-/// Tables whose columns are discovered at startup. Several get columns from the migrations of
-/// v4.6.0 and v4.7.5, so code can work on a database that has not been upgraded yet.
+/// Tables whose columns are discovered at startup. Several got columns in the migrations of v4.6.0 to
+/// v4.7.9: code checks for them, so the database of an older Coolify, which the guard serves
+/// read-only, can still be read.
 const INSPECTED_TABLES: &[&str] = &[
     "teams",
     "users",
@@ -61,7 +62,7 @@ const INSPECTED_TABLES: &[&str] = &[
 ];
 
 /// Tables the v4.7.5 migrations create. Their columns are discovered like those of
-/// [`INSPECTED_TABLES`], but a database that has not been upgraded yet does not have them:
+/// [`INSPECTED_TABLES`], but the database of a Coolify older than v4.7.5 does not have them:
 /// [`SchemaInfo::has_table`] is false there.
 const NEW_TABLES: &[&str] = &[
     "image_scan_policies",
@@ -111,8 +112,8 @@ impl SchemaInfo {
             .is_some_and(|cols| cols.iter().any(|c| c == column))
     }
 
-    /// Whether one of the tables created since the oldest supported database (the image scanning
-    /// tables, `server_host_scans`, `stars`) exists. False for a table that is not inspected.
+    /// Whether one of the tables v4.7.5 created (the image scanning tables, `server_host_scans`,
+    /// `stars`) exists. False for a table that is not inspected.
     pub fn has_table(&self, table: &str) -> bool {
         self.columns.contains_key(table)
     }
@@ -190,9 +191,11 @@ fn read_only_reason(unknown: &[String], missing: &[String], allow_unknown: bool)
         ))
     } else if !missing.is_empty() {
         Some(format!(
-            "database is missing {} upstream migration(s) this build expects (oldest: {}); upgrade upstream first",
+            "database is missing {} upstream migration(s) this build expects (oldest: {}); \
+             upgrade Coolify to {} first",
             missing.len(),
-            missing.first().map(String::as_str).unwrap_or("?")
+            missing.first().map(String::as_str).unwrap_or("?"),
+            coolify_domain::version::takes_over()
         ))
     } else {
         None
@@ -269,20 +272,19 @@ mod tests {
             s.contains("2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications")
         );
         assert!(s.contains("2026_11_17_212555_add_variable_fs_path_to_local_file_volumes_table"));
-        // Every migration since the oldest dump `bootstrap` loads (v4.6.0) is one boot can run.
-        let boot: BTreeSet<&str> = crate::bootstrap::MIGRATIONS
-            .iter()
-            .map(|m| m.name)
-            .collect();
-        let since_4_6_0: Vec<&String> = s
+        // The baseline dump `bootstrap` loads lists every one of them: a new installation needs
+        // nothing from `bootstrap::MIGRATIONS`.
+        let not_in_dump: Vec<&String> = s
             .iter()
             .filter(|m| !crate::bootstrap::MIGRATIONS_SQL.contains(&format!("'{m}'")))
             .collect();
-        assert_eq!(since_4_6_0.len(), 38);
-        for m in since_4_6_0 {
-            assert!(boot.contains(m.as_str()), "{m}");
-        }
-        assert_eq!(crate::bootstrap::MIGRATIONS.len(), 53);
+        assert!(not_in_dump.is_empty(), "{not_in_dump:?}");
+        assert_eq!(
+            crate::bootstrap::MIGRATIONS_SQL
+                .matches("INSERT INTO public.migrations")
+                .count(),
+            s.len()
+        );
         // `bootstrap::MIGRATIONS` only names migrations the guard accepts, in name order.
         for m in crate::bootstrap::MIGRATIONS {
             assert!(s.contains(m.name), "{}", m.name);
@@ -299,9 +301,8 @@ mod tests {
     fn historical_list_is_disjoint_from_the_tree() {
         let h = historical_migrations();
         assert_eq!(h.len(), 65);
-        // What a real Coolify 4.6.0 installation lists beyond the v4.6.0 tree. Generated at
-        // v4.7.5: no migration of the v4.6.0 tree is gone, and one name that only builds between
-        // the two releases ran is added (`add_auto_disable_columns_to_scheduled_tasks`).
+        // Names a long-lived installation lists beyond the v4.7.9 tree, as a real one upgraded
+        // through v4.6.0 does.
         for name in [
             "2018_08_08_100000_create_telescope_entries_table",
             "2025_10_10_120000_create_cloud_init_scripts_table",

@@ -161,7 +161,11 @@ async fn all_networks(srv: &Srv) -> Result<Vec<String>, String> {
         .map_err(|e| e.to_string())?;
     for s in &services {
         if let Some(uuid) = s.get("uuid").and_then(Value::as_str) {
-            all.push(uuid.to_string());
+            // v4.7.10 `$service->proxyNetworks()`: also the external networks of its Compose file.
+            all.extend(crate::services::proxy_networks(
+                uuid,
+                s.get("docker_compose_raw").and_then(Value::as_str),
+            ));
         }
     }
     let apps = ops::applications_for_cleanup(srv.db(), srv.id())

@@ -2446,6 +2446,26 @@ pub(super) async fn deployable(_state: &AppState, a: &ApplicationRow) -> Result<
     }
 }
 
+/// The answer of `action_deploy` and `action_restart` when nothing was queued (v4.7.10): 429 when
+/// the deployment queue is full, and the uuid of the deployment that is already queued or in
+/// progress when the commit is.
+fn skipped_or_full(result: &Queued) -> Option<Response> {
+    match result {
+        Queued::QueueFull => Some(
+            PhpJson(
+                StatusCode::TOO_MANY_REQUESTS,
+                json!({"message": result.message()}),
+            )
+            .into_response(),
+        ),
+        Queued::Skipped { deployment_uuid } => Some(
+            ok(json!({"message": result.message(), "deployment_uuid": deployment_uuid}))
+                .into_response(),
+        ),
+        Queued::Queued { .. } => None,
+    }
+}
+
 /// `POST /applications/{uuid}/start` (`action_deploy`).
 pub async fn start(
     State(state): State<AppState>,
@@ -2483,8 +2503,8 @@ pub async fn start(
             tracing::error!(error = %e, "deployment could not be queued");
             ApiError::Internal
         })?;
-    if let Queued::Skipped { .. } = result {
-        return Ok(ok(json!({"message": result.message()})).into_response());
+    if let Some(resp) = skipped_or_full(&result) {
+        return Ok(resp);
     }
     tracing::info!(target: "audit", event = "api.application.deployed", team_id = ctx.team_id, application_uuid = %a.uuid, deployment_uuid = %deployment_uuid, "deployment queued");
     Ok(
@@ -2523,8 +2543,8 @@ pub async fn restart(
             tracing::error!(error = %e, "deployment could not be queued");
             ApiError::Internal
         })?;
-    if let Queued::Skipped { .. } = result {
-        return Ok(ok(json!({"message": result.message()})).into_response());
+    if let Some(resp) = skipped_or_full(&result) {
+        return Ok(resp);
     }
     tracing::info!(target: "audit", event = "api.application.restarted", team_id = ctx.team_id, application_uuid = %a.uuid, deployment_uuid = %deployment_uuid, "restart queued");
     Ok(
@@ -2878,9 +2898,12 @@ pub(crate) async fn deploy_application(
             "Deployment queue is full. Please wait for existing deployments to complete."
                 .to_owned(),
         ),
-        Queued::Skipped { .. } => Deployed::Done(
+        // v4.7.10: the deployment that is already queued or in progress.
+        Queued::Skipped {
+            deployment_uuid: existing,
+        } => Deployed::Done(
             "Deployment already queued for this commit.".to_owned(),
-            Some(deployment_uuid),
+            Some(existing),
         ),
         Queued::Queued { .. } => {
             crate::audit::log(
@@ -3205,10 +3228,13 @@ pub async fn deploy(
                 resp.headers_mut().insert("Retry-After", axum::http::HeaderValue::from_static("60"));
                 return Ok(resp);
             }
-            Queued::Skipped { .. } => items.push(json!({
+            // v4.7.10: the deployment that is already queued or in progress.
+            Queued::Skipped {
+                deployment_uuid: existing,
+            } => items.push(json!({
                 "message": "Deployment already queued for this commit.",
                 "resource_uuid": u,
-                "deployment_uuid": deployment_uuid,
+                "deployment_uuid": existing,
             })),
             Queued::Queued { .. } => items.push(json!({
                 "message": format!("Application {} deployment queued.", a.str("name").unwrap_or_default()),

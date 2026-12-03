@@ -27,7 +27,7 @@ components with upstream; `compat/diff/` holds the differential scripts per area
 | Input normalization (TrimStrings, ConvertEmptyStringsToNull, query merge) | Laravel middleware | verified for ported fields | `input.rs` tests, differential |
 | Laravel validation messages (required/string/min/max/regex/boolean, custom messages) | `ValidationPatterns.php`, `lang/en` | verified for ported rules | differential |
 | Laravel encrypter (APP_KEY, previous keys) | `config/app.php` | verified both directions | `laravel_interop.rs`, `verify-encrypter-interop.sh` |
-| Upstream schema adoption + schema guard (read-only on unknown migrations) | `database/migrations` | implemented | `read_only_mode_refuses_writes`, `schema.rs` tests |
+| Upstream schema adoption + schema guard (read-only on unknown migrations, and on a database from a Coolify before v4.7.9, which is left unchanged) | `database/migrations` | implemented | `read_only_mode_refuses_writes`, `older_upstream_database_is_read_only`, `a_database_older_than_the_baseline_is_left_unchanged`, `schema.rs` tests |
 | Health / readiness / liveness | `/api/health` | verified (`/api/health`); `/readyz`, `/livez` are coolify-rs additions | tests |
 | Structured JSON logging, request ids, graceful shutdown, body limit, timeouts | — | implemented | `apps/coolify-rs` |
 | Rate limiting (`throttle:api`, 200/min) | `RouteServiceProvider.php:47` | not started (login throttle implemented) | KNOWN_LIMITATIONS |
@@ -127,6 +127,27 @@ pages `Server/Transfer` and `Server/TransferFinish`. Differential: `compat/diff/
 | Files | `Project\Shared\FileBrowser`, `ContainerFilesystemService` | create, edit, chmod, rename, upload, download and delete compared inside a running database container |
 | Danger on service pages, application delete with file storages | `Project\Shared\Danger`, `DeleteResourceJob` | rows, directory and volume compared after deletes through both UIs |
 | Swarm settings, rollback start, Refresh GPUs, server status badge | `Application\Swarm`, `Rollback`, `Advanced`, `ServerStatusBadge` | compared, except the badge's warning states |
+
+## Coolify 4.7.10
+
+The behaviour fixes of `v4.7.9..v4.7.10` (migration run `run-fb4bf6a36-f55221789`). Each is ported as upstream
+made it; the tests use upstream's own cases where it has them.
+
+| Fix | Upstream | Status | Evidence |
+|---|---|---|---|
+| Git credentials of a pull request preview from a fork sent only to its repository: the token or HTTPS credential as an `http.<url>.extraHeader` of the repository, not in the remote URL; the deploy key used only to fetch; no submodules | `9f2c812bd`, `ApplicationDeploymentJob`, `Application::setGitImportSettings` | implemented | `git.rs` tests `an_untrusted_preview_sends_the_github_token_only_to_its_repository`, `…_https_credential_…`, `an_untrusted_preview_uses_the_deploy_key_only_to_fetch`, `repository_credential_options`, `user_info_moves_out_of_the_url`; credentials redacted from the deployment log |
+| A deploy, start or restart of a commit that is already queued returns the uuid of that deployment; start and restart answer `429` when the queue is full | `62a1cabb6`, `DeployController`, `ApplicationsController` | implemented | `api_4_7_10.rs`: `a_second_deploy_of_the_same_commit_returns_the_queued_deployment`, `start_and_restart_answer_429_when_the_queue_is_full` |
+| `GET /api/v1/services/{uuid}/storages` with file storages | `3e0c7724a` | matched already (the port never loaded the wrong morph class); tested | `the_storages_of_a_service_list_its_file_storages` |
+| A cloned service keeps the content, type, owner and mode of each file storage | `937acada3`, `ResourceOperations`, `ServicesController::clone` | implemented (API and web UI) | `a_cloned_service_keeps_its_bind_mounted_files_as_files` |
+| Image scans resolve every variable of a Compose image (`${REPO:-a}:${TAG:-b}`) | `ae2da15aa`, `ComposeImageVariable`, `ResourceScans` | implemented | `compose_image_variable.rs` tests `resolves_every_variable_of_an_image`, `lists_the_variables_of_an_image`; `resource_scans.rs` |
+| The proxy ensures only the stack network and the external networks of a service | `6a6c7a8a6`, `bootstrap/helpers/proxy.php` | implemented | `the_proxy_needs_the_stack_and_external_networks_of_a_service`, `an_invalid_compose_file_still_gives_the_stack_network` |
+| `+ Add` of a Caddy dynamic configuration creates the file, and says "File already exists" for an existing one | `75e498685` | matched already (the page sends `new_file: true`) | `ServerProxyDynamic.svelte`, `ui_server_proxy::save_dynamic` |
+| Shared variable suggestions from the resource's own team, project, environment and server (databases too), each only when the user may view that scope (`viewSharedVariables`); `EnvVarInput`'s `$scopeUrls` with the resource's environment and server (its "Add variables" link shows only for a scope without keys, which the dropdown never lists, upstream and here) | `ca4087e6e`, `HasSharedVariableAutocomplete`, `EnvVarInput` | implemented | `a_database_suggests_the_shared_variables_of_its_server` (owner, and a member with read on the project only); `npm run check` |
+| Helper, Sentinel and Traefik versions never older than the minimum of their line in `upstream.json` (`crates/coolify-jobs/upstream.json`, upstream's file of the release), also before the first update check | `bf55cbcec`, `get_versions_data()`, `refresh_versions_file()` | implemented | `server_ops` tests `never_offers_an_older_version_than_the_pin` (upstream's two cases), `keeps_a_newer_version_of_the_line`, `reads_the_pins_without_a_versions_file`; `cdn_jobs_use_a_local_fake` |
+| Service templates: the release's bundle, byte for byte (adds ALTCHA Sentinel and DBX), and the logos of the five new templates. Like upstream's image, the bundle still has the old Pi-hole compose and no Backrest, Notifuse or LiveKit: those arrive with the CDN pull of the template bundle (`PullTemplatesFromCDN`) | `a6dc4ca87`, `92f528bf4`, `b055cfef4`, `6f8c7e94b`, `ceb35c2d5`, `7acd6f7aa` | implemented | `templates/service-templates-latest.json` and `frontend/public/svgs/` equal `v4.7.10`'s files |
+
+Not applicable: the dependency updates of the PHP image, the CI and release scripts, the changelog, and `3f9f5d0f4`
+(upstream's tests and a renamed PHP method).
 
 ## Database hosts (coolify-rs's own)
 

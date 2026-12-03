@@ -396,6 +396,100 @@ upstream.paths = ["app/Jobs/ApplicationDeploymentJob.php", "app/Traits/ExecuteRe
 upstream.tables = ["application_deployment_queues", "applications", "application_settings"]
 
 [[component]]
+id = "deployment.git-import"
+title = "Git import of a deployment: clone, checkout, submodules, LFS, pull request previews and their credentials"
+status = "implemented"
+upstream.paths = ["app/Models/Application.php", "app/Jobs/ApplicationDeploymentJob.php"]
+upstream.symbols = [
+  "app/Models/Application.php::setGitImportSettings()",
+  "app/Models/Application.php::generateGitImportCommands()",
+  "app/Models/Application.php::buildGitCheckoutCommand()",
+]
+upstream.tests = ["tests/Unit/ApplicationGitSecurityTest.php", "tests/Feature/**/Git*Test.php"]
+rust.paths = ["crates/coolify-jobs/src/applications/deploy/git.rs", "crates/coolify-jobs/src/applications/deploy/build.rs"]
+rust.tests = ["crates/coolify-jobs/src/applications/deploy/git.rs"]
+rust.packages = ["coolify-jobs"]
+
+[[component]]
+id = "api.deploy-queue"
+title = "Deploy, start and restart endpoints and the deployment queue answers (queued uuid, 429 when full)"
+status = "implemented"
+upstream.paths = ["app/Http/Controllers/Api/DeployController.php", "app/Http/Controllers/Api/ApplicationsController.php", "bootstrap/helpers/applications.php"]
+upstream.symbols = ["bootstrap/helpers/applications.php::queue_application_deployment()"]
+upstream.tables = ["application_deployment_queues"]
+rust.paths = ["crates/coolify-api/src/routes/applications.rs"]
+rust.tests = ["crates/coolify-api/tests/api_4_7_10.rs"]
+rust.packages = ["coolify-api"]
+
+[[component]]
+id = "services.api"
+title = "Services REST API: storages, clone, and the file storages of their parts"
+status = "implemented"
+upstream.paths = ["app/Http/Controllers/Api/ServicesController.php", "app/Models/Service.php", "app/Livewire/Project/Shared/ResourceOperations.php"]
+upstream.tables = ["services", "service_applications", "service_databases", "local_file_volumes", "local_persistent_volumes"]
+rust.paths = ["crates/coolify-api/src/routes/services.rs", "crates/coolify-api/src/ui_shared/operations.rs", "crates/coolify-db/src/services.rs"]
+rust.tests = ["crates/coolify-api/tests/api_4_7_10.rs"]
+rust.packages = ["coolify-api", "coolify-db"]
+
+[[component]]
+id = "services.templates"
+title = "One-click service templates: the bundled template file, the CDN pull, and their logos"
+status = "implemented"
+upstream.paths = ["templates/service-templates-latest.json", "templates/service-templates.json", "templates/compose/*.yaml", "public/svgs/*", "app/Jobs/PullTemplatesFromCDN.php"]
+rust.paths = ["templates/service-templates-latest.json", "crates/coolify-jobs/src/services/templates.rs", "frontend/public/svgs/"]
+rust.packages = ["coolify-jobs"]
+divergences = ["templates/compose/*.yaml is not vendored: like upstream's image, the bundle is the release's, and newer templates arrive with the CDN pull"]
+
+[[component]]
+id = "image-scan"
+title = "Image scans of resources: image references of applications, services and Compose files, with their variables"
+status = "implemented"
+upstream.paths = ["app/Services/ImageScan/*.php"]
+upstream.tests = ["tests/Unit/ImageScan/*Test.php"]
+rust.paths = ["crates/coolify-jobs/src/image_scan/"]
+rust.tests = ["crates/coolify-jobs/src/image_scan/compose_image_variable.rs", "crates/coolify-jobs/src/image_scan/resource_scans.rs"]
+rust.packages = ["coolify-jobs"]
+
+[[component]]
+id = "proxy.networks"
+title = "Networks the proxy joins: the destinations of a server and the stack and external networks of its services"
+status = "implemented"
+upstream.paths = ["bootstrap/helpers/proxy.php", "bootstrap/helpers/services.php"]
+upstream.symbols = ["bootstrap/helpers/proxy.php::collectDockerNetworksByServer()", "bootstrap/helpers/proxy.php::connectProxyToNetworks()"]
+rust.paths = ["crates/coolify-jobs/src/server_ops/proxy.rs", "crates/coolify-jobs/src/services/mod.rs"]
+rust.tests = ["crates/coolify-jobs/src/services/mod.rs"]
+rust.packages = ["coolify-jobs"]
+
+[[component]]
+id = "versions.components"
+title = "Component versions: versions.json of the CDN, the minimum helper, Sentinel and Traefik versions of upstream.json"
+status = "implemented"
+upstream.paths = ["bootstrap/helpers/versions.php", "upstream.json", "config/constants.php", "app/Jobs/CheckForUpdatesJob.php"]
+upstream.symbols = ["bootstrap/helpers/versions.php::get_versions_data()", "bootstrap/helpers/versions.php::refresh_versions_file()"]
+upstream.tests = ["tests/Unit/CheckForUpdatesJobTest.php", "tests/Feature/CheckForUpdatesTraefikTest.php"]
+rust.paths = ["crates/coolify-jobs/src/server_ops/mod.rs", "crates/coolify-jobs/src/kernel.rs", "crates/coolify-jobs/upstream.json", "crates/coolify-jobs/versions.json"]
+rust.tests = ["crates/coolify-jobs/src/server_ops/mod.rs", "crates/coolify-jobs/tests/instance_jobs.rs"]
+rust.packages = ["coolify-jobs"]
+divergences = ["coolify-rs reads the helper and Sentinel versions under `coolify` of the version file, where its own versions.json keeps them, not in a channel block"]
+
+[[component]]
+id = "env.shared-suggestions"
+title = "Shared variable suggestions of the environment variable forms"
+status = "implemented"
+upstream.paths = [
+  "app/Traits/HasSharedVariableAutocomplete.php",
+  "app/Livewire/Project/Shared/EnvironmentVariable/Add.php",
+  "app/Livewire/Project/Shared/EnvironmentVariable/Show.php",
+  "app/View/Components/Forms/EnvVarInput.php",
+  "resources/views/components/forms/env-var-input.blade.php",
+  "resources/views/livewire/project/shared/environment-variable/*.blade.php",
+]
+upstream.tables = ["shared_environment_variables"]
+rust.paths = ["crates/coolify-api/src/ui_shared/envs.rs", "frontend/src/components/shared/EnvVarInput.svelte", "frontend/src/components/shared/EnvRow.svelte", "frontend/src/components/shared/EnvironmentVariables.svelte"]
+rust.tests = ["crates/coolify-api/tests/api_4_7_10.rs"]
+rust.packages = ["coolify-api"]
+
+[[component]]
 id = "remote.execution"
 title = "SSH remote execution (instant_remote_process), sudo rewrite, retries"
 status = "verified"

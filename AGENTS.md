@@ -122,10 +122,13 @@ Follow the vertical slice in `CONTRIBUTING.md`:
 - **A release** sets the version in `Cargo.toml`, in `frontend/package.json`, and in
   `scripts/install/versions.json`, and adds `docs/releases/v<version>.md`. `make release-check
   VERSION=x.y.z` and the release workflow check that they agree.
-- **Schema.** The database is upstream's (ADR 0004). `crates/coolify-db/src/bootstrap.rs` lists the
-  upstream migrations coolify-rs applies. `boot` changes nothing on a database older than the oldest
-  supported one (`missing_after`). Code that reads data written by old Coolify versions stays, even when
-  it is named `legacy_*`.
+- **Schema.** The database is upstream's (ADR 0004). 1.0.0 takes over Coolify 4.7.9 and 4.7.10, which
+  have the same schema (`coolify_domain::version::TAKES_OVER`). `compat/baseline/upstream-4.7.9-*.sql` is
+  the schema `create-schema` and every test database load. A database from an older Coolify is served
+  read-only and left unchanged: Coolify upgrades it, not coolify-rs. `bootstrap::MIGRATIONS` is where a
+  later release adds the upstream migrations it ports; it is empty in 1.0.0. Code that reads data written
+  by old Coolify versions stays, even when it is named `legacy_*`: a long-lived 4.7.9 database still
+  holds such rows.
 
 ## Git and GitHub
 

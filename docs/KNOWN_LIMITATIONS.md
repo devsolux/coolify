@@ -16,15 +16,14 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **Update channels.** The Preview and Nightly channels of the update settings take a version only from a version
   file that lists channels (`{"stable": …, "preview": …, "nightly": …}`); with a stable-only file every channel
   gets the stable release. A custom image tag installs `ghcr.io/devsolux/coolify-rs:<tag>`.
-- **Existing Coolify databases.** Each release takes over exactly one Coolify release (4.7.9 for 1.0.0; see
-  [MIGRATING.md](MIGRATING.md)). `coolify-rs boot` runs the upstream migrations after Coolify 4.5.3 up to that release,
-  whoever created the database: a Coolify 4.5.3 to 4.7.8 database is upgraded to the 4.7.9 schema on the first start,
-  and from then on only Coolify 4.7.9 can take it back. A database from a Coolify release older than 4.5.3 is served
-  read-only until Coolify itself is upgraded. A database with migrations newer than the build is read-only too (writes
-  answer `503`) unless `COOLIFY_RS_ALLOW_UNKNOWN_SCHEMA=true`. Migration names that upstream later renamed or deleted
+- **Existing Coolify databases.** Each release names the Coolify releases it takes over: Coolify 4.7.9 and 4.7.10 for
+  1.0.0, which have the same schema (see [MIGRATING.md](MIGRATING.md)). coolify-rs does not upgrade an older Coolify
+  database: one from a Coolify release before 4.7.9 is served read-only (writes answer `503`) and left unchanged until
+  Coolify itself is upgraded. A database with migrations newer than the build is read-only too, unless
+  `COOLIFY_RS_ALLOW_UNKNOWN_SCHEMA=true`. Migration names that upstream later renamed or deleted
   (`compat/baseline/historical-migrations.txt`) are accepted.
 - **Version.** `GET /api/v1/version`, notification footers and server transfer bundles report the Coolify version a
-  release takes over (`4.7.9`), not the coolify-rs version: API clients and Coolify instances compare them with
+  release implements (`4.7.10`), not the coolify-rs version: API clients and Coolify instances compare them with
   Coolify releases. The dashboard and the upgrade checks use the coolify-rs version.
 - **Install layout.** No SSH key files or multiplexing sockets on disk, ports 6001 and 6002 are not published, and
   there are no `applications`, `databases`, `services` or `backups` mounts. The terminal websocket is served at

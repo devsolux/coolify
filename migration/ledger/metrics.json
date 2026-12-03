@@ -87,6 +87,17 @@
       "security_sensitive_commits": 0,
       "review_outcome": null,
       "recorded_at": "2026-10-26T20:52:57Z"
+    },
+    "run-fb4bf6a36-f55221789": {
+      "commits": 27,
+      "risk": "High",
+      "escalated": true,
+      "verdict": null,
+      "validated_first_attempt": false,
+      "repair_attempts": 0,
+      "security_sensitive_commits": 2,
+      "review_outcome": null,
+      "recorded_at": "2026-12-03T20:56:08Z"
     }
   }
 }

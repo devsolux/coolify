@@ -1,9 +1,9 @@
 #!/bin/bash
 # Runs on the coolify-rs VM: replaces coolify-rs with upstream's image of the release it takes over ($2, default
-# 4.7.9), on the same database, secrets and folders, using upstream's own Compose files from $1.
+# 4.7.10), on the same database, secrets and folders, using upstream's own Compose files from $1.
 set -eu
 UP="$1"
-VERSION="${2:-4.7.9}"
+VERSION="${2:-4.7.10}"
 SOURCE=/data/coolify/source
 PSQL="docker exec coolify-db psql -U coolify -d coolify -Atc"
 counts() {

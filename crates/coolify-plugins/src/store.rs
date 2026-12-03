@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS coolify_rs_plugins.team_plugins (
     team_id bigint NOT NULL,
     enabled_by bigint,
     enabled_at timestamptz NOT NULL DEFAULT now(),
+    deploy_granted_by bigint,
+    deploy_granted_at timestamptz,
     PRIMARY KEY (plugin_id, team_id)
 );
 CREATE TABLE IF NOT EXISTS coolify_rs_plugins.storage (
@@ -50,15 +52,10 @@ CREATE TABLE IF NOT EXISTS coolify_rs_plugins.audit (
     action text NOT NULL,
     detail jsonb NOT NULL DEFAULT '{}'
 );
-";
-
-/// Additions of ADR 0011 and 0012: a team's consent to `deploy`, and the rows of Coolify's tables a provider
-/// plugin wrote values into that Coolify does not know. `owned_resources` has no foreign key to `plugins`:
-/// uninstalling a provider plugin leaves its values in Coolify's tables, so the record of them must stay.
-const SCHEMA_0011: &str = "
-ALTER TABLE coolify_rs_plugins.team_plugins ADD COLUMN IF NOT EXISTS deploy_granted_by bigint;
-ALTER TABLE coolify_rs_plugins.team_plugins ADD COLUMN IF NOT EXISTS deploy_granted_at timestamptz;
 CREATE INDEX IF NOT EXISTS audit_team_action ON coolify_rs_plugins.audit (team_id, action, at);
+-- The rows of Coolify's tables a provider plugin wrote values into that Coolify does not know (ADR 0012).
+-- No foreign key to `plugins`: uninstalling a provider plugin leaves its values in Coolify's tables, so the
+-- record of them must stay.
 CREATE TABLE IF NOT EXISTS coolify_rs_plugins.owned_resources (
     table_name text NOT NULL,
     row_id bigint NOT NULL,
@@ -67,12 +64,9 @@ CREATE TABLE IF NOT EXISTS coolify_rs_plugins.owned_resources (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (table_name, row_id)
 );
-";
-
-/// Addition of ADR 0014: each team's values of a plugin's `[[settings]]`. A secret's `value` is
-/// `Encrypter::encrypt_string` of it (Laravel's payload under `APP_KEY`), any other value is plain text. The
-/// foreign key deletes them with the plugin; switching the plugin off for a team keeps them.
-const SCHEMA_0014: &str = "
+-- Each team's values of a plugin's `[[settings]]` (ADR 0014). A secret's `value` is
+-- `Encrypter::encrypt_string` of it (Laravel's payload under `APP_KEY`), any other value is plain text. The
+-- foreign key deletes them with the plugin; switching the plugin off for a team keeps them.
 CREATE TABLE IF NOT EXISTS coolify_rs_plugins.team_settings (
     plugin_id text NOT NULL REFERENCES coolify_rs_plugins.plugins (id) ON DELETE CASCADE,
     team_id bigint NOT NULL,
@@ -88,8 +82,6 @@ CREATE TABLE IF NOT EXISTS coolify_rs_plugins.team_settings (
 /// Creates the schema when missing.
 pub async fn migrate(db: &Db) -> Result<(), PluginError> {
     sqlx::raw_sql(SCHEMA).execute(db.pool()).await?;
-    sqlx::raw_sql(SCHEMA_0011).execute(db.pool()).await?;
-    sqlx::raw_sql(SCHEMA_0014).execute(db.pool()).await?;
     crate::registry::db::migrate(db).await
 }
 

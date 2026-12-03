@@ -533,14 +533,10 @@ async fn run() -> Result<()> {
         coolify_db::bootstrap::create_schema(&cfg.db.url)
             .await
             .context("creating the schema")?;
-        // The dump is Coolify v4.6.0; the v4.7.x migrations bring it to this build's schema.
-        coolify_db::bootstrap::apply_migrations_with_key(
-            &cfg.db.url,
-            coolify_db::bootstrap::MIGRATIONS,
-            cfg.encrypter.as_ref(),
-        )
-        .await
-        .context("applying schema changes")?;
+        // The dump is the baseline; schema changes since it (none in 1.0.0) follow.
+        coolify_db::bootstrap::apply_migrations(&cfg.db.url, coolify_db::bootstrap::MIGRATIONS)
+            .await
+            .context("applying schema changes")?;
         println!("schema created");
         return Ok(());
     }
@@ -559,14 +555,13 @@ async fn run() -> Result<()> {
             tracing::warn!(
                 missing = too_old.len(),
                 oldest = %oldest,
-                "the database is older than the ones this release upgrades; no schema changes applied"
+                takes_over = %coolify_domain::version::takes_over(),
+                "the database is older than the Coolify releases this build takes over; no schema changes applied"
             );
         } else {
-            // `remove_duplicate_environment_variables` reads the values with APP_KEY.
-            let ran = coolify_db::bootstrap::apply_migrations_with_key(
+            let ran = coolify_db::bootstrap::apply_migrations(
                 &cfg.db.url,
                 coolify_db::bootstrap::MIGRATIONS,
-                cfg.encrypter.as_ref(),
             )
             .await
             .context("applying schema changes")?;
@@ -623,14 +618,14 @@ async fn run() -> Result<()> {
             Ok(())
         }
         Cmd::CheckSchema => {
-            // The verdict for this build: `boot` first runs the upstream migrations it knows, so
-            // those are reported apart instead of as missing (a Coolify v4.6.0 database).
+            // The verdict for this build: `boot` first runs the schema changes it knows
+            // (`bootstrap::MIGRATIONS`), so those are reported apart instead of as missing.
             let boot: Vec<&str> = coolify_db::bootstrap::MIGRATIONS
                 .iter()
                 .map(|m| m.name)
                 .collect();
             let (after, on_boot) = schema.after_migrations(&boot, cfg.db.allow_unknown_schema);
-            // `boot` applies nothing to a database older than the ones it upgrades.
+            // `boot` applies nothing to a database older than the releases it takes over.
             let (after, on_boot) = if after.missing.is_empty() {
                 (after, on_boot)
             } else {

@@ -17,9 +17,10 @@ Verify claims in those documents against the code and tests before relying on th
   starts the release, and `make registry-publish` publishes the plugin registry
   ([`registry/README.md`](registry/README.md)). Because a push starts nothing, `make check` before every push is the
   gate.
-- Versions follow [Semantic Versioning](https://semver.org). The Coolify release a coolify-rs release takes over is
-  separate: `coolify_domain::version::COOLIFY_VERSION`, stated in each release's notes. Porting a new Coolify release
-  changes it and is at least a minor release; one that drops support for a Coolify release is a major release.
+- Versions follow [Semantic Versioning](https://semver.org). The Coolify releases a coolify-rs release takes over are
+  separate: `coolify_domain::version::COOLIFY_VERSION` (the one whose behaviour it implements) and `TAKES_OVER` (every
+  release whose database it accepts), stated in each release's notes. Porting a new Coolify release changes them and is
+  at least a minor release; one that drops support for a Coolify release is a major release.
 - To release: set the version in `Cargo.toml` (`[workspace.package]`; build once so `Cargo.lock` follows),
   `frontend/package.json` (`npm version <version> --no-git-tag-version` in `frontend/`) and `coolify.v4.version` (and
   `nightly`) in `scripts/install/versions.json`; write `docs/releases/v<version>.md`; commit and push `main`. Then

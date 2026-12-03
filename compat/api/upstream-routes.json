@@ -1,6 +1,6 @@
 {
-  "generator": "coolify-port 0.1.0",
-  "upstream_commit": "fb4bf6a3671e423e02e93591cd339b80f008d4f3",
+  "generator": "coolify-port 1.0.0",
+  "upstream_commit": "f55221789d0f39a1157de2e4728b5538cb916d33",
   "routes": [
     {
       "methods": [

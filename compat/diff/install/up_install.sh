@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs upstream's own install.sh on the VM at the baseline version.
-#   UP_VERSION=<image tag> UP_SNAPSHOT=<folder> up_install.sh    another upstream release (default: 4.7.9, the
+#   UP_VERSION=<image tag> UP_SNAPSHOT=<folder> up_install.sh    another upstream release (default: 4.7.10, the
 #                                                               release coolify-rs takes over, from .upstream/snapshot-<version>)
 #   ROOT_USER_EMAIL, ROOT_USER_PASSWORD                         passed to the installer when set
 #
@@ -10,7 +10,7 @@
 set -eu
 VM=coolify-rs-agent-install-up
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-VERSION="${UP_VERSION:-4.7.9}"
+VERSION="${UP_VERSION:-4.7.10}"
 SNAP="${UP_SNAPSHOT:-$ROOT/.upstream/snapshot-$VERSION}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT

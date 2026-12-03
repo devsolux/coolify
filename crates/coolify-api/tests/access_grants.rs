@@ -1,7 +1,7 @@
 //! Scoped access grants of team members and API tokens (upstream 4.6.0, 2796609e9 and later):
 //! paused tokens, token scopes, the token-within-creator-access check, the `delete` ability,
 //! `VisibleThroughAccessGrants` on projects, and the team-wide gate of the UI. The baseline schema
-//! is 4.6.0; the last test drops the 4.6.0 columns to check a database that is not upgraded yet.
+//! (v4.7.9) has their columns; the last test drops them to check the reads of an older schema.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -389,7 +389,7 @@ async fn making_someone_a_member_resets_their_access() {
 
 #[tokio::test]
 async fn without_the_4_6_0_columns_nothing_changes() {
-    // The 4.5.3 schema: no grants, no scopes, no pause. Members read the whole team.
+    // A schema from before 4.6.0: no grants, no scopes, no pause. Members read the whole team.
     let h = Harness::with_extra_sql(
         "ALTER TABLE team_user DROP COLUMN access; \
          ALTER TABLE personal_access_tokens DROP COLUMN scopes, DROP COLUMN paused_at; \

@@ -3,10 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use coolify_db::testing::{
-    MIGRATIONS_4_5_0, MIGRATIONS_4_5_3, MIGRATIONS_4_6_0, SCHEMA_4_5_0, SCHEMA_4_5_3, SCHEMA_4_6_0,
-    TestDb,
-};
+use coolify_db::testing::{OLDER_COOLIFY_SQL, TestDb};
 use serde_json::Value;
 
 fn url(tdb: &TestDb) -> String {
@@ -35,7 +32,7 @@ const HISTORICAL_ROWS: &str = "INSERT INTO migrations (migration, batch) VALUES 
 
 #[tokio::test]
 async fn check_schema_reports_what_boot_leaves() {
-    // A long-lived Coolify 4.7.9: writable, the old names counted, nothing to apply.
+    // A long-lived Coolify 4.7.9 or 4.7.10: writable, the old names counted, nothing to apply.
     let tdb = TestDb::new(HISTORICAL_ROWS).await;
     let v = check_schema(&url(&tdb));
     assert_eq!(v["read_only_reason"], Value::Null, "{v}");
@@ -46,46 +43,21 @@ async fn check_schema_reports_what_boot_leaves() {
     assert_eq!(v["applied_migrations"], 535);
     tdb.drop_db().await;
 
-    // Coolify v4.6.0: boot applies the twenty-seven v4.7.5 migrations and the eleven of v4.7.9,
-    // then it is writable.
-    let tdb = TestDb::with_baseline(SCHEMA_4_6_0, MIGRATIONS_4_6_0, "").await;
+    // A Coolify older than v4.7.9: boot applies nothing, and it stays read-only with the
+    // migration it lacks reported missing.
+    let tdb = TestDb::new(OLDER_COOLIFY_SQL).await;
     let v = check_schema(&url(&tdb));
-    assert_eq!(v["read_only_reason"], Value::Null, "{v}");
-    let on_boot = v["applied_on_boot"].as_array().unwrap();
-    assert_eq!(on_boot.len(), 38);
-    assert_eq!(
-        on_boot[0],
-        "2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications"
-    );
-    assert_eq!(on_boot[1], "2026_10_29_100000_create_image_scanning_tables");
-    assert_eq!(v["missing_migrations"], serde_json::json!([]));
-    assert_eq!(v["applied_migrations"], 493);
-    tdb.drop_db().await;
-
-    // Coolify v4.5.3: boot applies the fifteen v4.6.0 migrations, the twenty-seven of v4.7.5 and
-    // the eleven of v4.7.9, then it is writable.
-    let tdb = TestDb::with_baseline(SCHEMA_4_5_3, MIGRATIONS_4_5_3, "").await;
-    let v = check_schema(&url(&tdb));
-    assert_eq!(v["read_only_reason"], Value::Null, "{v}");
-    assert_eq!(v["applied_on_boot"].as_array().unwrap().len(), 53);
-    assert_eq!(v["missing_migrations"], serde_json::json!([]));
-    assert_eq!(v["applied_migrations"], 478);
-    tdb.drop_db().await;
-
-    // Coolify v4.5.0 is older than the databases boot upgrades: boot applies nothing, and it stays
-    // read-only with the v4.5.3 migrations reported missing.
-    let tdb = TestDb::with_baseline(SCHEMA_4_5_0, MIGRATIONS_4_5_0, "").await;
-    let v = check_schema(&url(&tdb));
-    assert!(v["read_only_reason"].is_string(), "{v}");
-    assert_eq!(v["applied_on_boot"], serde_json::json!([]));
+    let reason = v["read_only_reason"].as_str().unwrap_or_default();
     assert!(
-        v["missing_migrations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m == "2026_10_27_142752_add_use_path_style_endpoint_to_s3_storages_table"),
+        reason.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
         "{v}"
     );
+    assert_eq!(v["applied_on_boot"], serde_json::json!([]));
+    assert_eq!(
+        v["missing_migrations"],
+        serde_json::json!(["2026_10_25_115811_add_is_two_factor_required_to_teams_table"])
+    );
+    assert_eq!(v["applied_migrations"], 530);
     tdb.drop_db().await;
 
     // A newer Coolify: read-only, and the unknown name is the one reported.

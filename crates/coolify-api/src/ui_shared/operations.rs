@@ -460,10 +460,12 @@ async fn clone_service(
         let sources = svc::subs(&state.db, kind, s.id).await?;
         for sub in svc::subs(&state.db, kind, new_id).await? {
             svc::sub_set_status(&state.db, kind, sub.id, "exited", state.now()).await?;
-            if !clone_volume_data {
+            let Some(source) = sources.iter().find(|x| x.name == sub.name) else {
                 continue;
-            }
-            if let Some(source) = sources.iter().find(|x| x.name == sub.name) {
+            };
+            // v4.7.10: the bind-mounted files stay files, with their content, owner and mode.
+            svc::copy_file_storages(&state.db, kind, source.id, sub.id, state.now()).await?;
+            if clone_volume_data {
                 pending.extend(
                     crate::routes::services::volume_pairs(state, kind, source.id, sub.id).await?,
                 );

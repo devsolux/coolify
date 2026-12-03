@@ -354,28 +354,29 @@ pub async fn compose_images(
     resolve_compose_images(jobs, application, images, false).await
 }
 
-/// v4.7.9 `ResourceScans::resolveComposeImages($application, $images, $preview)`: the images
-/// that Compose services of an application start, keyed like `images`. A variable that sets the
-/// image (`${APP_IMAGE:-app:1.0}`, `app:${APP_VERSION}`) gets the value of the environment
+/// v4.7.10 `ResourceScans::resolveComposeImages($application, $images, $preview)`: the images
+/// that Compose services of an application start, keyed like `images`. Each variable in an image
+/// (`${APP_IMAGE:-app:1.0}`, `${REPO:-app}:${APP_VERSION}`) gets the value of the environment
 /// variable of the application, else its default, as the deploy resolves it. A preview takes its
-/// preview variable, else the variable of the application. Images with a variable in another
-/// form, or without a value and default, are left out.
+/// preview variable, else the variable of the application. Images with a variable without a
+/// value and default are left out.
 pub async fn resolve_compose_images(
     jobs: &Jobs,
     application: &ScanOwner,
     images: Vec<(String, String)>,
     preview: bool,
 ) -> Result<Vec<(String, String)>, String> {
-    let variables: Vec<Option<ComposeImageVariable>> = images
-        .iter()
-        .map(|(_, image)| ComposeImageVariable::parse(image))
-        .collect();
+    let mut keys: Vec<String> = Vec::new();
+    for (_, image) in &images {
+        for key in ComposeImageVariable::keys(image) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
     let mut values: HashMap<String, Option<String>> = HashMap::new();
     let flags: &[bool] = if preview { &[false, true] } else { &[false] };
-    for variable in variables.iter().flatten() {
-        if values.contains_key(&variable.key) {
-            continue;
-        }
+    for key in &keys {
         // The preview value comes last, so it replaces the value of the application.
         let mut found = None;
         for is_preview in flags {
@@ -383,7 +384,7 @@ pub async fn resolve_compose_images(
                 &jobs.0.db,
                 application.morph,
                 application.id,
-                &variable.key,
+                key,
                 *is_preview,
             )
             .await
@@ -393,10 +394,10 @@ pub async fn resolve_compose_images(
             }
         }
         if let Some(value) = found {
-            values.insert(variable.key.clone(), value);
+            values.insert(key.clone(), value);
         }
     }
-    Ok(resolved_images(images, &variables, &values))
+    Ok(resolved_images(images, &values))
 }
 
 /// The decrypted `value` of an environment variable row; `None` when it is null or does not
@@ -408,23 +409,16 @@ fn decrypted_value(jobs: &Jobs, row: &coolify_db::records::Record) -> Option<Str
     })
 }
 
-/// The pure part of [`resolve_compose_images`]: `variables` are `ComposeImageVariable::parse()`
-/// of each image, `values` the values of the environment variables by key.
+/// The pure part of [`resolve_compose_images`]: `values` are the values of the environment
+/// variables by key.
 fn resolved_images(
     images: Vec<(String, String)>,
-    variables: &[Option<ComposeImageVariable>],
     values: &HashMap<String, Option<String>>,
 ) -> Vec<(String, String)> {
     images
         .into_iter()
-        .zip(variables)
-        .filter_map(|((name, image), variable)| {
-            let reference = match variable {
-                Some(variable) => variable
-                    .resolve(values.get(&variable.key).and_then(Option::as_deref))
-                    .unwrap_or_default(),
-                None => image,
-            };
+        .filter_map(|(name, image)| {
+            let reference = ComposeImageVariable::interpolate(&image, values).unwrap_or_default();
             let reference = coolify_remote::text::php_trim(&reference);
             (!reference.is_empty() && !ComposeImageVariable::has_variable(reference))
                 .then(|| (name, reference.to_owned()))
@@ -616,30 +610,24 @@ pub async fn runs_other_image(
 /// (`${N8N_IMAGE}`, `n8nio/n8n:${N8N_VERSION}`).
 pub async fn configured_image(jobs: &Jobs, owner: &ScanOwner) -> Result<String, String> {
     let image = owner.image();
-    let (Some(variable), Some(service_id)) = (
-        ComposeImageVariable::parse(&image),
-        owner.service_id.filter(|_| owner.is_service_part()),
-    ) else {
+    let Some(service_id) = owner.service_id.filter(|_| owner.is_service_part()) else {
         return Ok(image);
     };
-    let row = environment_variables::first_by_key(
-        &jobs.0.db,
-        SERVICE_MORPH,
-        service_id,
-        &variable.key,
-        false,
-    )
-    .await
-    .map_err(err)?;
-    let value = row
-        .as_ref()
-        .and_then(|r| r.get("value"))
-        .and_then(Value::as_str)
-        .and_then(|cipher| {
-            jobs.encrypter()
-                .and_then(|enc| enc.decrypt_maybe_serialized(cipher).ok())
-        });
-    Ok(variable.resolve(value.as_deref()).unwrap_or(image))
+    if !ComposeImageVariable::has_variable(&image) {
+        return Ok(image);
+    }
+    // v4.7.10: every variable of the image, with the values of the service.
+    let mut values: HashMap<String, Option<String>> = HashMap::new();
+    for key in ComposeImageVariable::keys(&image) {
+        if let Some(row) =
+            environment_variables::first_by_key(&jobs.0.db, SERVICE_MORPH, service_id, &key, false)
+                .await
+                .map_err(err)?
+        {
+            values.insert(key, decrypted_value(jobs, &row));
+        }
+    }
+    Ok(ComposeImageVariable::interpolate(&image, &values).unwrap_or(image))
 }
 
 /// `ResourceScans::currentImageRef($application)`: the image an application runs now, named like
@@ -862,15 +850,11 @@ pub(crate) mod tests {
         values: &[(&str, Option<&str>)],
     ) -> Vec<(String, String)> {
         let images = stored_compose_images(app);
-        let variables: Vec<Option<ComposeImageVariable>> = images
-            .iter()
-            .map(|(_, image)| ComposeImageVariable::parse(image))
-            .collect();
         let values = values
             .iter()
             .map(|(key, value)| ((*key).to_owned(), value.map(str::to_owned)))
             .collect();
-        resolved_images(images, &variables, &values)
+        resolved_images(images, &values)
     }
 
     #[test]
@@ -927,13 +911,24 @@ pub(crate) mod tests {
                 ("cache".to_owned(), "redis:7".to_owned()),
             ]
         );
-        // Without a value and a default, or with a variable in another form, the image is left
-        // out.
+        // Without a value and a default, the image is left out.
         assert_eq!(
             resolved_compose_images(&app, &[("APP_IMAGE", None)]),
             vec![
                 ("app".to_owned(), "ghcr.io/example/app:1.0".to_owned()),
                 ("db".to_owned(), "mariadb:13".to_owned()),
+            ]
+        );
+        // v4.7.10: every variable of an image resolves, also two of them.
+        assert_eq!(
+            resolved_compose_images(
+                &app,
+                &[("REGISTRY", Some("ghcr.io/acme")), ("TAG", Some("3"))]
+            ),
+            vec![
+                ("app".to_owned(), "ghcr.io/example/app:1.0".to_owned()),
+                ("db".to_owned(), "mariadb:13".to_owned()),
+                ("other".to_owned(), "ghcr.io/acme/app:3".to_owned()),
             ]
         );
     }

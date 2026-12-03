@@ -80,11 +80,11 @@ Upgrading signs everyone out, because coolify-rs keeps sessions in memory.
 
 ## Versions
 
-coolify-rs versions follow [Semantic Versioning](https://semver.org). Each release takes over one Coolify release,
-named in its release notes (`docs/releases/`): coolify-rs 1.0.0 takes over Coolify 4.7.9. The dashboard, the upgrade
-checks and `coolify-rs --version` report the coolify-rs version. `GET /api/v1/version` reports the Coolify version,
-because API clients compare it with Coolify releases. The database schema is Coolify's, so a coolify-rs release only
-works with a database at its Coolify version (see [MIGRATING.md](MIGRATING.md)).
+coolify-rs versions follow [Semantic Versioning](https://semver.org). Each release names the Coolify releases it
+takes over in its release notes (`docs/releases/`): coolify-rs 1.0.0 takes over Coolify 4.7.9 and 4.7.10. The
+dashboard, the upgrade checks and `coolify-rs --version` report the coolify-rs version. `GET /api/v1/version` reports
+the Coolify version, because API clients compare it with Coolify releases. The database schema is Coolify's, so a
+coolify-rs release only works with a database at the Coolify versions it takes over (see [MIGRATING.md](MIGRATING.md)).
 
 Images: `ghcr.io/devsolux/coolify-rs:<version>` and `:latest`, for `linux/amd64` and `linux/arm64`.
 

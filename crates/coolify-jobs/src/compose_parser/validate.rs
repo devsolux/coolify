@@ -519,7 +519,7 @@ fn invalid_network_name(
 }
 
 /// `filter_var($value, FILTER_VALIDATE_BOOLEAN)`.
-fn filter_bool(v: &PhpValue) -> bool {
+pub(crate) fn filter_bool(v: &PhpValue) -> bool {
     match v {
         PhpValue::Bool(b) => *b,
         PhpValue::Int(i) => *i == 1,

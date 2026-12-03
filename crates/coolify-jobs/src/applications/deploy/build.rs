@@ -959,6 +959,25 @@ impl Run {
         let (oauth_token, source_key) = self.oauth_credentials().await?;
         let branch = self.branch_name();
         let settings = ImportSettings::of(&self.app);
+        // `usesGitHttpsCredential()`: the option exists only for that credential.
+        let https_password = self
+            .b
+            .git_https_option
+            .as_ref()
+            .and_then(|_| git::git_https_password(&self.app, self.jobs.0.encrypter.as_ref()));
+        let https_credential = https_password
+            .as_deref()
+            .map(|p| (self.app.str("git_https_username").unwrap_or_default(), p));
+        // v4.7.10: only the webhooks and the pull request list know that a branch is in the
+        // repository; every other preview is untrusted.
+        let untrusted_source = self.b.pull_request_id != 0
+            && self
+                .b
+                .preview
+                .as_ref()
+                .and_then(|p| p.get("is_same_repository"))
+                .and_then(Value::as_bool)
+                != Some(true);
         let import = git::generate_git_import_commands(&ImportInput {
             dep: &self.dep,
             branch: &branch,
@@ -975,11 +994,19 @@ impl Run {
             pull_request_id: self.b.pull_request_id,
             git_type: self.b.git_type.as_deref(),
             https_option: self.b.git_https_option.as_deref(),
+            https_credential,
+            untrusted_source,
         })
         .map_err(Fail::new)?;
         self.b.branch = import.branch.clone();
         self.b.full_repo_url = import.full_repo_url.clone();
-        // A GitHub App or OAuth token in the URL is redacted in the logs.
+        // A GitHub App or OAuth token in the URL, and a Basic auth value of an untrusted
+        // preview's credential, are redacted in the logs.
+        for t in import.secrets.iter() {
+            if !self.locked.contains(t) {
+                self.locked.push(t.clone());
+            }
+        }
         for t in self.b.github_token.iter().chain(oauth_token.iter()) {
             let encoded = git::urlencoding_raw(t);
             if encoded != *t && !self.locked.contains(&encoded) {
