@@ -68,10 +68,11 @@ pub(super) async fn list(
         request.args.insert("all".into(), json!(true));
     }
     let kind = if all { "databases_all" } else { "databases" };
-    let read = dbhosts
+    let mut read = dbhosts
         .observe(row.id, kind, &request)
         .await
         .map_err(call_error)?;
+    known_engines(&mut read.data);
     let host = records::host_for_server(dbhosts.db(), row.id)
         .await
         .map_err(internal)?
@@ -80,6 +81,21 @@ pub(super) async fn list(
     out["host"] = serde_json::to_value(&host).map_err(internal)?;
     out["admin"] = json!(ctx.is_team_admin());
     Ok(ok(out).into_response())
+}
+
+/// The host's answer is untrusted: a row whose engine is not one coolify-rs knows is left out, so no other text reaches
+/// the page where the name of an engine goes.
+fn known_engines(data: &mut Value) {
+    for key in ["rows", "engines", "all"] {
+        if let Some(list) = data.get_mut(key).and_then(Value::as_array_mut) {
+            list.retain(|row| {
+                row.get("engine")
+                    .and_then(Value::as_str)
+                    .and_then(Engine::parse)
+                    .is_some()
+            });
+        }
+    }
 }
 
 /// The project and engine of a path, checked here before the agent checks them again.
@@ -614,6 +630,34 @@ pub(super) async fn redis_memory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_of_an_engine_coolify_rs_does_not_know_are_left_out() {
+        let mut data = json!({
+            "rows": [
+                {"project": "shop", "engine": "mysql"},
+                {"project": "evil", "engine": "<img src=x onerror=alert(1)>"},
+                {"project": "odd"},
+            ],
+            "engines": [{"engine": "redis", "state": "healthy"}, {"engine": "mongodb"}],
+            "all": [{"engine": "postgresql", "database": "blog"}, {"engine": 7}],
+            "pitr": {"mysql": {}},
+        });
+        known_engines(&mut data);
+        assert_eq!(
+            data["rows"],
+            json!([{"project": "shop", "engine": "mysql"}])
+        );
+        assert_eq!(
+            data["engines"],
+            json!([{"engine": "redis", "state": "healthy"}])
+        );
+        assert_eq!(
+            data["all"],
+            json!([{"engine": "postgresql", "database": "blog"}])
+        );
+        assert_eq!(data["pitr"], json!({"mysql": {}}));
+    }
 
     #[test]
     fn a_path_needs_a_project_name_and_an_engine() {

@@ -690,9 +690,9 @@ export function restoreTitle(item: string): string {
   return partTitle(item);
 }
 
-/** An engine's name. */
+/** An engine's name. Anything else a host answers is never shown as it is. */
 export function engineTitle(engine: string): string {
-  return ({ mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' } as Record<string, string>)[engine] ?? engine;
+  return ({ mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' } as Record<string, string>)[engine] ?? 'Unknown Engine';
 }
 
 /** Bytes as "512 KB", "1.4 GB"; a dash while the engine cannot be read. */

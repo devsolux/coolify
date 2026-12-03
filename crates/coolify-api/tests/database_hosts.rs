@@ -1853,6 +1853,7 @@ async fn restores_exports_and_imports_go_through_the_admins() {
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()["content-length"], "16");
     assert_eq!(res.headers()["cache-control"], "no-store");
+    assert_eq!(res.headers()["x-content-type-options"], "nosniff");
     assert_eq!(
         res.headers()["content-disposition"],
         format!("attachment; filename=\"{name}\"").as_str()

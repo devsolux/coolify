@@ -303,9 +303,13 @@ pub(super) async fn download(
         .header("X-Accel-Buffering", "no")
         .body(body(read, size))
         .map_err(|_| ApiError::Internal)?;
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // The bytes are the host's: a page of coolify-rs must never be able to load them as a script.
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     Ok(response)
 }
 
