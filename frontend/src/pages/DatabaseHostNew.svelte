@@ -9,7 +9,6 @@
   // Owners and admins only.
   import { tick } from 'svelte';
   import Callout from '../components/Callout.svelte';
-  import Empty from '../components/Empty.svelte';
   import Forbidden from '../components/Forbidden.svelte';
   import Reicon from '../components/Reicon.svelte';
   import DatabaseHostTask from '../components/DatabaseHostTask.svelte';
@@ -17,13 +16,13 @@
   import DatabaseHostSettingsForm from '../components/DatabaseHostSettingsForm.svelte';
   import DatabaseHostBackupKey from '../components/DatabaseHostBackupKey.svelte';
   import DatabaseHostTaskSheet from '../components/DatabaseHostTaskSheet.svelte';
+  import DatabaseHostServerChoice from '../components/DatabaseHostServerChoice.svelte';
   import { ApiError } from '../lib/api';
   import { link, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import {
     databaseHostsUi,
     hostNav,
-    reasonFix,
     type CheckResult,
     type EligibleServer,
     type FormField,
@@ -67,8 +66,6 @@
   let setupState = $state<JobState | null>(null);
   const skipPassword = $derived(!!session.info?.user.skip_password_confirmation);
 
-  const eligible = $derived(servers?.filter((s) => s.eligible) ?? []);
-  const unavailable = $derived(servers?.filter((s) => !s.eligible) ?? []);
   const chosen = $derived(servers?.find((s) => s.uuid === selected) ?? null);
   const label = (s: EligibleServer) => s.name ?? s.uuid;
 
@@ -292,15 +289,6 @@
 
   $effect(() => () => clearTimeout(timer));
 
-  const card =
-    'group relative flex cursor-pointer items-center gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 shadow-sm transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]';
-  // The dark theme pins card borders (`!important`), so the chosen card and the keyboard focus are drawn on
-  // overlays of their own.
-  const chosenMark =
-    'pointer-events-none absolute -inset-px rounded-xl border-2 border-coollabs opacity-0 transition-opacity group-has-[:checked]:opacity-100 motion-reduce:transition-none dark:border-brand-light';
-  const focusMark =
-    'pointer-events-none absolute -inset-[3px] hidden rounded-[14px] border-2 border-coollabs group-has-[:focus-visible]:block dark:border-brand-light';
-  const glyph = 'flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim';
 </script>
 
 {#if forbidden}
@@ -341,80 +329,12 @@
           </p>
         </div>
 
-        {#if eligible.length === 0}
-          <Empty
-            title="No server can become a database host"
-            description="Add a dedicated Ubuntu 24.04 server that coolify-rs reaches as root, with a pinned host key and nothing deployed on it."
-            iconName="servers"
-          >
-            {#snippet contents()}
-              <a href="/servers/new" use:link class="button w-fit button-highlighted">
-                <Reicon name="plus" class="size-3.5" />
-                New Server
-              </a>
-            {/snippet}
-          </Empty>
-        {:else}
-          <fieldset class="flex min-w-0 flex-col gap-2">
-            <legend class="sr-only">Server</legend>
-            {#each eligible as s (s.uuid)}
-              <label class={card}>
-                <span class={chosenMark} aria-hidden="true"></span>
-                <span class={focusMark} aria-hidden="true"></span>
-                <span class="relative flex size-[18px] shrink-0">
-                  <input
-                    type="radio"
-                    name="server"
-                    value={s.uuid}
-                    bind:group={selected}
-                    class="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
-                  />
-                  <span
-                    class="pointer-events-none absolute inset-0 rounded-full border border-neutral-300 bg-white transition-colors peer-checked:border-[5px] peer-checked:border-coollabs dark:border-white/[0.18] dark:bg-white/[0.045] dark:peer-checked:border-brand-light"
-                  ></span>
-                </span>
-                <span class={glyph}><Reicon name="servers" class="size-4" /></span>
-                <span class="min-w-0">
-                  <span class="block truncate text-[13px] font-semibold text-black dark:text-fg" title={label(s)}>{label(s)}</span>
-                  <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint" title={s.ip ?? undefined}>{s.ip ?? ''}</span>
-                </span>
-              </label>
-            {/each}
-          </fieldset>
-        {/if}
-
-        {#if unavailable.length}
-          <details class="group rounded-xl border border-neutral-200 bg-white dark:border-white/[0.08] dark:bg-white/[0.03]">
-            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-[13px] font-medium text-neutral-700 outline-none focus-visible:ring-2 focus-visible:ring-coollabs dark:text-fg dark:focus-visible:ring-brand-light [&::-webkit-details-marker]:hidden">
-              <span>Servers That Cannot Become a Database Host ({unavailable.length})</span>
-              <Reicon name="chevron-down" class="size-3.5 text-neutral-400 transition-transform group-open:rotate-180 motion-reduce:transition-none dark:text-fg-faint" />
-            </summary>
-            <ul class="border-t border-neutral-200 dark:border-white/[0.07]">
-              {#each unavailable as s (s.uuid)}
-                <li class="flex gap-3 border-b border-neutral-200 px-4 py-3 last:border-b-0 dark:border-white/[0.07]">
-                  <span class={glyph}><Reicon name="servers" class="size-4" /></span>
-                  <div class="min-w-0">
-                    <p class="truncate text-[13px] font-semibold text-black dark:text-fg" title={label(s)}>{label(s)}</p>
-                    <ul class="mt-1 flex flex-col gap-1">
-                      {#each s.reasons as r (r.code)}
-                        {@const fix = reasonFix(r.code, s.uuid)}
-                        <li class="flex items-start gap-1.5 text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">
-                          <Reicon name="info-circle" class="mt-0.5 size-3.5 shrink-0 text-neutral-500 dark:text-fg-faint" />
-                          <span>
-                            {r.message}
-                            {#if fix}
-                              <a href={fix.href} use:link class="ml-1 whitespace-nowrap underline">{fix.label}</a>
-                            {/if}
-                          </span>
-                        </li>
-                      {/each}
-                    </ul>
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          </details>
-        {/if}
+        <DatabaseHostServerChoice
+          servers={servers}
+          bind:selected
+          emptyTitle="No server can become a database host"
+          emptyDescription="Add a dedicated Ubuntu 24.04 server that coolify-rs reaches as root, with a pinned host key and nothing deployed on it."
+        />
 
         {#if startProblem}
           <div role="alert"><Callout type="danger" title="The check could not start">{startProblem}</Callout></div>

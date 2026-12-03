@@ -29,6 +29,27 @@ export interface Host {
   server: HostServer;
 }
 
+/** A backup in S3 that a recovery can start from (`recover_runs`). */
+export interface RecoverRun {
+  run: string;
+  status: string | null;
+  /** When the backup started (from its run), RFC 3339. */
+  started: string | null;
+  /** When it was complete: the manifest's time. */
+  completed: string | null;
+  /** The id of the server that made it. */
+  server: string | null;
+  /** It holds the files part (keys, certificates, settings) that a recovery needs. */
+  files: boolean;
+  latest: boolean;
+}
+
+/** What the Recover page sends: the S3 settings, and the S3 secret and the backup key apart. */
+export interface RecoverInput {
+  values: Record<string, string>;
+  secrets: Record<string, string>;
+}
+
 export interface EligibleServer extends HostServer {
   eligible: boolean;
   reasons: Reason[];
@@ -531,6 +552,15 @@ export const databaseHostsUi = {
     request<CheckResult>('POST', '/ui/database-hosts/check', { server: uuid, ...change }),
   enroll: (uuid: string, change: SettingsChange, password: string) =>
     request<{ job: Job }>('POST', '/ui/database-hosts', { server: uuid, ...change, password }),
+  recoverRuns: (uuid: string, input: RecoverInput) =>
+    request<{ runs: RecoverRun[] }>('POST', '/ui/database-hosts/recover/runs', { server: uuid, ...input }),
+  recover: (uuid: string, input: RecoverInput, run: string, password: string) =>
+    request<{ job: Job }>('POST', '/ui/database-hosts/recover', { server: uuid, ...input, run, password }),
+  agentUpdate: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/agent/update`),
+  remove: (uuid: string, input: { password: string; confirm: string; stop_timers: boolean; remove_agent: boolean }) =>
+    request<{ job: Job }>('DELETE', server(uuid), input),
+  forget: (uuid: string, input: { password: string; confirm: string }) =>
+    request<{ forgotten: boolean }>('DELETE', server(uuid), { ...input, forget: true }),
   overview: (uuid: string) => request<Observed<OverviewData>>('GET', `${server(uuid)}/overview`),
   settings: (uuid: string) => request<Observed<SettingsData>>('GET', `${server(uuid)}/settings`),
   firewall: (uuid: string) => request<Observed<FirewallData>>('GET', `${server(uuid)}/firewall`),
@@ -726,6 +756,9 @@ export function taskName(action: string): string {
   const names: Record<string, string> = {
     preflight: 'Check server',
     enroll: 'Set up database host',
+    recover: 'Recover database host',
+    agent_update: 'Update agent',
+    remove: 'Remove database host',
     settings_set: 'Change settings',
     module: 'Run setup again',
     firewall_allow: 'Open port',
@@ -780,6 +813,14 @@ export function taskDetail(job: Job): string {
         : '';
     case 'backup_verify':
       return typeof s.run === 'string' ? shortTime(runTime(s.run)) : '';
+    case 'recover':
+      return typeof s.run === 'string' ? `from ${shortTime(runTime(s.run)) || s.run}` : 'from the newest backup';
+    case 'remove':
+      return s.remove_agent === true
+        ? 'with the timers and the agent'
+        : s.stop_timers === true
+          ? 'with the timers'
+          : 'the timers and the agent stay';
     case 'restore': {
       if (typeof s.item !== 'string') return '';
       const what = restoreTitle(s.item);
@@ -842,9 +883,10 @@ export function hostStateView(state: string): { label: string; icon: string; ton
   const neutral = 'text-neutral-500 dark:text-fg-dim';
   const views: Record<string, { label: string; icon: string; tone: string }> = {
     enrolling: { label: 'Enrolling', icon: 'refresh', tone: neutral },
+    recovering: { label: 'Recovering', icon: 'refresh', tone: neutral },
     ready: { label: 'Ready', icon: 'check-circle', tone: 'text-emerald-600 dark:text-emerald-400' },
     degraded: { label: 'Degraded', icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400' },
-    agent_mismatch: { label: 'Agent mismatch', icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400' },
+    agent_mismatch: { label: 'Agent outdated', icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400' },
     updating: { label: 'Updating', icon: 'refresh', tone: neutral },
     removing: { label: 'Removing', icon: 'trash', tone: neutral },
     error: { label: 'Error', icon: 'alert-circle', tone: 'text-red-600 dark:text-red-400' },

@@ -130,6 +130,7 @@ const routes: { name: string; pattern: string }[] = [
   // coolify-rs database hosts (ADR 0016).
   { name: 'database-hosts', pattern: '/database-hosts' },
   { name: 'database-hosts-new', pattern: '/database-hosts/new' },
+  { name: 'database-hosts-recover', pattern: '/database-hosts/recover' },
   { name: 'server-new', pattern: '/servers/new' },
   { name: 'server-new-type', pattern: '/servers/new/:type' },
   { name: 'server-new-type', pattern: '/servers/new/:type/:token' },

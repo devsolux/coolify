@@ -2,7 +2,8 @@
   // coolify-rs's own (ADR 0016): the Settings of a database host. The form is the server's description of the
   // settings; the keys that cannot change after setup are read-only. As you type, the server checks the change and
   // says which components run again; Save runs them as one task and shows its log. Secrets are never shown: a set
-  // secret says so, and can be replaced or removed.
+  // secret says so, and can be replaced or removed. At the bottom, owners and admins remove the host: coolify-rs stops
+  // managing it, and its databases keep running.
   import Callout from './Callout.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Reicon from './Reicon.svelte';
@@ -10,6 +11,7 @@
   import DatabaseHostCapacity from './DatabaseHostCapacity.svelte';
   import DatabaseHostSettingsForm from './DatabaseHostSettingsForm.svelte';
   import DatabaseHostTaskSheet from './DatabaseHostTaskSheet.svelte';
+  import DatabaseHostRemove from './DatabaseHostRemove.svelte';
   import { focusAfterUpdate } from '../lib/focus';
   import { router } from '../lib/router.svelte';
   import { ApiError } from '../lib/api';
@@ -17,6 +19,7 @@
   import {
     componentTitle,
     databaseHostsUi,
+    hostNav,
     type CheckResult,
     type FormField,
     type FormGroup,
@@ -28,7 +31,17 @@
     sentence,
   } from '../lib/databaseHosts.svelte';
 
-  let { uuid }: { uuid: string } = $props();
+  let {
+    uuid,
+    server = '',
+    onchanged,
+  }: {
+    uuid: string;
+    /** The server's name, typed to confirm a removal. */
+    server?: string;
+    /** A removal changed the host's state. */
+    onchanged?: () => unknown | Promise<unknown>;
+  } = $props();
 
   let form = $state<{ groups: FormGroup[]; fields: FormField[] } | null>(null);
   let read = $state<Observed<SettingsData> | null>(null);
@@ -320,6 +333,11 @@
         </ul>
       </SettingsSection>
     {/if}
+
+  {/if}
+
+  {#if hostNav.admin && server}
+    <DatabaseHostRemove {uuid} {server} hostState="ready" {onchanged} />
   {/if}
 </div>
 

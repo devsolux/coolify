@@ -11,6 +11,8 @@
     required = false,
     disabled = false,
     peek = true,
+    invalid = false,
+    describedby,
   }: {
     value?: string;
     id: string;
@@ -20,6 +22,10 @@
     disabled?: boolean;
     /** Upstream `allowToPeak`: show the eye toggle. */
     peek?: boolean;
+    /** The field's value was refused: `aria-invalid`. */
+    invalid?: boolean;
+    /** Ids of the help and error text, for `aria-describedby`. */
+    describedby?: string;
   } = $props();
 
   let type = $state<'password' | 'text'>('password');
@@ -34,6 +40,8 @@
     {disabled}
     {id}
     {name}
+    aria-invalid={invalid ? 'true' : undefined}
+    aria-describedby={describedby || undefined}
     bind:value
   />
   {#if peek}<button

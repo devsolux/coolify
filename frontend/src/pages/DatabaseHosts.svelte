@@ -1,6 +1,7 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the team's database hosts. Coolify has no such page, so it follows the app's
-  // list pages (Servers) and the Apple guidelines. While the feature is off the path goes home.
+  // list pages (Servers) and the Apple guidelines. Owners and admins add a host, or recover a lost one onto a new
+  // server. While the feature is off the path goes home.
   import Empty from '../components/Empty.svelte';
   import Reicon from '../components/Reicon.svelte';
   import Callout from '../components/Callout.svelte';
@@ -38,20 +39,23 @@
 </script>
 
 {#snippet newHost()}
-  <a href="/database-hosts/new" use:link class="button w-fit shrink-0 whitespace-nowrap button-highlighted">
-    <Reicon name="plus" class="size-3.5" />
-    New Database Host
-  </a>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="/database-hosts/recover" use:link class="button w-fit shrink-0 whitespace-nowrap">Recover Database Host</a>
+    <a href="/database-hosts/new" use:link class="button w-fit shrink-0 whitespace-nowrap button-highlighted">
+      <Reicon name="plus" class="size-3.5" />
+      New Database Host
+    </a>
+  </div>
 {/snippet}
 
 <div class="application-settings-form w-full">
-  <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <div class="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
     <div class="min-w-0">
       <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Database Hosts</h1>
       <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">Dedicated servers that coolify-rs keeps for databases only.</p>
     </div>
     {#if admin && hosts?.length}
-      <div class="flex flex-wrap items-center gap-2">{@render newHost()}</div>
+      {@render newHost()}
     {/if}
   </div>
 

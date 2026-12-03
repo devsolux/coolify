@@ -19,7 +19,10 @@
   import DatabaseHostDatabases from '../components/DatabaseHostDatabases.svelte';
   import DatabaseHostBackups from '../components/DatabaseHostBackups.svelte';
   import DatabaseHostRestore from '../components/DatabaseHostRestore.svelte';
+  import DatabaseHostTaskSheet from '../components/DatabaseHostTaskSheet.svelte';
+  import DatabaseHostRemove from '../components/DatabaseHostRemove.svelte';
   import { ApiError } from '../lib/api';
+  import { focusAfterUpdate } from '../lib/focus';
   import { diffForHumans, duration, monthDayYear } from '../lib/format';
   import { link, router } from '../lib/router.svelte';
   import {
@@ -57,6 +60,67 @@
   let loaded = $state(false);
   let open = $state<Job | null>(null);
   let opener: HTMLElement | null = null;
+  let serverName = $state('');
+  let updateJob = $state<Job | null>(null);
+  let updating = $state(false);
+  let updateProblem = $state<string | null>(null);
+
+  const RUNNING: Record<string, string> = {
+    enrolling: 'Setting up',
+    recovering: 'Recovering',
+    updating: 'Updating the agent',
+    removing: 'Removing',
+  };
+
+  /** Why the host's pages wait, by state. */
+  function pausedWhy(state: string | null): string {
+    switch (state) {
+      case null:
+        return 'This server is not a database host.';
+      case 'enrolling':
+        return 'The setup is running on the server.';
+      case 'recovering':
+        return 'A recovery onto this server is running.';
+      case 'updating':
+        return 'The agent is being updated; the databases keep running.';
+      case 'removing':
+        return 'coolify-rs is removing this database host; the databases keep running.';
+      case 'agent_mismatch':
+        return 'The agent on this server is outdated. Update it on the Overview.';
+      default:
+        return 'The setup or recovery did not finish.';
+    }
+  }
+
+  /** The states in which the host's pages work: anything else is said on the Overview. */
+  const usable = (state: string) => state === 'ready' || state === 'degraded';
+
+  let updateOpener: HTMLElement | null = null;
+
+  async function updateAgent(e: MouseEvent) {
+    if (updating) return;
+    updateOpener = e.currentTarget as HTMLElement;
+    updating = true;
+    updateProblem = null;
+    try {
+      updateJob = (await databaseHostsUi.agentUpdate(uuid)).job;
+      await loadStatus();
+    } catch (e) {
+      updateProblem = e instanceof Error ? e.message : String(e);
+    } finally {
+      updating = false;
+    }
+  }
+
+  function closeUpdate() {
+    updateJob = null;
+    // The button is drawn again after the task, or gone once the agent is current: focus goes to the new button, or
+    // else to the first heading on screen.
+    const heading = () =>
+      document.getElementById('update-agent') ??
+      [...document.querySelectorAll<HTMLElement>('main h1, main h2, main h3')].find((h) => h.getClientRects().length > 0);
+    focusAfterUpdate(updateOpener?.isConnected ? updateOpener : null, heading);
+  }
 
   $effect(() => {
     if (hostNav.loaded && !hostNav.enabled) router.go('/', true);
@@ -85,6 +149,15 @@
       failed(e);
     }
   }
+
+  // While a task changes the host (setup, recovery, an update of the agent, a removal), its state is read again until
+  // the task has ended, also after its sheet was closed.
+  const changing = $derived(!!status?.host && status.host.state in RUNNING);
+  $effect(() => {
+    if (!loaded || activity || !changing) return;
+    const timer = setInterval(loadStatus, 5000);
+    return () => clearInterval(timer);
+  });
 
   // The list refreshes while a task on the page has not ended.
   const running = $derived(list?.jobs.some((j) => !isFinal(j.state)) ?? false);
@@ -128,7 +201,8 @@
   active="database-host"
   sub={view}
   title={titles[view]}
-  onloaded={() => {
+  onloaded={(facts) => {
+    serverName = facts.name;
     loaded = true;
     if (activity) loadJobs(1);
     else loadStatus();
@@ -152,9 +226,12 @@
       {/if}
 
       {#if (view === 'databases' || view === 'backups' || view === 'restore' || view === 'settings' || view === 'firewall') && status}
-        {#if !status.host || status.host.state === 'enrolling'}
-          <Callout type="info" title="Not set up yet">
-            {status.host ? 'The setup is still running.' : 'This server is not a database host.'}
+        {#if !status.host || !usable(status.host.state)}
+          <Callout
+            type={status.host?.state === 'agent_mismatch' || status.host?.state === 'error' ? 'warning' : 'info'}
+            title={!status.host || status.host.state === 'enrolling' ? 'Not set up yet' : 'Not available now'}
+          >
+            {pausedWhy(status.host?.state ?? null)}
             <a href="/server/{encodeURIComponent(uuid)}/database-host" use:link class="underline">Go to Overview</a>
           </Callout>
         {:else if view === 'databases'}
@@ -167,14 +244,14 @@
             <DatabaseHostRestore {uuid} />
           {/key}
         {:else if view === 'settings'}
-          <DatabaseHostSettings {uuid} />
+          <DatabaseHostSettings {uuid} server={serverName} onchanged={loadStatus} />
         {:else}
           <DatabaseHostFirewall {uuid} />
         {/if}
       {/if}
 
       {#if view === 'overview' && status}
-        {#if status.host && (status.host.state === 'ready' || status.host.state === 'degraded')}
+        {#if status.host && usable(status.host.state)}
           <!-- What needs attention (not live, a rollback) comes before the state the host was in. -->
           <DatabaseHostOverview {uuid} onhost={(h) => status?.host && (status.host = { ...status.host, ...h })}>
             {#snippet header()}
@@ -183,6 +260,9 @@
           </DatabaseHostOverview>
         {:else}
           {@render hostSection(status)}
+          {#if status.admin && serverName && status.host && (status.host.state === 'error' || status.host.state === 'agent_mismatch')}
+            <DatabaseHostRemove {uuid} server={serverName} hostState={status.host.state} onchanged={loadStatus} />
+          {/if}
         {/if}
       {/if}
 
@@ -251,6 +331,16 @@
       {/if}
     </div>
 
+    {#if updateJob}
+      <DatabaseHostTaskSheet
+        server={uuid}
+        job={updateJob}
+        done="The agent this coolify-rs ships is installed, and every component ran with it."
+        onclose={closeUpdate}
+        onended={() => loadStatus()}
+      />
+    {/if}
+
     {#if open}
       <Modal title={taskName(open.action)} subtitle={localDateTime(open.created_at)} onclose={close} focusFirstField={false} isLarge>
         <div class="flex flex-col gap-4">
@@ -268,6 +358,7 @@
   <SettingsSection title="Database Host" description="A dedicated server that coolify-rs keeps for databases only: no proxy, no applications.">
     {#snippet actions()}
       {#if !st.host && st.eligible && st.admin}
+        <a href="/database-hosts/recover?server={encodeURIComponent(uuid)}" use:link class="button">Recover Here</a>
         <a href="/database-hosts/new?server={encodeURIComponent(uuid)}" use:link class="button button-highlighted">Make Database Host</a>
       {/if}
     {/snippet}
@@ -278,20 +369,40 @@
               <dt class="text-neutral-600 dark:text-fg-dim">Added</dt>
               <dd class="text-neutral-700 dark:text-fg">{monthDayYear(st.host.created_at)}</dd>
             </dl>
-            {#if st.host.state === 'enrolling'}
+            {#if st.host.state === 'enrolling' || st.host.state === 'recovering' || st.host.state === 'updating' || st.host.state === 'removing'}
               <div class="mt-4">
-                <Callout type="info" title="Setting up">
-                  The setup is running on the server.
+                <Callout type="info" title={RUNNING[st.host.state]}>
+                  {pausedWhy(st.host.state)}
                   <a href="/server/{encodeURIComponent(uuid)}/database-host/activity" use:link class="underline">Show Activity</a>
                 </Callout>
               </div>
+            {:else if st.host.state === 'agent_mismatch'}
+              <div class="mt-4 flex flex-col gap-3">
+                <Callout type="warning" title="The agent is outdated">
+                  The agent on this server is not the build this coolify-rs ships, so the host's pages wait for it. Update
+                  Agent installs the new build and runs every component with it; the databases keep running.
+                </Callout>
+                {#if updateProblem}
+                  <div role="alert"><Callout type="danger" title="The update could not start">{updateProblem}</Callout></div>
+                {/if}
+                {#if st.admin}
+                  <button id="update-agent" type="button" class="button button-highlighted w-fit" disabled={updating || !!updateJob} onclick={updateAgent}>
+                    {updating ? 'Starting…' : 'Update Agent'}
+                  </button>
+                {:else}
+                  <p class="text-[12px] text-neutral-600 dark:text-fg-dim">Team owners and admins can update it.</p>
+                {/if}
+              </div>
             {:else if st.host.state === 'error'}
               <div class="mt-4 flex flex-col gap-3">
-                <Callout type="danger" title="The setup did not finish">
-                  The log in Activity says what went wrong. Fix it, then set the server up again.
+                <Callout type="danger" title="The setup or recovery did not finish">
+                  The log in Activity says what went wrong. Fix it, then set the server up or recover onto it again.
                 </Callout>
                 {#if st.admin}
-                  <a href="/database-hosts/new?server={encodeURIComponent(uuid)}" use:link class="button button-highlighted w-fit">Set Up Again</a>
+                  <div class="flex flex-wrap gap-2">
+                    <a href="/database-hosts/new?server={encodeURIComponent(uuid)}" use:link class="button button-highlighted w-fit">Set Up From Scratch</a>
+                    <a href="/database-hosts/recover?server={encodeURIComponent(uuid)}" use:link class="button w-fit">Recover From Backups</a>
+                  </div>
                 {/if}
               </div>
             {/if}
@@ -304,7 +415,7 @@
                 <p class="text-sm font-medium text-neutral-950 dark:text-fg">This server can become a database host</p>
                 <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
                   {st.admin
-                    ? 'coolify-rs installs its agent on the server and checks it first. The check changes nothing else.'
+                    ? 'coolify-rs installs its agent on the server and checks it first. The check changes nothing else. Recover Here instead brings a lost database host back onto this server, from its backups.'
                     : 'Team owners and admins can make it one.'}
                 </p>
               </div>

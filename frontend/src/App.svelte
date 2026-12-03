@@ -90,6 +90,7 @@
   import { hostNav } from './lib/databaseHosts.svelte';
   import DatabaseHosts from './pages/DatabaseHosts.svelte';
   import DatabaseHostNew from './pages/DatabaseHostNew.svelte';
+  import DatabaseHostRecover from './pages/DatabaseHostRecover.svelte';
 
   session.refresh();
 
@@ -197,6 +198,7 @@
     'server-new-type': 'New Server',
     'database-hosts': 'Database Hosts',
     'database-hosts-new': 'New Database Host',
+    'database-hosts-recover': 'Recover Database Host',
   };
   $effect(() => {
     const name = router.current.name;
@@ -241,7 +243,7 @@
     'notification-email', 'notification-channel', 'terminal', 'tags',
     'shared-overview', 'shared-team', 'shared-servers', 'shared-server', 'storages', 'storage',
     'cloud-tokens', 'cloud-token', 'cloud-init-scripts', 'cloud-init-script', 'integration-tokens',
-    'servers', 'server-new', 'server-new-type', 'server', 'server-section', 'database-hosts', 'database-hosts-new',
+    'servers', 'server-new', 'server-new-type', 'server', 'server-section', 'database-hosts', 'database-hosts-new', 'database-hosts-recover',
   ]);
   const teamWideDenied = $derived(!!session.info && !session.coversWholeTeam && teamWidePages.has(router.current.name));
   // `can.access.terminal` on the terminal page of a resource or server.
@@ -429,6 +431,8 @@
       <DatabaseHosts />
     {:else if router.current.name === 'database-hosts-new'}
       {#key router.path}<DatabaseHostNew server={router.query('server') ?? ''} />{/key}
+    {:else if router.current.name === 'database-hosts-recover'}
+      {#key router.path}<DatabaseHostRecover server={router.query('server') ?? ''} />{/key}
     {:else if router.current.name === 'server-new' || router.current.name === 'server-new-type'}
       {#key router.path}<ServerNew type={params.type} token={params.token} />{/key}
     {:else if router.current.name === 'server'}
