@@ -1004,12 +1004,12 @@ mod tests {
     fn a_repository_of_another_cluster_is_never_overwritten() {
         let c = config("BACKUP_LOCAL_ENABLED=true\n");
         let h = Fake::default();
-        let psql = "docker exec -u postgres managed-postgresql psql -X -q -A -t -F \t -v ON_ERROR_STOP=1 -d postgres -c ";
+        let psql = "docker exec -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql -X -q -A -t -F \t -v ON_ERROR_STOP=1 -d postgres -c ";
         h.file(BACKUP_KEY, &"ab".repeat(32))
             .answer(HEALTH, 0, "healthy\n")
             .answer(&format!("{psql}SELECT count(*)"), 0, "0\n")
             .answer(
-                "docker exec -u postgres managed-postgresql psql -X -q -A -t -F \t -v ON_ERROR_STOP=1 -d postgres -c SHOW archive_command",
+                "docker exec -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql -X -q -A -t -F \t -v ON_ERROR_STOP=1 -d postgres -c SHOW archive_command",
                 0,
                 "pgbackrest --stanza=main archive-push %p\n",
             )

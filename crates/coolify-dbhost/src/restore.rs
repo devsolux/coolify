@@ -787,10 +787,24 @@ static STATEMENT_END: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
     regex::bytes::Regex::new(r";[ \t\r\x0b\x0c]*$").unwrap_or_else(|_| unreachable!())
 });
 
-/// `import_filter`: a dump from a file loads into the database it is imported into. The statements that name its own
-/// database go, and so does the GTID set of a server with GTIDs, which no project may set. mysqldump also switches
-/// the collation of the source database around routines, triggers and events; those lines go as well. A statement
-/// that names another database within a line still fails: the importing account holds rights on the target alone.
+/// The `DEFINER` of a stored object as mysqldump writes it at the start of a line: `CREATE DEFINER=…` (routines),
+/// `/*!50013 DEFINER=…` (views), `/*!50003 CREATE*/ /*!50017 DEFINER=…` (triggers) and `/*!50106 CREATE*/
+/// /*!50117 DEFINER=…` (events).
+static DEFINER: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+    regex::bytes::Regex::new(
+        r"(?i)^((?:/\*!\d{5} CREATE\*/ )?(?:/\*!\d{5} |CREATE ))DEFINER\s*=\s*(?:`(?:[^`]|``)*`|'(?:[^'\\]|\\.|'')*'|[A-Za-z0-9_$.-]+)\s*@\s*(?:`(?:[^`]|``)*`|'(?:[^'\\]|\\.|'')*'|[A-Za-z0-9_$.%:-]+)",
+    )
+    .unwrap_or_else(|_| unreachable!())
+});
+
+/// `import_filter`: a dump from a file loads into the database it is imported into, as the project's own account.
+/// The statements that name its own database go, and so does the GTID set of a server with GTIDs, which no project
+/// may set, with mysqldump's switch of `SQL_LOG_BIN` around it: the import is written to the binary log like any
+/// change of the project. mysqldump also switches the collation of the source database around routines, triggers and
+/// events; those lines go as well. The `DEFINER` of a routine, view, trigger or event becomes `CURRENT_USER`, the
+/// project's account, as a dump from another server names accounts of that server. None of this is the protection:
+/// the importing account holds no right to name another definer, to replay a binary log, or to reach the databases
+/// of another project, and the server refuses anything that tries.
 #[derive(Debug, Default)]
 pub struct ImportFilter {
     gtid: bool,
@@ -814,11 +828,15 @@ impl ImportFilter {
         if l.starts_with(b"CREATE DATABASE ")
             || l.starts_with(b"USE `")
             || l.starts_with(b"/*!40000 DROP DATABASE ")
+            || l.starts_with(b"SET @@SESSION.SQL_LOG_BIN")
             || ALTER_DATABASE.is_match(l)
         {
             return;
         }
-        out.extend_from_slice(line);
+        match DEFINER.replace(line, &b"${1}DEFINER=CURRENT_USER"[..]) {
+            std::borrow::Cow::Owned(rewritten) => out.extend_from_slice(&rewritten),
+            std::borrow::Cow::Borrowed(_) => out.extend_from_slice(line),
+        }
     }
 }
 
@@ -1488,6 +1506,31 @@ CREATE VIEW `v` AS SELECT 1;
         assert_eq!(
             imported("SET @@GLOBAL.GTID_PURGED='a:1';\nSELECT 2;\n"),
             "SELECT 2;\n"
+        );
+        assert_eq!(
+            imported(
+                "SET @MYSQLDUMP_TEMP_LOG_BIN = @@SESSION.SQL_LOG_BIN;\nSET @@SESSION.SQL_LOG_BIN= 0;\nSELECT 3;\nSET @@SESSION.SQL_LOG_BIN = @MYSQLDUMP_TEMP_LOG_BIN;\n"
+            ),
+            "SET @MYSQLDUMP_TEMP_LOG_BIN = @@SESSION.SQL_LOG_BIN;\nSELECT 3;\n"
+        );
+    }
+
+    #[test]
+    fn an_import_s_stored_objects_belong_to_the_importing_account() {
+        let dump = "CREATE DEFINER=`root`@`localhost` PROCEDURE `p`()\n\
+                    /*!50013 DEFINER=`root`@`localhost` SQL SECURITY DEFINER */\n\
+                    /*!50003 CREATE*/ /*!50017 DEFINER=`ro``ot`@`%`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `x` FOR EACH ROW SET @a = 1 */;;\n\
+                    /*!50106 CREATE*/ /*!50117 DEFINER='root'@'localhost'*/ /*!50106 EVENT `e` ON SCHEDULE EVERY 1 DAY DO SELECT 1 */ ;;\n\
+                    create definer = root@localhost function f() returns int deterministic return 1;\n\
+                    INSERT INTO `log` VALUES ('CREATE DEFINER=`root`@`localhost` PROCEDURE');\n";
+        assert_eq!(
+            imported(dump),
+            "CREATE DEFINER=CURRENT_USER PROCEDURE `p`()\n\
+             /*!50013 DEFINER=CURRENT_USER SQL SECURITY DEFINER */\n\
+             /*!50003 CREATE*/ /*!50017 DEFINER=CURRENT_USER*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `x` FOR EACH ROW SET @a = 1 */;;\n\
+             /*!50106 CREATE*/ /*!50117 DEFINER=CURRENT_USER*/ /*!50106 EVENT `e` ON SCHEDULE EVERY 1 DAY DO SELECT 1 */ ;;\n\
+             create DEFINER=CURRENT_USER function f() returns int deterministic return 1;\n\
+             INSERT INTO `log` VALUES ('CREATE DEFINER=`root`@`localhost` PROCEDURE');\n"
         );
     }
 

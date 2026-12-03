@@ -1,9 +1,10 @@
 //! `coolify-dbhost restore`: database-deployer's `bin/db-restore.sh`, and the export and import of `bin/db-project.sh`.
 //!
 //! Before anything is replaced, its present state is stored as a run `…-safety`, and a restore that fails puts it back;
-//! a whole PostgreSQL server is moved aside instead. MySQL loads as `deployer_restore`, which holds rights on the target
-//! database only while the load runs, so a damaged or hostile dump cannot reach another database. PostgreSQL loads into a
-//! new database as the role of the project and takes the name only when everything succeeded. Redis is restored beside
+//! a whole PostgreSQL server is moved aside instead. A backup of the host loads into MySQL as `deployer_restore`, which
+//! holds rights on the target database only while the load runs. An imported file loads as the project's own account,
+//! so a damaged or hostile dump reaches nothing the project could not reach itself. PostgreSQL loads into a new database
+//! as the role of the project and takes the name only when everything succeeded. Redis is restored beside
 //! its data and swapped in. The rules (what a restore may ask for, the filters, the roles) are in
 //! `coolify_dbhost::restore`. Callers check the confirmation and take the data lock.
 
@@ -38,7 +39,8 @@ use crate::{mysql, pg_projects, pgbackrest, postgresql, projects, redis};
 
 pub const COMPONENT: &str = "restore";
 
-/// What `deployer_restore` imports with: binary mode also turns off the client's shell escapes inside a dump.
+/// What `deployer_restore` loads the host's own backups and binary logs with: binary mode also turns off the client's
+/// shell escapes inside a dump. An imported file never loads with it.
 const IMPORT: [&str; 9] = [
     "exec",
     "-i",
@@ -900,7 +902,10 @@ impl<'a> Restore<'a> {
             postgresql::query(
                 h,
                 db,
-                &format!("CREATE EXTENSION IF NOT EXISTS {}", pg_ident(ext)),
+                &format!(
+                    "CREATE EXTENSION IF NOT EXISTS {} SCHEMA public",
+                    pg_ident(ext)
+                ),
             )?;
         }
         let name = format!("coolify-dbhost-load-{}", mysql::random_hex(h, 4)?);
@@ -1590,27 +1595,41 @@ impl<'a> Restore<'a> {
         } else {
             "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci".to_owned()
         };
-        let grant = self.grant_restore(db)?;
+        // The file is not the host's own: it loads as the project's account, over verified TLS, as the application
+        // signs in. A DEFINER of another account, a BINLOG statement or another project's database is refused by the
+        // server, as the account holds no right to them.
+        let (account, password) = projects::load(h, &project)?;
         let loaded = (|| {
             let t = sql_ident(db);
             mysql::root(
                 h,
                 &format!("DROP DATABASE IF EXISTS {t}; CREATE DATABASE {t} {options}"),
             )?;
-            let mut filter = ImportFilter::default();
-            let import = Self::import_argv(db);
+            let env = EnvFile::new(h, &[("MYSQL_PWD", &password.0)])?;
+            let mut import =
+                projects::client_argv(env.path(), &account.username, "VERIFY_IDENTITY");
+            import.extend(
+                [
+                    "--default-character-set=utf8mb4",
+                    "--binary-mode",
+                    "--max-allowed-packet=1G",
+                    &format!("--database={db}"),
+                ]
+                .map(str::to_owned),
+            );
             let import: Vec<&str> = import.iter().map(String::as_str).collect();
+            let mut filter = ImportFilter::default();
             let (read, loaded) = h.stream(
                 (program, &args),
                 &mut |line, out| filter.feed(line, out),
                 Some(("docker", &import)),
             )?;
+            drop(env);
             match failure(&read, &loaded) {
                 None => Ok(()),
                 Some(why) => Err(other(format!("the load failed: {why}"))),
             }
         })();
-        drop(grant);
         if let Err(e) = loaded {
             log.error(&e.to_string())?;
             mysql::root(h, &format!("DROP DATABASE IF EXISTS {}", sql_ident(db)))?;
@@ -1916,8 +1935,7 @@ CREATE TABLE leads (id int);\n\
     #[test]
     fn a_postgresql_database_loads_beside_as_its_role_and_takes_the_name_at_the_end() {
         let h = Fake::default();
-        let psql =
-            "docker exec -u postgres managed-postgresql psql -X -q -A -t -F \t -v ON_ERROR_STOP=1";
+        let psql = "docker exec -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql -X -q -A -t -F \t -v ON_ERROR_STOP=1";
         h.file(BACKUP_KEY, &"ab".repeat(32))
             .file(SERVER_ID_FILE, "abc\n")
             .file("/var/backups/coolify-dbhost/restic/config", "x")
@@ -2133,16 +2151,19 @@ CREATE TABLE leads (id int);\n\
                 "find /data/managed-mysql/projects",
                 0,
                 "/data/managed-mysql/projects/shop\n",
-            );
+            )
+            .answer("mktemp", 0, "/run/coolify-dbhost/env.Ab12Cd34\n");
         let c = config("BACKUP_LOCAL_ENABLED=true\nMANAGED_MYSQL_ENABLED=true\n");
         let log = Lines::default();
         Restore::new(&h, &c, &log)
             .import(Engine::Mysql, "shop_t_acme", path)
             .unwrap();
-        let loaded = h
-            .stdin_of("docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/restore.cnf")
-            .unwrap();
+        // The file loads as the project's account over verified TLS, never as deployer_restore or root.
+        let account = "docker run --rm -i --log-driver none --network databases -v /data/client/ca.pem:/ca.pem:ro --env-file /run/coolify-dbhost/env.Ab12Cd34 mysql:8.4 mysql --host=managed-mysql --user=shop_admin --ssl-mode=VERIFY_IDENTITY --ssl-ca=/ca.pem --default-character-set=utf8mb4 --binary-mode --max-allowed-packet=1G --database=shop_t_acme";
+        let loaded = h.stdin_of(account).unwrap();
         assert_eq!(loaded, "CREATE TABLE t (id int);\n");
+        assert!(!h.ran("docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/restore.cnf"));
+        assert!(!sql(&h).contains("deployer_restore"));
         assert!(sql(&h).contains(
             "CREATE DATABASE `shop_t_acme` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
         ));

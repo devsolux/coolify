@@ -49,8 +49,10 @@ Each script in `compat/diff/` says at the top what it needs and compares.
    Redis 8) passed on 2026-12-03, with backups to the server, the check, every kind of restore (to a point in time on
    both engines, beside and in place, the undo, the whole PostgreSQL server), export and import, the health checks
    with alerts to an https receiver, the maintenance window's guarded restart and cleanup, the recovery of a second
-   server from a copy of the backup directory, `coolify-dbhost status`, and a removal after which the databases still
-   answered; it stubs systemd, ufw and journald, so the timers and `OnFailure=` alerts are checked on a real server.
+   server from a copy of the backup directory, `coolify-dbhost status`, a removal after which the databases still
+   answered, and two attacks of a project on the server that fail: a `search_path` set to hand its functions to the
+   agent's superuser, and imported dumps with root as definer or a `BINLOG` statement. It stubs systemd, ufw and
+   journald, so the timers and `OnFailure=` alerts are checked on a real server.
 
 ## Local environment notes
 

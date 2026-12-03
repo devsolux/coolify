@@ -198,6 +198,17 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   database-deployer's web console (its container, its proxy, its certificate and its images): coolify-rs is the
   console, and nothing of it runs on the host. Alerts go to the webhook only; the Overview shows the open problems, but
   coolify-rs sends no notification of its own for them.
+- **Database hosts, security differences from database-deployer** (deliberate):
+  - Every superuser session the agent opens in PostgreSQL pins `search_path` to `pg_catalog, pg_temp`, and extensions
+    are created in schema `public` by name. A project owns its databases and may set their `search_path`; without
+    the pin, a function or view of the project named like a catalog object would run with the superuser's rights when
+    the agent works in that database.
+  - A MySQL import loads as the project's own account over verified TLS, not as `deployer_restore`. The routines,
+    views, triggers and events of the dump belong to that account (`DEFINER=CURRENT_USER`), and a dump that names
+    another definer the filter does not rewrite, replays a binary log (`BINLOG`) or writes into another project's
+    database is refused by the server. A dump can therefore reach the project's other databases, as the project
+    itself can, where database-deployer kept it to the target database. With **Require a Primary Key** on (the
+    default), a table without one is refused, as it is for the application; database-deployer loaded it anyway.
 
 ## Databases and services
 

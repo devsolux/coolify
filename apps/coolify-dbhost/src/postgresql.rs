@@ -28,6 +28,11 @@ pub const HOME: &str = "/data/managed-postgresql";
 pub const CONTAINER: &str = PG_CONTAINER;
 /// The compose service.
 const SERVICE: &str = "postgresql";
+/// The superuser's search path in every session the agent opens. A project owns its databases and may set their
+/// `search_path`, which a superuser session there would otherwise take over: a function or view of the project named
+/// like a catalog object (`quote_ident`, `pg_roles`) would run with the superuser's rights. A setting given at connection
+/// outranks the database's and the role's.
+pub const SEARCH_PATH: &str = "PGOPTIONS=-c search_path=pg_catalog,pg_temp";
 
 const DOCKERFILE: &str = include_str!("../assets/postgresql/Dockerfile");
 const COMPOSE: &str = include_str!("../assets/postgresql/compose.yaml");
@@ -84,13 +89,16 @@ impl std::fmt::Debug for Ctx<'_> {
     }
 }
 
-/// `pg_psql -d DATABASE < sql`: the superuser through the local socket, statements on standard input.
+/// `pg_psql -d DATABASE < sql`: the superuser through the local socket, statements on standard input, with the
+/// [`SEARCH_PATH`] pinned.
 pub fn psql(h: &dyn Host, database: &str, sql: &str) -> io::Result<String> {
     Ok(h.must_with(
         "docker",
         &[
             "exec",
             "-i",
+            "-e",
+            SEARCH_PATH,
             "-u",
             "postgres",
             CONTAINER,
@@ -107,12 +115,15 @@ pub fn psql(h: &dyn Host, database: &str, sql: &str) -> io::Result<String> {
     .stdout)
 }
 
-/// `pg_query DATABASE SQL`: unaligned rows, columns separated by a tab. The SQL holds names and no secret.
+/// `pg_query DATABASE SQL`: unaligned rows, columns separated by a tab, with the [`SEARCH_PATH`] pinned. The SQL holds
+/// names and no secret.
 pub fn query(h: &dyn Host, database: &str, sql: &str) -> io::Result<String> {
     Ok(h.must(
         "docker",
         &[
             "exec",
+            "-e",
+            SEARCH_PATH,
             "-u",
             "postgres",
             CONTAINER,
@@ -863,6 +874,39 @@ mod tests {
             disk_gb: 150,
         };
         Config::resolve(&HostEnv::parse(text).unwrap(), &facts)
+    }
+
+    #[test]
+    fn the_superuser_never_takes_a_project_database_s_search_path() {
+        let h = crate::testing::Fake::default();
+        let pinned = "docker exec -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql";
+        h.answer(pinned, 0, "1\n");
+        query(
+            &h,
+            "shop",
+            "SELECT 1 FROM pg_extension WHERE extname = 'vector'",
+        )
+        .unwrap();
+        psql(
+            &h,
+            "shop",
+            "CREATE EXTENSION IF NOT EXISTS \"vector\" SCHEMA public;\n",
+        )
+        .unwrap();
+        let calls = h.calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert!(calls[0].starts_with(pinned), "{}", calls[0]);
+        assert!(
+            calls[1].starts_with(
+                "docker exec -i -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql"
+            ),
+            "{}",
+            calls[1]
+        );
+        // Extensions go to a named schema: none is created in the pinned path's pg_catalog.
+        assert!(
+            PROVISION.contains("CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public;")
+        );
     }
 
     #[test]

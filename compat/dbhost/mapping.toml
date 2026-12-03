@@ -242,7 +242,8 @@ id = "restore"
 title = "db-restore: every part, point in time, copies, accounts, files, safety copies and undo"
 # Run on the lab host: every part, both engines to a point in time, beside and in place, the undo, the whole
 # PostgreSQL server, everything, a restore started through rpc, and the `files` part (restore_files) in the recovery
-# onto a new server.
+# onto a new server. Diverges deliberately (KNOWN_LIMITATIONS.md): a MySQL import (import_managed_database) loads as
+# the project's account with its definers rewritten, and the superuser's PostgreSQL sessions pin search_path.
 status = "verified"
 deployer.paths = ["bin/db-restore.sh"]
 deployer.symbols = [

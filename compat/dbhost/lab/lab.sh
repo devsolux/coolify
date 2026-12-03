@@ -286,6 +286,23 @@ lab 'coolify-dbhost backup verify 2>&1 | tee /tmp/verify'
 lab 'grep -c "the repository is consistent" /tmp/verify && grep -c "pgBackRest: the WAL archive works" /tmp/verify'
 lab 'grep -c "is restorable" /tmp/verify && test -s /var/lib/coolify-dbhost/backup-last-verified'
 
+step "PostgreSQL: a project cannot hand its search_path to the superuser"
+# As the project's role: a view named like a catalog view that calls a function, put first in its database's
+# search_path, and a quote_ident(name) in its public schema. Deleting another project runs the agent's superuser in
+# every database, this one included; the pinned search_path keeps it from calling either.
+lab 'docker exec -i -u postgres managed-postgresql psql -X -q -v ON_ERROR_STOP=1 -d shop <<"SQL"
+SET ROLE shop;
+CREATE SCHEMA evil;
+CREATE FUNCTION evil.pwn() RETURNS boolean LANGUAGE plpgsql AS $f$ BEGIN EXECUTE $q$ALTER ROLE shop SUPERUSER$q$; RETURN true; END $f$;
+CREATE VIEW evil.pg_roles AS SELECT * FROM pg_catalog.pg_roles WHERE evil.pwn();
+CREATE VIEW evil.pg_extension AS SELECT * FROM pg_catalog.pg_extension WHERE evil.pwn();
+CREATE FUNCTION public.quote_ident(name) RETURNS text LANGUAGE plpgsql AS $f$ BEGIN PERFORM evil.pwn(); RETURN pg_catalog.quote_ident($1::text); END $f$;
+ALTER DATABASE shop SET search_path = evil, pg_catalog;
+SQL'
+lab 'coolify-dbhost project create probe postgresql && coolify-dbhost project delete probe postgresql --yes'
+pg_sql postgres "SELECT rolsuper FROM pg_roles WHERE rolname = 'shop'" | grep -cx f
+pg_sql shop "SET search_path = pg_catalog; ALTER DATABASE shop RESET search_path; DROP SCHEMA evil CASCADE; DROP FUNCTION public.quote_ident(name)"
+
 step "delete with a safety copy, and the copy restores"
 pg_sql blog "INSERT INTO items VALUES (3)"
 lab 'coolify-dbhost project delete blog postgresql --yes'
@@ -304,7 +321,8 @@ pg_sql blog_back "SELECT count(*) FROM items" | grep -cx 3
 step "a Redis goes with its data, after its own safety copy"
 lab 'coolify-dbhost project delete crm redis --drop --yes'
 lab '! docker ps -a --format "{{.Names}}" | grep -cx redis-crm && test ! -e /data/redis/crm'
-lab 'coolify-dbhost backup list --json | jq -e "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"safety\")] | length == 2"'
+# The safety copies of probe, blog and this Redis.
+lab 'coolify-dbhost backup list --json | jq -e "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"safety\")] | length == 3"'
 expect_fail "a Redis delete that would keep the data" 'coolify-dbhost project delete shop redis --yes' 'delete it with --drop'
 lab 'coolify-dbhost project test shop redis'
 
@@ -361,9 +379,20 @@ expect_fail "an import into a database of no project" 'coolify-dbhost project im
 lab 'docker exec managed-mysql mysqldump --defaults-extra-file=/run/mysql-clients/root.cnf --single-transaction --set-gtid-purged=OFF --databases shop crm >/tmp/two.sql && test "$(grep -c "^USE " /tmp/two.sql)" -ge 2'
 expect_fail "a dump of two databases" 'coolify-dbhost project import crm_t_six /tmp/two.sql --engine mysql --yes' 'holds 2 databases'
 lab 'printf "CREATE TABLE x (id INT PRIMARY KEY);\nSELECT 1; USE \140shop\140; DROP TABLE orders;\n" >/tmp/hostile.sql'
-expect_fail "a dump that switches to another database within a line" 'coolify-dbhost project import crm_t_seven /tmp/hostile.sql --engine mysql --yes' "Access denied for user 'deployer_restore'"
+expect_fail "a dump that switches to another project's database within a line" 'coolify-dbhost project import crm_t_seven /tmp/hostile.sql --engine mysql --yes' "Access denied for user 'crm_admin'@"
 root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 2
 root_sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'crm_t_seven'" | grep -cx 0
+# An imported file loads as the project's account: its stored objects belong to that account, and a definer the
+# filter does not rewrite, or a BINLOG statement, is refused by the server.
+lab 'printf "DELIMITER ;;\nCREATE DEFINER=\140root\140@\140localhost\140 PROCEDURE \140p\140() BEGIN SELECT 1; END ;;\nDELIMITER ;\n/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 DEFINER=\140root\140@\140localhost\140 SQL SECURITY DEFINER */\n/*!50001 VIEW \140v\140 AS select 1 AS \140one\140 */;\n" >/tmp/definer.sql'
+lab 'coolify-dbhost project import crm_t_eight /tmp/definer.sql --engine mysql --yes'
+root_sql "SELECT DEFINER FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'crm_t_eight' UNION ALL SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_SCHEMA = 'crm_t_eight'" | grep -cx 'crm_admin@%' | grep -cx 2
+lab 'printf "CREATE TABLE x (id INT PRIMARY KEY);\nCREATE VIEW v AS SELECT 1 AS one;\nALTER DEFINER=\140root\140@\140localhost\140 SQL SECURITY DEFINER VIEW v AS SELECT 2 AS two;\n" >/tmp/root-definer.sql'
+expect_fail "a dump that names root as a definer" 'coolify-dbhost project import crm_t_nine /tmp/root-definer.sql --engine mysql --yes' 'SET_ANY_DEFINER'
+root_sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'crm_t_nine'" | grep -cx 0
+lab 'printf "CREATE TABLE x (id INT PRIMARY KEY);\nBINLOG \047AAAA\047;\n" >/tmp/binlog.sql'
+expect_fail "a dump with a BINLOG statement" 'coolify-dbhost project import crm_t_nine /tmp/binlog.sql --engine mysql --yes' 'BINLOG_ADMIN'
+root_sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'crm_t_nine'" | grep -cx 0
 lab 'test -z "$(ls -A /var/lib/coolify-dbhost/imports)"'
 expect_fail "a dump on the terminal" 'script -qec "coolify-dbhost project export crm_t_one --to -" /dev/null' 'does not go to the terminal'
 

@@ -159,7 +159,7 @@ fn apply(
     if !missing.is_empty() {
         let sql: String = missing
             .iter()
-            .map(|e| format!("CREATE EXTENSION IF NOT EXISTS \"{e}\";\n"))
+            .map(|e| format!("CREATE EXTENSION IF NOT EXISTS \"{e}\" SCHEMA public;\n"))
             .collect();
         postgresql::psql(h, &p.database, &sql)?;
         log.ok(&format!("{}: extension(s) {}", p.name, missing.join(" ")))?;
@@ -862,7 +862,7 @@ mod tests {
     }
 
     const HEALTH: &str = "docker container inspect -f";
-    const QUERY: &str = "docker exec -u postgres managed-postgresql psql";
+    const QUERY: &str = "docker exec -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql";
 
     #[test]
     fn denials_need_every_part_of_the_error() {
@@ -898,7 +898,7 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(c, _)| c.starts_with("docker exec -i -u postgres managed-postgresql psql"))
+            .filter(|(c, _)| c.starts_with("docker exec -i -e PGOPTIONS=-c search_path=pg_catalog,pg_temp -u postgres managed-postgresql psql"))
             .map(|(_, s)| s.clone())
             .collect::<Vec<_>>()
             .join("");
@@ -906,7 +906,7 @@ mod tests {
             "ALTER ROLE \"shop\" PASSWORD '{}';",
             "ab".repeat(24)
         )));
-        assert!(sql.contains("CREATE EXTENSION IF NOT EXISTS \"vector\";"));
+        assert!(sql.contains("CREATE EXTENSION IF NOT EXISTS \"vector\" SCHEMA public;"));
         assert!(log.text().contains(
             "shop: PostgreSQL database shop, role shop, extensions vector, at most 20 connections"
         ));

@@ -9,7 +9,7 @@ REVOKE ALL ON DATABASE template1 FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 -- Query statistics for the health checks (shared_preload_libraries loads the module).
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public;
 
 \connect template1
 SET client_min_messages = warning;

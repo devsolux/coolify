@@ -286,8 +286,8 @@ A restore is database-deployer's `db-restore`. It takes one part of a backup, or
   Afterwards the task names its safety copies, and **Restore Safety Copy** (in the task's sheet, and on the task in
   Activity) opens the Restore page with that copy chosen, which undoes the restore. A restore of Everything also names
   the parts that failed.
-- **How it loads**: MySQL loads as `deployer_restore`, which holds rights on the target database only while the load
-  runs, so a dump cannot reach another database. PostgreSQL loads into a new database as the project's role and takes
+- **How it loads**: a backup of the host loads into MySQL as `deployer_restore`, which holds rights on the target
+  database only while the load runs, so it cannot reach another database. PostgreSQL loads into a new database as the project's role and takes
   the name only when everything succeeded. A Redis is restored beside its data and swapped in while it is stopped.
 - A restore in place of a single database leaves older backups unable to start a recovery of that database to a point
   in time; the log says so, and **Back Up Now** starts a new period.
@@ -318,6 +318,10 @@ kept with the task.
   takes SQL of one database (also a `mysqldump --databases` of it, or one with GTID lines); PostgreSQL takes the custom
   format only (`pg_dump --format=custom`, gzipped or not). A dump of two databases, of the other engine, or one that switches to another database is
   refused, and the upload is removed whether the import succeeds or not.
+- **As whom an import loads**: the dump is not the host's own, so it loads as the project's account over verified
+  TLS, as the application signs in (PostgreSQL as the project's role). Its routines, views, triggers and events belong
+  to that account. MySQL refuses a dump that names another definer, replays a binary log, or writes into another
+  project's database, and, with **Require a Primary Key** on, a table without a primary key.
 
 ## Health checks and alerts
 

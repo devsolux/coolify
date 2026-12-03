@@ -384,33 +384,40 @@ fn as_user(
     sql: &str,
 ) -> io::Result<Output> {
     let env = docker::EnvFile::new(h, &[("MYSQL_PWD", password)])?;
-    let ca = format!("{CA_HOST_PATH}:/ca.pem:ro");
-    let host = format!("--host={MYSQL_CONTAINER}");
-    let user = format!("--user={user}");
-    let ssl = format!("--ssl-mode={ssl_mode}");
-    let mut args = vec![
+    let mut args = client_argv(env.path(), user, ssl_mode);
+    args.extend(["-N".to_owned(), "-B".to_owned()]);
+    if let Some(db) = database {
+        args.push(db.to_owned());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    h.run("docker", &args, Some(sql.as_bytes()))
+}
+
+/// The `docker` arguments of a MySQL client that signs in as `user` over the network with the server's image, as an
+/// application does; the password is `MYSQL_PWD` in the env file `env`. Options for `mysql` go after these.
+pub fn client_argv(env: &str, user: &str, ssl_mode: &str) -> Vec<String> {
+    [
         "run",
         "--rm",
         "-i",
+        "--log-driver",
+        "none",
         "--network",
         NETWORK,
         "-v",
-        &ca,
+        &format!("{CA_HOST_PATH}:/ca.pem:ro"),
         "--env-file",
-        env.path(),
+        env,
         mysql::IMAGE,
         "mysql",
-        &host,
-        &user,
-        &ssl,
+        &format!("--host={MYSQL_CONTAINER}"),
+        &format!("--user={user}"),
+        &format!("--ssl-mode={ssl_mode}"),
         "--ssl-ca=/ca.pem",
-        "-N",
-        "-B",
-    ];
-    if let Some(db) = database {
-        args.push(db);
-    }
-    h.run("docker", &args, Some(sql.as_bytes()))
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect()
 }
 
 /// Whether the output of a refused statement is a denial: only a privilege or transport error counts.
