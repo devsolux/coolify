@@ -120,10 +120,15 @@ You need Rust (the toolchain in `rust-toolchain.toml`), Node.js 24 or newer (`.n
 OpenSSH 7.6 or newer.
 
 ```bash
+make setup                                   # the pinned Rust toolchain, the crates and the npm packages
 docker compose up -d --wait                  # development PostgreSQL on 127.0.0.1:25432
 ./scripts/test.sh                            # format check, clippy and every test
 (cd frontend && npm ci && npm run build)     # web UI into frontend/dist, which coolify-rs serves
 ```
+
+`make clean` removes build output and caches but keeps the compiled dependencies. `make clean-all` also removes what
+`make setup` installs, the Rust target folders, dev instances and test reports. It keeps `.env` files and the
+throwaway keys in `*/secrets/`.
 
 For the UI with hot reload, run coolify-rs on `127.0.0.1:18080`, then `cd frontend && npm run dev`. Vite on port
 5173 forwards `/ui` and `/api` to it.

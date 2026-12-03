@@ -54,6 +54,9 @@ export PATH="$HOME/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH"   
 
 | Task | Command |
 | --- | --- |
+| Install packages fresh: the pinned toolchain and its targets, both workspaces' crates, the npm packages | `make setup` |
+| Remove build output and caches; the compiled dependencies stay | `make clean` |
+| Remove `make clean`'s and everything installed (node_modules, the target folders, dev instances, test reports); keeps `.env` files and `*/secrets/`. `make setup` follows | `make clean-all` |
 | The gate before every push: the Rust gate, plugins clippy, web UI (needs Docker) | `make check` |
 | The full local CI: `make check` with the live SSH tests, then the container image | `make ci` |
 | Every security scan: gitleaks, `cargo audit`, `npm audit`, trivy, actionlint, zizmor | `make security` |

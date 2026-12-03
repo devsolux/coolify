@@ -10,6 +10,7 @@
 # Make 3.81 that macOS ships.
 #
 #   make help
+#   make setup
 #   make check
 #   make ci && make security
 #   make github-push MSG='Keep backups until the retention date' WHY='Upstream keeps them ...'
@@ -35,9 +36,12 @@ WHY :=
 export MSG WHY
 VERSION :=
 
+# The checkout this Makefile is in, wherever make runs from.
+ROOT := $(patsubst %/,%,$(dir $(abspath $(firstword $(MAKEFILE_LIST)))))
+
 # The pinned Rust toolchain. A cargo earlier on PATH (Homebrew, a distribution) ignores
 # rust-toolchain.toml, so rustup's copy of the pinned toolchain goes first when it is installed.
-TOOLCHAIN     := $(shell sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+TOOLCHAIN     := $(shell sed -n 's/^channel *= *"\(.*\)"/\1/p' '$(ROOT)/rust-toolchain.toml')
 RUSTUP_DIR    := $(or $(RUSTUP_HOME),$(HOME)/.rustup)
 TOOLCHAIN_BIN := $(firstword $(wildcard $(RUSTUP_DIR)/toolchains/$(TOOLCHAIN)-*/bin))
 ifneq ($(TOOLCHAIN_BIN),)
@@ -61,7 +65,7 @@ SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.ke
 	'id_rsa' '*/id_rsa' 'id_ed25519' '*/id_ed25519' '.claude/settings.local.json' \
 	':!*.env.example' ':!crates/*/tests/fixtures/*'
 
-.PHONY: help toolchain check check-rust check-plugins check-frontend \
+.PHONY: help setup setup-packages clean clean-all toolchain check check-rust check-plugins check-frontend \
 	ci image fmt-check hooks upstream-analysis deps-ranges deps-ranges-check deps-outdated deps-update \
 	security secrets secrets-staged audit trivy-fs trivy-image lint-workflows \
 	git-check github-check github-auth require-repo require-origin require-clean require-main \
@@ -73,14 +77,77 @@ help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 # ---------------------------------------------------------------------------------------------
+# Setting up and cleaning a checkout. setup installs what building and testing need. clean removes what
+# builds leave behind. clean-all removes that and everything setup installs, so make setup can follow it.
+#
+# They work in the checkout this Makefile is in, wherever make runs from. They remove only the paths named
+# here, never a file git tracks. They keep .env files, the throwaway keys and logins in */secrets/, the
+# upstream mirror (.upstream) and the migration engine's runs (.migration-runs, which resume). They also
+# keep what is shared or lives in Docker: rustup's toolchains, cargo's and npm's download caches, and
+# containers, images and volumes.
+
+# rust-toolchain.toml's components and targets, as rustup's comma-separated lists.
+TOOLCHAIN_COMPONENTS := $(shell sed -n 's/^components *= *\[\(.*\)\]/\1/p' '$(ROOT)/rust-toolchain.toml' | tr -d '" ')
+TOOLCHAIN_TARGETS    := $(shell sed -n 's/^targets *= *\[\(.*\)\]/\1/p' '$(ROOT)/rust-toolchain.toml' | tr -d '" ')
+
+# What clean removes besides the workspaces' own Rust build output (cargo clean --workspace, which keeps
+# the compiled dependencies): the web UI's build and Vite's cache, the agents and musl builds of
+# make dbhost-agent, and cargo's scratch folders.
+CLEAN_PATHS := frontend/dist frontend/node_modules/.vite target/dbhost-agent target/tmp target/registry-base \
+	target/x86_64-unknown-linux-musl target/aarch64-unknown-linux-musl
+# What clean-all removes on top: the Rust target folders, the npm packages and the test reports.
+CLEAN_ALL_PATHS := target plugins/target frontend/node_modules compat/ui/node_modules \
+	compat/ui/shots compat/diff/last-report.json compat/bench/results-quick.json compat/bench/.*.json
+# Python's caches, beside the scripts that left them.
+CLEAN_PYCACHE := find scripts compat crates -name node_modules -prune -o -type d -name __pycache__ -prune -exec rm -rf -- {} +
+
+setup: ## Install packages fresh: the pinned Rust toolchain with its targets, both workspaces' crates, the npm packages
+	@command -v rustup >/dev/null 2>&1 || { echo "error: rustup is required: https://rustup.rs"; exit 1; }
+	@command -v npm >/dev/null 2>&1 || { echo "error: Node.js $$(cat '$(ROOT)/.nvmrc') or newer is required (.nvmrc)"; exit 1; }
+	rustup toolchain install $(TOOLCHAIN) --profile minimal --component $(TOOLCHAIN_COMPONENTS) --target $(TOOLCHAIN_TARGETS)
+	@$(MAKE) --no-print-directory -C '$(ROOT)' setup-packages
+	@echo "Next: make hooks (the git hooks; needs pre-commit), then make check (needs Docker)."
+
+# A make of its own, so that it finds the toolchain setup has just installed.
+setup-packages: toolchain
+	cd '$(ROOT)' && cargo fetch --locked
+	cd '$(ROOT)/plugins' && cargo fetch --locked
+	cd '$(ROOT)/frontend' && npm ci --no-audit --no-fund
+	cd '$(ROOT)/compat/ui' && npm ci --no-audit --no-fund
+
+clean: toolchain ## Remove build output and caches: the workspaces' own Rust builds (not their dependencies), the web UI build, the agents
+	@$(STRICT); shopt -s nullglob; cd '$(ROOT)'; \
+	if [ -d target ]; then cargo clean --workspace --quiet; fi; \
+	if [ -d plugins/target ]; then (cd plugins && cargo clean --workspace --quiet); fi; \
+	rm -rf -- $(CLEAN_PATHS); \
+	$(CLEAN_PYCACHE); \
+	echo "Removed the build output and caches. The compiled dependencies stay in target/; make clean-all removes them too."
+
+clean-all: ## make clean and everything installed: node_modules, the Rust target folders, dev instances and test reports. Keeps .env files
+	@$(STRICT); shopt -s nullglob; cd '$(ROOT)'; \
+	rm -rf -- $(CLEAN_PATHS) $(CLEAN_ALL_PATHS); \
+	$(CLEAN_PYCACHE); \
+	instances="$${HOME:?}/.cache/coolify-rs-dev"; \
+	for dir in "$$instances"/*/; do \
+	  dir=$${dir%/}; \
+	  if pgrep -f "$$dir/coolify-rs serve" >/dev/null; then \
+	    echo "Kept $$dir: its dev instance is running (scripts/dev-server.sh)."; \
+	  else \
+	    rm -rf -- "$$dir"; \
+	  fi; \
+	done; \
+	if [ -d "$$instances" ]; then rmdir -- "$$instances" 2>/dev/null || true; fi; \
+	echo "Removed the build output, the installed packages, the dev instances and the test reports. make setup installs the packages again."
+
+# ---------------------------------------------------------------------------------------------
 # Checks: the gate before every push (AGENTS.md). The pre-push hook runs it too.
 
 toolchain: ## Check that the pinned Rust toolchain and its wasm32-wasip2 target are in use
 	@$(STRICT); \
 	have=$$(cargo --version | awk '{ print $$2 }'); \
 	if [ "$$have" != "$(TOOLCHAIN)" ]; then \
-	  echo "error: cargo $$have is first on PATH, but rust-toolchain.toml pins $(TOOLCHAIN). Install it with:"; \
-	  echo "  rustup toolchain install $(TOOLCHAIN) --component rustfmt,clippy --target wasm32-wasip2"; \
+	  echo "error: cargo $$have is first on PATH, but rust-toolchain.toml pins $(TOOLCHAIN). Install it with make setup, or:"; \
+	  echo "  rustup toolchain install $(TOOLCHAIN) --profile minimal --component $(TOOLCHAIN_COMPONENTS) --target $(TOOLCHAIN_TARGETS)"; \
 	  echo "and this Makefile puts it first on PATH."; \
 	  exit 1; \
 	fi; \
