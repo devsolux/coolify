@@ -10,6 +10,7 @@
   import { ApiError } from '../lib/api';
   import { notify } from '../lib/toast.svelte';
   import { session } from '../lib/session.svelte';
+  import { trapFocus } from '../lib/focus';
 
   interface CheckboxOption {
     id: string;
@@ -112,7 +113,9 @@
     role="dialog"
     aria-modal="true"
     aria-label={title}
-    class="application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col lg:min-w-[36rem] lg:max-w-2xl"
+    tabindex="-1"
+    use:trapFocus
+    class="outline-none application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col lg:min-w-[36rem] lg:max-w-2xl"
     style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)"
   >
     <header class="flex-nowrap!">
