@@ -742,6 +742,17 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
         }
     };
     match r.action {
+        Action::Recover => {
+            if let Some(e) = crate::recover::refusal(host) {
+                return Err(e);
+            }
+            crate::recover::input(host, r, client).map(|_| ())
+        }
+        Action::AgentUpdate => needs_host(host),
+        Action::Remove => {
+            needs_host(host)?;
+            crate::remove::options(r).map(|_| ())
+        }
         Action::Preflight => {
             if r.args.contains_key("values") {
                 proposal(host, r, Mode::Enroll, client)
@@ -753,7 +764,7 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
             if enrolled(host) {
                 return Err(AgentError::new(
                     ErrorCode::Conflict,
-                    "This server is already a database host; change its settings instead.",
+                    "This server is already a database host. A host removed from coolify-rs is not added again: recover its backups onto a new server instead.",
                 ));
             }
             proposal(host, r, Mode::Enroll, client)

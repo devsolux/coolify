@@ -13,7 +13,9 @@ source_rev = "a917bde"
 [[component]]
 id = "agent.rpc"
 title = "The closed request set and its runner (console-runner.py), over the fixed rpc script"
-status = "partial"
+# Every request of the runner has an action, run on the lab host through rpc, except account_password: coolify-rs is the
+# console, so the console's own accounts are not ported.
+status = "verified"
 deployer.paths = ["bin/console-runner.py"]
 deployer.symbols = ["main", "run_read", "run_write", "take", "describe", "purge", "capture", "capture_json"]
 rust = ["crates/coolify-dbhost/src/protocol.rs", "apps/coolify-dbhost/src/rpc.rs"]
@@ -55,10 +57,16 @@ rust = [
 [[component]]
 id = "deploy"
 title = "Running the modules in order, the summary, status and recover"
-status = "planned"
+# Run on the lab host: setup through rpc, `deploy <component>`, `status`, and a recovery onto a second server from a
+# copy of the backup directory, refused once the server is a database host. The summary is the host's Overview page in
+# coolify-rs; `deploy plan` is `capacity`.
+status = "verified"
 deployer.paths = ["deploy.sh"]
 deployer.symbols = ["run", "deploy_all", "show_summary", "status", "recover"]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/modules.rs", "apps/coolify-dbhost/src/recover.rs", "apps/coolify-dbhost/src/status.rs",
+  "apps/coolify-dbhost/src/job.rs", "apps/coolify-dbhost/src/main.rs",
+]
 
 [[component]]
 id = "capacity"
@@ -126,8 +134,8 @@ rust = ["crates/coolify-dbhost/src/firewall.rs", "apps/coolify-dbhost/src/firewa
 [[component]]
 id = "module.mysql"
 title = "Module 02 and the MySQL library: tools image, TLS, my.cnf, provisioning, procedures, projects"
-# drop_project_sql comes with deleting a project.
-status = "partial"
+# Run on the lab host, with drop_project_sql (deleting a project) and the restores.
+status = "verified"
 deployer.paths = [
   "scripts/02-managed-mysql.sh", "lib/mysql.sh", "compose/mysql/compose.yaml", "compose/mysql/compose.loopback.yaml",
   "compose/mysql/compose.public.yaml", "compose/mysql/procedures.sql", "compose/mysql/provision.sql.tmpl",
@@ -147,10 +155,9 @@ rust = [
 [[component]]
 id = "module.postgresql"
 title = "Module 03 and the PostgreSQL library: image, configuration, provisioning, projects, archiving, PITR"
-# Image, configuration, provisioning, projects, the dumps, the WAL archive, the physical backups, the window and the
-# test of a point in time (pg_pitr_dump), run on the lab host. The restores (pg_pitr_cluster, pg_restore_*) come with
-# db-restore.
-status = "partial"
+# Image, configuration, provisioning, projects, the dumps, the WAL archive, the physical backups, the window, the
+# test of a point in time (pg_pitr_dump) and the restores (pg_pitr_cluster, pg_restore_*), run on the lab host.
+status = "verified"
 deployer.paths = [
   "scripts/03-managed-postgresql.sh", "lib/postgresql.sh", "compose/postgresql/Dockerfile",
   "compose/postgresql/compose.yaml", "compose/postgresql/compose.loopback.yaml",
@@ -234,9 +241,9 @@ rust = [
 id = "restore"
 title = "db-restore: every part, point in time, copies, accounts, files, safety copies and undo"
 # Run on the lab host: every part, both engines to a point in time, beside and in place, the undo, the whole
-# PostgreSQL server, everything, and a restore started through rpc. The `files` part (restore_files) comes with the
-# recovery onto a new server.
-status = "partial"
+# PostgreSQL server, everything, a restore started through rpc, and the `files` part (restore_files) in the recovery
+# onto a new server.
+status = "verified"
 deployer.paths = ["bin/db-restore.sh"]
 deployer.symbols = [
   "select_run", "begin_safety", "end_safety", "safety_stream", "import_stream", "check_full", "extract_section",
@@ -246,8 +253,8 @@ deployer.symbols = [
   "import_postgresql_database", "restore_redis", "restore_files", "restore_one", "restore_everything",
 ]
 rust = [
-  "crates/coolify-dbhost/src/restore.rs", "apps/coolify-dbhost/src/restore.rs", "apps/coolify-dbhost/src/ops.rs",
-  "apps/coolify-dbhost/src/main.rs",
+  "crates/coolify-dbhost/src/restore.rs", "apps/coolify-dbhost/src/restore.rs", "apps/coolify-dbhost/src/recover.rs",
+  "apps/coolify-dbhost/src/ops.rs", "apps/coolify-dbhost/src/main.rs",
 ]
 
 [[component]]

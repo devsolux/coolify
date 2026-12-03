@@ -19,15 +19,17 @@ use crate::host::{Host, Output};
 use crate::log::Sink;
 
 /// The exit code of `restic cat config` for a repository that does not exist.
-const MISSING: i32 = 10;
+pub const MISSING: i32 = 10;
 /// ... and for a key that does not open it.
-const WRONG_KEY: i32 = 12;
+pub const WRONG_KEY: i32 = 12;
 
 /// Where restic writes and reads, and the data of one run.
 pub struct Restic<'a> {
     pub h: &'a dyn Host,
     pub c: &'a Config,
     pub log: &'a dyn Sink,
+    /// The file that holds the key: the server's backup key, or the copy a recovery was given.
+    key: String,
 }
 
 impl std::fmt::Debug for Restic<'_> {
@@ -80,7 +82,18 @@ pub type Command<'a> = (&'a str, &'a [&'a str]);
 
 impl<'a> Restic<'a> {
     pub fn new(h: &'a dyn Host, c: &'a Config, log: &'a dyn Sink) -> Self {
-        Self { h, c, log }
+        Self {
+            h,
+            c,
+            log,
+            key: BACKUP_KEY.to_owned(),
+        }
+    }
+
+    /// The same with the key in another file: a recovery reads the backups before the key is the server's.
+    pub fn with_key(mut self, path: &str) -> Self {
+        self.key = path.to_owned();
+        self
     }
 
     /// `ensure_restic`: a local copy of the image with the agent's label.
@@ -146,7 +159,7 @@ impl<'a> Restic<'a> {
             "--tmpfs",
             "/tmp",
             "--volume",
-            &format!("{BACKUP_KEY}:/run/backup.key:ro"),
+            &format!("{}:/run/backup.key:ro", self.key),
             "--volume",
             &format!("{BACKUP_CACHE}:/cache"),
             "--env",

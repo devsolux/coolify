@@ -1951,3 +1951,396 @@ async fn restores_exports_and_imports_go_through_the_admins() {
     );
     h.finish().await;
 }
+
+/// Recovery through the API: owners and admins only, the password for the start, the agent's checks by field, and
+/// the S3 secret and the backup key never written anywhere coolify-rs keeps.
+#[tokio::test]
+async fn a_recovery_lists_the_backups_in_s3_and_starts_with_the_password() {
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/preflight",
+            Some(json!({"server": "ready"})),
+        )
+        .await;
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "ready", &id).await["job"]["state"],
+        "succeeded"
+    );
+
+    let s3 = json!({
+        "BACKUP_S3_ENDPOINT": "https://s3.example.test",
+        "BACKUP_S3_BUCKET": "backups",
+        "BACKUP_S3_ACCESS_KEY_ID": "AKIAEXAMPLE",
+    });
+    let secrets = json!({
+        "BACKUP_S3_SECRET_ACCESS_KEY": "s3-very-secret",
+        "BACKUP_KEY": "key-very-secret",
+    });
+    let body = json!({"server": "ready", "values": s3, "secrets": secrets});
+    let r = bob
+        .send(
+            "POST",
+            "/ui/database-hosts/recover/runs",
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/recover/runs",
+            Some(json!({"server": "ready", "values": s3, "secrets": {"BACKUP_S3_SECRET_ACCESS_KEY": "s3-very-secret"}})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(r.json()["errors"]["BACKUP_KEY"][0], "Paste the backup key.");
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/recover/runs",
+            Some(json!({"server": "ready", "values": {"PUBLIC_HOST": "db.example.com"}, "secrets": secrets})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(
+        r.json()["errors"]["PUBLIC_HOST"][0]
+            .as_str()
+            .unwrap()
+            .contains("comes from the backup")
+    );
+
+    let list = r#"[{"id":"m1","time":"2026-12-01T02:00:00Z","paths":["/manifest.json"],"tags":["run:20261201T020000Z","server:abc","manifest","complete"]}]"#;
+    server
+        .host
+        .answer("mktemp", 0, "/run/coolify-dbhost/key.AbCdEf12\n")
+        .answer_inner(" snapshots --json", 0, list);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/recover/runs",
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let run = &r.json()["runs"][0];
+    assert_eq!(
+        (
+            run["run"].as_str(),
+            run["status"].as_str(),
+            run["server"].as_str(),
+            run["latest"].as_bool()
+        ),
+        (
+            Some("20261201T020000Z"),
+            Some("complete"),
+            Some("abc"),
+            Some(true)
+        )
+    );
+    // The key's copy is gone, and nothing about the read is kept.
+    assert!(
+        server
+            .host
+            .content("/run/coolify-dbhost/key.AbCdEf12")
+            .is_none()
+    );
+    assert_eq!(
+        alice
+            .send("GET", "/ui/database-hosts/ready/status", None)
+            .await
+            .json()["host"],
+        Value::Null
+    );
+
+    let start = json!({
+        "server": "ready",
+        "values": s3,
+        "secrets": secrets,
+        "run": "20261201T020000Z",
+        "password": common::PASSWORD,
+    });
+    let r = bob
+        .send("POST", "/ui/database-hosts/recover", Some(start.clone()))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let mut wrong = start.clone();
+    wrong["password"] = json!("wrong");
+    let r = alice
+        .send("POST", "/ui/database-hosts/recover", Some(wrong))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["password"][0],
+        "The provided password is incorrect."
+    );
+    let r = alice
+        .send("POST", "/ui/database-hosts/recover", Some(start.clone()))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    assert!(!r.body.contains("very-secret"));
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "recover");
+    assert_eq!(job["summary"]["run"], "20261201T020000Z");
+    assert_eq!(
+        job["summary"]["secrets"],
+        json!(["BACKUP_KEY", "BACKUP_S3_SECRET_ACCESS_KEY"])
+    );
+    let id = job["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert!(!task.to_string().contains("very-secret"), "{task:#}");
+    let stored: String = sqlx::query_scalar(
+        "SELECT string_agg(t::text, '') FROM (SELECT j::text AS t FROM coolify_rs_dbhosts.jobs j \
+         UNION ALL SELECT l::text FROM coolify_rs_dbhosts.job_lines l \
+         UNION ALL SELECT h::text FROM coolify_rs_dbhosts.hosts h) s",
+    )
+    .fetch_one(h.tdb.db.pool())
+    .await
+    .unwrap();
+    assert!(!stored.contains("very-secret"));
+    // The fake bucket cannot be listed: the server check stops the recovery before it changes anything, and the
+    // recovery can start again.
+    assert_eq!(task["job"]["state"], "failed", "{task:#}");
+    assert!(
+        task["lines"].as_array().unwrap().iter().any(|l| l["msg"]
+            .as_str()
+            .unwrap()
+            .starts_with("listing the bucket failed")),
+        "{task:#}"
+    );
+    host_becomes(&alice, "ready", "error").await;
+    let r = alice
+        .send("POST", "/ui/database-hosts/recover", Some(start))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    finished(&alice, "ready", &id).await;
+    h.finish().await;
+}
+
+/// Update Agent and removal: owners and admins only; a host whose agent is outdated waits for the update; a removal
+/// needs the password and the server's name, and leaves coolify-rs without the host.
+#[tokio::test]
+async fn an_outdated_agent_is_updated_and_a_host_is_removed() {
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    lab_ready(&alice).await;
+    let r = alice
+        .send("GET", "/ui/database-hosts/ready/overview", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+
+    let r = bob
+        .send("POST", "/ui/database-hosts/ready/agent/update", None)
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+
+    // What a coolify-rs upgrade leaves: the host runs the agent the previous coolify-rs installed.
+    coolify_dbhost_control::records::set_agent(&h.tdb.db, 900, &"0".repeat(64))
+        .await
+        .unwrap();
+    let list = bob.send("GET", "/ui/database-hosts", None).await.json();
+    assert_eq!(list["hosts"][0]["state"], "agent_mismatch");
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/harden", None)
+        .await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(
+        r.json()["message"],
+        coolify_dbhost_control::service::AGENT_MISMATCH
+    );
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/overview", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let overview = r.json();
+    assert_eq!(overview["live"], false);
+    assert_eq!(
+        overview["error"],
+        coolify_dbhost_control::service::AGENT_MISMATCH
+    );
+    assert_eq!(overview["host"]["state"], "agent_mismatch");
+
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/agent/update", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    host_becomes(&alice, "ready", "ready").await;
+    assert_eq!(
+        std::fs::read(server.agent_path()).unwrap(),
+        coolify_dbhost_control::testing::BUILD
+    );
+
+    let remove = json!({
+        "password": common::PASSWORD,
+        "confirm": "db-01",
+        "stop_timers": true,
+        "remove_agent": true,
+    });
+    let r = bob
+        .send("DELETE", "/ui/database-hosts/ready", Some(remove.clone()))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    for (key, value, field) in [
+        ("password", json!("wrong"), "password"),
+        ("confirm", json!("db-02"), "confirm"),
+        ("confirm", Value::Null, "confirm"),
+        ("stop_timers", json!(false), "stop_timers"),
+    ] {
+        let mut body = remove.clone();
+        body[key] = value;
+        let r = alice
+            .send("DELETE", "/ui/database-hosts/ready", Some(body))
+            .await;
+        assert_eq!(r.status, 422, "{key}: {}", r.body);
+        assert!(r.json()["errors"][field].is_array(), "{key}: {}", r.body);
+    }
+    let r = alice
+        .send("DELETE", "/ui/database-hosts/ready", Some(remove))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    let mut status = Value::Null;
+    for _ in 0..200 {
+        status = alice
+            .send("GET", "/ui/database-hosts/ready/status", None)
+            .await
+            .json();
+        if status["host"].is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(status["host"], Value::Null);
+    assert_eq!(
+        alice.send("GET", "/ui/database-hosts", None).await.json()["hosts"],
+        json!([])
+    );
+    assert!(!guard::is_database_host(&h.tdb.db, 900).await.unwrap());
+    assert!(!server.agent_path().exists());
+    let task = alice
+        .send("GET", &format!("/ui/database-hosts/ready/jobs/{id}"), None)
+        .await
+        .json();
+    assert!(
+        task["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["msg"] == "coolify-rs deleted the agent from the server"),
+        "{task:#}"
+    );
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/agent/update", None)
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    // The server still is a database host: the check installs the agent again, and the setup says why it stops.
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/preflight",
+            Some(json!({"server": "ready"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    finished(&alice, "ready", &id).await;
+    let r = alice
+        .send("GET", "/ui/database-hosts/setup?server=ready", None)
+        .await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert!(
+        r.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("is not added again")
+    );
+    h.finish().await;
+}
+
+/// A host whose server is gone, or whose setup failed, is forgotten without the server: nothing on it changes, and the
+/// audit log keeps who did it. Not while a task changes the host.
+#[tokio::test]
+async fn a_host_is_forgotten_without_its_server() {
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    let db = &h.tdb.db;
+    coolify_dbhost_control::schema::migrate(db).await.unwrap();
+    coolify_dbhost_control::records::begin_enrollment(db, "lost", 900, 1, Some(1), &json!({}))
+        .await
+        .unwrap()
+        .unwrap();
+    let forget = json!({"password": common::PASSWORD, "confirm": "db-01", "forget": true});
+
+    let r = alice
+        .send("DELETE", "/ui/database-hosts/ready", Some(forget.clone()))
+        .await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(
+        r.json()["message"],
+        "A task is changing this database host. Wait until it has ended."
+    );
+    coolify_dbhost_control::records::move_host(db, 900, &["enrolling"], "error")
+        .await
+        .unwrap();
+    let r = bob
+        .send("DELETE", "/ui/database-hosts/ready", Some(forget.clone()))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let mut both = forget.clone();
+    both["stop_timers"] = json!(true);
+    let r = alice
+        .send("DELETE", "/ui/database-hosts/ready", Some(both))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["forget"].is_array());
+    let mut wrong = forget.clone();
+    wrong["confirm"] = json!("db-1");
+    let r = alice
+        .send("DELETE", "/ui/database-hosts/ready", Some(wrong))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+
+    let r = alice
+        .send("DELETE", "/ui/database-hosts/ready", Some(forget))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["forgotten"], true);
+    assert_eq!(
+        alice
+            .send("GET", "/ui/database-hosts/ready/status", None)
+            .await
+            .json()["host"],
+        Value::Null
+    );
+    assert!(!guard::is_database_host(db, 900).await.unwrap());
+    let audit: (String, String, String) = sqlx::query_as(
+        "SELECT action, target, outcome FROM coolify_rs_dbhosts.audit WHERE server_id = 900 ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(audit, ("forget".into(), "lost".into(), "ok".into()));
+    // Nothing went to the server.
+    assert!(
+        server.ops.lock().unwrap().is_empty(),
+        "{:?}",
+        server.ops.lock().unwrap()
+    );
+    h.finish().await;
+}

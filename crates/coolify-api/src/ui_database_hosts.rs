@@ -23,6 +23,19 @@
 //!   host, checked by the agent with the server's hardware: 422 with per-field errors, or the capacity plan.
 //! - `POST /ui/database-hosts` `{server, values, secrets, password}` (owners and admins, password): enrolls the
 //!   server. 202 with the task.
+//! - `POST /ui/database-hosts/recover/runs` `{server, values, secrets}` (owners and admins): the backups in S3 that a
+//!   recovery onto a checked server can start from. The S3 secret and the backup key go to the agent with this read
+//!   and are not kept.
+//! - `POST /ui/database-hosts/recover` `{server, values, secrets, run, password}` (owners and admins, password):
+//!   recovers a lost host onto a new server from its backups in S3. The backup key reaches the host once, in the
+//!   task, and coolify-rs keeps no copy. 202 with the task.
+//! - `POST /ui/database-hosts/{server}/agent/update` (owners and admins): installs the agent this coolify-rs ships
+//!   and runs every component with it. 202 with the task.
+//! - `DELETE /ui/database-hosts/{server}` `{password, confirm, stop_timers, remove_agent}` (owners and admins,
+//!   password, the server's name typed): coolify-rs stops managing the host. Its databases keep running; the timers
+//!   and the agent stay unless they are asked to go. 202 with the task.
+//!   With `forget`, coolify-rs forgets the host without reaching the server, for a server that is gone or whose setup
+//!   failed: nothing on the server changes. 200.
 //! - `GET /ui/database-hosts/{server}/overview`, `/capacity`, `/settings`, `/firewall`: what the agent reads now,
 //!   or the last read with its age when the host cannot be reached. Secrets are only "set" or not.
 //! - `POST /ui/database-hosts/{server}/settings/check` `{values, remove, secrets}` and `PATCH .../settings`
@@ -88,6 +101,13 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/database-hosts/setup", get(setup))
         .route("/ui/database-hosts/check", post(enroll_check))
         .route("/ui/database-hosts", post(enroll))
+        .route("/ui/database-hosts/recover/runs", post(recover_runs))
+        .route("/ui/database-hosts/recover", post(recover))
+        .route("/ui/database-hosts/{server}", axum::routing::delete(remove))
+        .route(
+            "/ui/database-hosts/{server}/agent/update",
+            post(agent_update),
+        )
         .route("/ui/database-hosts/{server}/overview", get(overview))
         .route("/ui/database-hosts/{server}/capacity", get(capacity))
         .route(
@@ -268,9 +288,13 @@ async fn nav(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) 
 }
 
 async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
-    let db = hosts(&state)?.db();
+    let dbhosts = hosts(&state)?;
     let mut out = Vec::new();
-    for host in records::hosts(db, ctx.team_id).await.map_err(internal)? {
+    for host in records::hosts(dbhosts.db(), ctx.team_id)
+        .await
+        .map_err(internal)?
+    {
+        let host = dbhosts.check_agent(host).await.map_err(internal)?;
         let Some(row) = coolify_db::servers::find_by_id(&state.db, host.server_id).await? else {
             continue;
         };
@@ -361,9 +385,13 @@ async fn status(
 ) -> ApiResult {
     let db = hosts(&state)?.db();
     let row = server(&state, &ctx, &uuid).await?;
-    let host = records::host_for_server(db, row.id)
+    let host = match records::host_for_server(db, row.id)
         .await
-        .map_err(internal)?;
+        .map_err(internal)?
+    {
+        Some(host) => Some(hosts(&state)?.check_agent(host).await.map_err(internal)?),
+        None => None,
+    };
     let enrolled = crate::database_hosts::enrolled(&state).await?;
     let reasons =
         eligibility::reasons(&crate::database_hosts::candidate(&state, &row, &enrolled).await?);
@@ -493,22 +521,29 @@ fn call_error(e: CallError) -> ApiError {
 
 /// The server's database host; 404 when it has none.
 async fn host_of(dbhosts: &DbHosts, row: &ServerRow) -> Result<Host, ApiError> {
-    records::host_for_server(dbhosts.db(), row.id)
+    let host = records::host_for_server(dbhosts.db(), row.id)
         .await
         .map_err(internal)?
-        .ok_or_else(|| message(StatusCode::NOT_FOUND, "This server is not a database host."))
+        .ok_or_else(|| message(StatusCode::NOT_FOUND, "This server is not a database host."))?;
+    dbhosts.check_agent(host).await.map_err(internal)
 }
 
-/// A host that is set up: changes wait until enrollment succeeded.
+/// A host that is set up: changes wait until enrollment or a recovery succeeded, and while the agent is outdated,
+/// updated or the host is removed.
 fn set_up(host: &Host) -> Result<(), ApiError> {
-    if host.state == host_state::READY || host.state == host_state::DEGRADED {
-        Ok(())
-    } else {
-        Err(message(
-            StatusCode::CONFLICT,
-            "This database host is not set up yet. Finish its setup first.",
-        ))
-    }
+    let why = match host.state.as_str() {
+        host_state::READY | host_state::DEGRADED => return Ok(()),
+        host_state::AGENT_MISMATCH => coolify_dbhost_control::service::AGENT_MISMATCH,
+        host_state::UPDATING => {
+            "The agent is being updated. Try again once the update has finished."
+        }
+        host_state::REMOVING => "This database host is being removed.",
+        host_state::RECOVERING => {
+            "This database host is being recovered. Try again once the recovery has finished."
+        }
+        _ => "This database host is not set up yet. Finish its setup first.",
+    };
+    Err(message(StatusCode::CONFLICT, why))
 }
 
 /// The settings a form sends. Secrets travel apart from the values; an empty secret means "keep".
@@ -947,6 +982,211 @@ async fn firewall_deny(
     Ok(accepted(json!({ "job": job })))
 }
 
+/// What the Recover page sends: the S3 settings, the S3 secret and the backup key, and the backup to start from.
+#[derive(Deserialize)]
+struct RecoverInput {
+    #[serde(default)]
+    server: String,
+    #[serde(default)]
+    values: Map<String, Value>,
+    #[serde(default)]
+    secrets: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    run: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+impl RecoverInput {
+    fn args(&self) -> Map<String, Value> {
+        let mut args = Map::new();
+        args.insert("values".into(), Value::Object(self.values.clone()));
+        args.insert("from".into(), json!("s3"));
+        if let Some(run) = self.run.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            args.insert("run".into(), json!(run));
+        }
+        args
+    }
+
+    fn secrets(&self) -> Secrets {
+        let mut out = Secrets::default();
+        for (k, v) in &self.secrets {
+            if !v.trim().is_empty() {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        out
+    }
+
+    /// What the Activity page shows: the S3 settings, the backup, and the names of the secrets.
+    fn summary(&self) -> Value {
+        let secrets = self.secrets();
+        json!({
+            "values": self.values,
+            "run": self.run,
+            "secrets": secrets.keys().collect::<Vec<_>>(),
+        })
+    }
+
+    fn request(&self, action: Action) -> Request {
+        let mut request = Request::new(new_id(), action);
+        request.args = self.args();
+        request.secrets = self.secrets();
+        request
+    }
+}
+
+async fn recover_runs(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Json(input): Json<RecoverInput>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &input.server).await?;
+    enrollable(&state, dbhosts, &row).await?;
+    let answer = dbhosts
+        .read(row.id, &input.request(Action::RecoverRuns))
+        .await
+        .map_err(call_error)?;
+    Ok(ok(answer).into_response())
+}
+
+async fn recover(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    meta: Meta,
+    Json(input): Json<RecoverInput>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &input.server).await?;
+    if !crate::ui::password_confirmed(&state, ctx.user_id, input.password.as_deref()).await? {
+        return Err(invalid(&[(
+            Some("password".into()),
+            "The provided password is incorrect.".into(),
+        )]));
+    }
+    enrollable(&state, dbhosts, &row).await?;
+    let mut task = Task::new(Action::Recover);
+    let request = input.request(Action::Recover);
+    task.args = request.args;
+    task.secrets = request.secrets;
+    task.summary = input.summary();
+    let job = dbhosts
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+async fn agent_update(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    meta: Meta,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &uuid).await?;
+    let host = host_of(dbhosts, &row).await?;
+    if ![
+        host_state::READY,
+        host_state::DEGRADED,
+        host_state::AGENT_MISMATCH,
+    ]
+    .contains(&host.state.as_str())
+    {
+        set_up(&host)?;
+    }
+    let job = dbhosts
+        .start(&actor(&ctx, meta), row.id, Task::new(Action::AgentUpdate))
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+#[derive(Deserialize)]
+struct RemoveInput {
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    confirm: Option<String>,
+    #[serde(default)]
+    stop_timers: bool,
+    #[serde(default)]
+    remove_agent: bool,
+    /// Without the server: coolify-rs forgets the host and changes nothing on it.
+    #[serde(default)]
+    forget: bool,
+}
+
+async fn remove(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    meta: Meta,
+    Json(input): Json<RemoveInput>,
+) -> ApiResult {
+    let dbhosts = hosts(&state)?;
+    team_admin(&ctx)?;
+    let row = server(&state, &ctx, &uuid).await?;
+    let host = host_of(dbhosts, &row).await?;
+    if !crate::ui::password_confirmed(&state, ctx.user_id, input.password.as_deref()).await? {
+        return Err(invalid(&[(
+            Some("password".into()),
+            "The provided password is incorrect.".into(),
+        )]));
+    }
+    let name = text(&row, "name");
+    let name = name.as_str().unwrap_or_default();
+    if name.is_empty() || input.confirm.as_deref() != Some(name) {
+        return Err(invalid(&[(
+            Some("confirm".into()),
+            "Type the server's name to confirm.".into(),
+        )]));
+    }
+    if input.forget {
+        if input.stop_timers || input.remove_agent {
+            return Err(invalid(&[(
+                Some("forget".into()),
+                "Without the server, nothing on it changes: its timers and its agent stay.".into(),
+            )]));
+        }
+        dbhosts
+            .forget(&actor(&ctx, meta), row.id)
+            .await
+            .map_err(start_error)?;
+        return Ok(ok(json!({ "forgotten": true })).into_response());
+    }
+    if input.remove_agent && !input.stop_timers {
+        return Err(invalid(&[(
+            Some("stop_timers".into()),
+            "The timers run the agent: removing the agent stops them too.".into(),
+        )]));
+    }
+    if ![
+        host_state::READY,
+        host_state::DEGRADED,
+        host_state::AGENT_MISMATCH,
+    ]
+    .contains(&host.state.as_str())
+    {
+        set_up(&host)?;
+    }
+    let mut task = Task::new(Action::Remove);
+    task.args
+        .insert("stop_timers".into(), json!(input.stop_timers));
+    task.args
+        .insert("remove_agent".into(), json!(input.remove_agent));
+    task.summary = json!({ "stop_timers": input.stop_timers, "remove_agent": input.remove_agent });
+    let job = dbhosts
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
 async fn form(State(state): State<AppState>) -> ApiResult {
     hosts(&state)?;
     let groups: Vec<Value> = coolify_dbhost::form::Group::ALL
@@ -979,6 +1219,14 @@ async fn setup(
         .read(row.id, &Request::new(new_id(), Action::Settings))
         .await
         .map_err(call_error)?;
+    // A host removed from coolify-rs is still one on the server: it is not set up again.
+    if current["enrolled"] == true {
+        return Err(message(
+            StatusCode::CONFLICT,
+            "This server is already a database host. A host removed from coolify-rs is not added again: recover its \
+             backups onto a new server instead.",
+        ));
+    }
     let facts: coolify_dbhost::config::HostFacts =
         serde_json::from_value(current["facts"].clone()).map_err(internal)?;
     let available: Vec<Module> =

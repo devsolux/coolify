@@ -112,6 +112,15 @@ pub enum Action {
     MaintenanceRun,
     /// Sends a test message to the alert receiver.
     AlertTest,
+    /// The backups a recovery onto this new server can start from, read with the S3 settings and the key in the
+    /// request. Changes nothing.
+    RecoverRuns,
+    /// Recovers a lost database host onto this new server from its backups.
+    Recover,
+    /// Runs every setup component with the agent coolify-rs just installed.
+    AgentUpdate,
+    /// coolify-rs stops managing the host: its containers and data stay; the timers and the agent go if asked.
+    Remove,
 }
 
 /// How an action answers.
@@ -169,6 +178,10 @@ impl Action {
         Action::Watchdog,
         Action::MaintenanceRun,
         Action::AlertTest,
+        Action::RecoverRuns,
+        Action::Recover,
+        Action::AgentUpdate,
+        Action::Remove,
     ];
 
     pub fn kind(self) -> Kind {
@@ -186,7 +199,8 @@ impl Action {
             | Action::Backups
             | Action::BackupShow
             | Action::Pitr
-            | Action::Watchdog => Kind::Read,
+            | Action::Watchdog
+            | Action::RecoverRuns => Kind::Read,
             Action::JobFollow => Kind::Stream,
             Action::ExportRead => Kind::Download,
             Action::Preflight
@@ -212,7 +226,10 @@ impl Action {
             | Action::DatabaseExport
             | Action::DatabaseImport
             | Action::MaintenanceRun
-            | Action::AlertTest => Kind::Write,
+            | Action::AlertTest
+            | Action::Recover
+            | Action::AgentUpdate
+            | Action::Remove => Kind::Write,
         }
     }
 
@@ -258,6 +275,10 @@ impl Action {
             Action::Watchdog => "watchdog",
             Action::MaintenanceRun => "maintenance_run",
             Action::AlertTest => "alert_test",
+            Action::RecoverRuns => "recover_runs",
+            Action::Recover => "recover",
+            Action::AgentUpdate => "agent_update",
+            Action::Remove => "remove",
         }
     }
 

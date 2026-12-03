@@ -179,9 +179,12 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   and the Docker cleanup keeps its volumes, its networks and every image a tag names. The refusal names the reason, and it holds even after the
   feature is switched off. Coolify allows all of these.
 - **Database hosts, this release:** the agent sets up the server, its firewall, the managed MySQL and PostgreSQL, a
-  Redis per project, the backups, the health checks with their alerts, and the maintenance window. A host cannot yet
-  be recovered onto a new server from S3, have its agent updated from the web UI other than by the server check, or be
-  removed. The New Database Host page has no way yet to fill the S3 settings from one of the team's S3 storages.
+  Redis per project, the backups, the health checks with their alerts, and the maintenance window; a lost host is
+  recovered onto a new server, the agent is updated from the host's Overview, and a host is removed with its databases
+  left running. A removed host is not added to coolify-rs again: its backups are recovered onto a new server instead.
+  The server name typed to confirm a removal is checked by coolify-rs, not by the agent, which does not know it. Data
+  on a database-deployer server is moved by hand, as the guide in DATABASE_HOSTS.md describes. The New Database Host
+  and Recover Database Host pages have no way yet to fill the S3 settings from one of the team's S3 storages.
 - **Database hosts, compared with database-deployer** (whose behaviour the agent ports): the backup key is never shown
   in the web UI; it is copied over SSH, and **I Have Saved It** ends the reminder. The test restore signs in to its
   scratch PostgreSQL and MySQL containers without a password, as they have no network. A PostgreSQL database whose name

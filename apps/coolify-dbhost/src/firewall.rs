@@ -183,6 +183,48 @@ pub fn list(host: &dyn Host, c: &Config) -> Vec<Published> {
     published(&ps, c, &custom(host))
 }
 
+/// The ports every container is set to publish, running or stopped (a stopped one publishes them again when it
+/// starts), from their `HostConfig.PortBindings`. Unlike [`list`], a failure of Docker is an error, not an empty list.
+/// A binding without a host address is on every address, so it counts as published beyond this server.
+pub fn configured(host: &dyn Host, c: &Config) -> io::Result<Vec<Published>> {
+    let ids = host
+        .must("docker", &["ps", "--all", "--quiet", "--no-trunc"])?
+        .stdout;
+    let ids: Vec<&str> = ids
+        .split_whitespace()
+        .filter(|id| id.bytes().all(|b| b.is_ascii_hexdigit()))
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut args = vec![
+        "inspect",
+        "--format",
+        "{{.Name}}\t{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}:{{.HostPort}}->{{$p}}, {{end}}{{end}}",
+    ];
+    args.extend(ids);
+    let out = host.must("docker", &args)?.stdout;
+    // As `docker ps` prints them: the name without its slash, and an address for a binding on every address.
+    let text: String = out
+        .lines()
+        .map(|l| {
+            let l = l.trim_start_matches('/');
+            let (name, ports) = l.split_once('\t').unwrap_or((l, ""));
+            let ports: Vec<String> = ports
+                .split(',')
+                .map(str::trim)
+                .filter(|e| !e.is_empty())
+                .map(|e| match e.strip_prefix(':') {
+                    Some(rest) => format!("0.0.0.0:{rest}"),
+                    None => e.to_owned(),
+                })
+                .collect();
+            format!("{name}\t{}\n", ports.join(", "))
+        })
+        .collect();
+    Ok(published(&text, c, &custom(host)))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {

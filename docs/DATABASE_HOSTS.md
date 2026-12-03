@@ -9,7 +9,9 @@ its settings and firewall changed from the web UI. The agent sets up the managed
 a Redis per project, with the projects' databases and accounts, and backs them up to the server and to S3, with a
 nightly backup and a weekly check. It restores any part of a backup, or a database to a point in time, in place or
 beside the original, and exports and imports single databases. It checks the host's health every five minutes,
-alerts a webhook about problems and their recovery, and runs a weekly maintenance window.
+alerts a webhook about problems and their recovery, and runs a weekly maintenance window. A lost host is recovered
+onto a new server from its backups, the agent is updated from the host's Overview, and a host can be removed while its
+databases keep running.
 
 ## Switching it on
 
@@ -383,6 +385,109 @@ waiting** with **Apply Now** for MySQL, for PostgreSQL, and once for every Redis
 component again and restarts now (the component with `apply_now`). `coolify-dbhost deploy … --apply-now` does the
 same on the server. **Run Again** in Settings runs a component without restarting, so its restart still waits.
 
+## Recovering a lost host
+
+When a host's server is lost, **Recover Database Host** (on Database Hosts, or **Recover Here** on a new server's
+Database Host tab) brings it back on a new, empty server from its backups in S3. Owners and admins only. The page has
+six steps, and nothing on the new server changes before the last one:
+
+1. **Server**: a server that qualifies for a new host (see [Which servers qualify](#which-servers-qualify)). It must
+   hold no MySQL or PostgreSQL data.
+2. **Check**: the server check, which installs the agent.
+3. **Backups in S3**: the lost host's S3 settings (endpoint, region, bucket, folder, access key and secret key) and
+   its backup key, the one line of `backup.key` you saved. The agent fetches the backup program if it has to, and
+   reads the list of backups with them (`recover_runs`). A wrong key says so at the field, as does a folder without
+   backups or an endpoint the server cannot reach. The key's copy for the read lives in `/run` and is removed after it.
+4. **Choose Backup**: the backups, newest first, without safety copies. The newest complete one is chosen. A backup
+   without its files part (keys, certificates, settings) cannot be chosen.
+5. **Review**: what the recovery does, and your password.
+6. **Recover**: the task (`recover`) and its log.
+
+The recovery:
+
+1. writes the S3 settings and the key, and checks and hardens the server as a setup does;
+2. restores the lost host's files from the backup: `/etc/coolify-dbhost` with its `host.env`, the certificates, the
+   projects' registries and passwords, and the Docker registry logins. The lost host's settings become this server's.
+   The S3 settings you entered win over the restored ones, and coolify-rs's address is added to the SSH and fail2ban
+   allowances;
+3. hardens the server again with the restored settings;
+4. starts MySQL and Redis. PostgreSQL starts from its physical backup (pgBackRest), to the end of the WAL archive when
+   the backup is the newest and to the backup's time otherwise;
+5. restores the backup's parts: the MySQL server with its accounts, the PostgreSQL databases the physical backup did not
+   bring, and every Redis;
+6. runs MySQL and PostgreSQL again for the projects, then the backups and the health checks.
+
+A recovery that stops keeps its place in `/var/lib/coolify-dbhost/recover-in-progress`: **Recover Again** goes on
+from the same backup, and does not overwrite the restored settings with the ones you entered. Once it has succeeded,
+the host is Ready, and a second recovery onto it is refused.
+
+The new server takes over the lost host's public host name (`PUBLIC_HOST`) and its certificates. Point the name at the
+new server's address, and keep the lost server off: two hosts would back up into the same place. Then forget the lost
+host in coolify-rs (see [Removing a host](#removing-a-host)).
+
+The S3 secret and the backup key travel to the server in the request, as every secret does. coolify-rs does not store
+them, and the task's summary names only the secrets that were sent.
+
+On the server, as root, `coolify-dbhost recover [RUN] [--from s3|server] [--skip-hardening] [--yes]` runs the same
+recovery. `host.env` (with at least the S3 settings) and the backup key in `/etc/coolify-dbhost/backup.key` must be in
+place first. `--from server` recovers from a copy of the lost server's backup directory (`BACKUP_DIR`, by default
+`/var/backups/coolify-dbhost`) instead of S3. The agent lab recovers that way.
+
+## Updating the agent
+
+Each coolify-rs carries its own builds of the agent and remembers which one it installed on each host. After an
+upgrade of coolify-rs, a host whose agent is another build shows **Agent outdated**. Its pages wait: only the tasks,
+their logs and the agent's own information still work, and the Overview shows what was read last. **Update Agent** on
+the Overview (owners and admins) installs the build this coolify-rs ships, with its SHA-256 checked on the server, and
+runs every component with it (`agent_update`). The databases keep running. A restart that a component needs waits for
+the maintenance window, as with **Run Again**.
+
+## Removing a host
+
+**Remove Database Host**, at the bottom of the host's Settings (owners and admins), stops coolify-rs from managing the
+server. It asks for the server's name and your password, and runs a task (`remove`) on the server:
+
+- the databases keep running, with their data, accounts and certificates;
+- by default the timers keep running too: the host goes on backing itself up, checking its health and holding its
+  maintenance window, and the agent stays for them and for its command line;
+- **Stop the Timers** stops the backups, the health checks and the maintenance window;
+- **Also Remove the Agent** stops the timers and removes the agent's units and the port guard. coolify-rs deletes the
+  agent itself once it has read the end of the task. It is refused while a container publishes a port beyond the
+  server, because only the port guard keeps that port closed to everyone but its allowed sources.
+
+When the task has succeeded, coolify-rs forgets the host and what it read from it. The tasks stay in Activity until
+they expire. The server is an ordinary server in coolify-rs again: the guards no longer hold, so it can be deleted, or
+take resources. Its databases still listen on their ports.
+
+**Forget Host** is for a server that is gone for good, as after a recovery, or for a host whose setup
+failed: coolify-rs drops its records of the host without reaching the server, and the audit log keeps who did it. It
+asks for the server's name and your password, and is refused while a task changes the host. A host whose setup failed
+offers only this.
+
+A removed host is not added again: the server check passes, but its setup is refused, because the server still is a
+database host. To manage its databases in coolify-rs again, recover its backups onto a new server.
+
+## Moving data from a database-deployer server
+
+coolify-rs does not take over a server that database-deployer set up. Its projects move to a new database host one at
+a time, by export and import, with a short downtime for each project. The old server keeps running until the last
+project has moved.
+
+1. Set up a new database host in coolify-rs, with the engines the old server runs.
+2. For each project:
+   1. Create the project on the new host (**New Project** on Databases), with the same engines, tenant prefix,
+      extensions and Redis memory as on the old server.
+   2. Put the applications that use the project into maintenance mode, so nothing writes to the old database.
+   3. On the old server, as root, export the project's database: `db-project export NAME --engine ENGINE`. It writes
+      the dump into the old server's exports directory, and prints its path.
+   4. Copy the dump off the old server, for example with `scp`.
+   5. On the new host's Databases page, choose **Import…** on the project's database, upload the dump, and type the
+      database's name to confirm. The import takes a safety copy first.
+   6. Run **Test** on the project, then point the applications at the new host's connection details (**Connection**)
+      and end their maintenance mode.
+   7. Redis caches start empty. A durable Redis moves as its applications fill it again.
+3. When every project has moved, run a backup on the new host, check it, and only then switch off the old server.
+
 ## Connecting applications
 
 **Connection** shows a project's details: the public host and port when other servers may connect (only from the
@@ -419,13 +524,16 @@ The server menu's **Database Host** has, for a host:
 - **Restore**: see [Restore](#restore).
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
   it says it is set, and can be replaced or removed. As you type, the agent says which components a save runs again.
-  **Save** runs them as one task (`settings_set`). **Run Again** runs one component with the saved settings.
+  **Save** runs them as one task (`settings_set`). **Run Again** runs one component with the saved settings. At the bottom, **Remove Database Host** and **Forget Host** (see
+  [Removing a host](#removing-a-host)).
 - **Firewall**: the port guard for IPv4 and IPv6, who may reach each engine (changed in Settings), the rules added
   here, and every port a container publishes with who can reach it. **Add Rule** opens a published port to a list of
   addresses or networks; **Close Port** removes its rules. Both are tasks.
 - **Activity**: every task with its log.
 
-Members see these pages; owners and admins change them. coolify-rs stores every reading. When the server cannot be
+Outside Ready and Degraded the pages wait, and the Overview says why: the setup or a recovery is running, the agent
+is being updated (**Update Agent** when it is outdated), or the host is being removed. Members see these pages; owners
+and admins change them. coolify-rs stores every reading. When the server cannot be
 reached, the pages show the last reading and its age, and nothing can be changed.
 
 ## The port guard
@@ -456,10 +564,12 @@ An operator with SSH access can use the agent directly, as root:
 | `coolify-dbhost project import NAME FILE\|- [--engine E] [--yes]` | Loads a dump into the project's database (or one of its tenant prefix), after a safety copy. |
 | `coolify-dbhost restore ITEM [--run RUN] [--from server\|s3] [--as NEW] [--until TIME\|latest] [--with-accounts] [--yes]` | A restore, as in [Restore](#restore). `ITEM` is `managed-mysql`, `managed-mysql/DB`, `managed-postgresql`, `managed-postgresql/DB` or `redis/NAME`. Shows the review and asks for the confirmation unless `--yes`. |
 | `coolify-dbhost restore --everything [--run RUN] [--from server\|s3] [--yes]` | Every part of a backup. |
+| `coolify-dbhost recover [RUN] [--from s3\|server] [--skip-hardening] [--yes]` | Recovers a lost host onto this new server, as in [Recovering a lost host](#recovering-a-lost-host). `host.env` and the backup key must be in place. Asks for the word `recover` unless `--yes`. |
 | `coolify-dbhost backup run`, `sync`, `free-space` | A backup now; a copy of the server's backups to S3; old backups removed until enough of the disk is free. |
 | `coolify-dbhost backup list [--json]`, `show [RUN\|latest] [--json]`, `pitr [--json]` | The backups, one backup's parts, and the restorable periods. |
 | `coolify-dbhost backup verify [RUN]` | The check and the test restore. |
 | `coolify-dbhost backup unpause` | Lets go of a Redis a stopped backup left paused (the backup unit runs it after every run). |
+| `coolify-dbhost status` | The host at a glance: the containers, the timers, the server certificates, the firewall, the projects, the restorable period, the newest backups, the restarts that wait and the health checks. Changes nothing. |
 | `coolify-dbhost capacity [--json]` | The memory and disk plan. |
 | `coolify-dbhost firewall list` | Published ports and who can reach them. |
 | `coolify-dbhost firewall allow PORT[/udp] SOURCE...`, `deny PORT[/udp]` | Opens or closes a published port. |
@@ -531,6 +641,10 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `GET /ui/database-hosts/setup?server=` | owners and admins | `{facts, available, client, profile, values}`: the starting values of step 3 |
 | `POST /ui/database-hosts/check` `{server, values, secrets}` | owners and admins | `{ok, changed, modules, resolved, capacity}`, or 422 with `errors` by key |
 | `POST /ui/database-hosts` `{server, values, secrets, password}` | owners and admins | 202 `{job}`. 422 for a wrong password or invalid settings, 409 when the server is a host already |
+| `POST /ui/database-hosts/recover/runs` `{server, values, secrets}` | owners and admins | `{runs: [{run, status, started, completed, server, files, latest}]}`, newest first. `values` are the five S3 settings; `secrets` hold `BACKUP_S3_SECRET_ACCESS_KEY` and `BACKUP_KEY`. 422 by field (a wrong key on `BACKUP_KEY`, no backups on `BACKUP_S3_PREFIX`), 409 when the server holds a host or its data |
+| `POST /ui/database-hosts/recover` `{server, values, secrets, run, password}` | owners and admins | 202 `{job}` (`recover`). 422 for a wrong password, 409 when the server is a host already |
+| `POST /ui/database-hosts/{server}/agent/update` | owners and admins | 202 `{job}` (`agent_update`). 409 while another task changes the host |
+| `DELETE /ui/database-hosts/{server}` `{password, confirm, stop_timers, remove_agent}` | owners and admins | 202 `{job}` (`remove`). 422 for a wrong password, unless `confirm` is the server's name, or on `stop_timers` when `remove_agent` comes without it. With `{password, confirm, forget: true}`: 200 `{forgotten: true}`, without reaching the server; 409 while a task changes the host |
 | `GET /ui/database-hosts/{server}/overview`, `/capacity`, `/settings`, `/firewall` | members | `{data, observed_at, live, error, host, admin}`. 404 for a server that is not a host, 502 when the server cannot be reached and nothing was read before |
 | `POST /ui/database-hosts/{server}/settings/check` `{values, remove, secrets}` | owners and admins | As `check`, for a change of a host |
 | `PATCH /ui/database-hosts/{server}/settings` `{values, remove, secrets}` | owners and admins | 202 `{job}` |
@@ -560,15 +674,16 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `POST /ui/database-hosts/{server}/imports/uploads` | owners and admins | Dropzone chunks of a dump (`.sql`, `.sql.gz`, `.gz`, `.dump`, `.pgdump`); the last one answers 201 `{upload, filename, size}` |
 | `POST /ui/database-hosts/{server}/databases/{project}/{engine}/import` `{database, upload, confirm}` | owners and admins | 202 `{job}` (`database_import`). 422 unless `confirm` is the database's name, or without an upload |
 
-A write to a host that is not Ready or Degraded answers 409. A write while the installed agent is not the build
-coolify-rs ships fails and asks to run the server check, which updates it. Secrets go to the agent apart from the
-other settings and are never stored or logged by coolify-rs.
+A write to a host that is not Ready or Degraded answers 409 with the reason: its setup or recovery, an update or a
+removal is running, or its agent is outdated. While the agent is outdated, reads other than the tasks answer with the
+last reading, or 409, until **Update Agent**. Secrets go to the agent apart from the other settings and are never
+stored or logged by coolify-rs.
 
 ## What coolify-rs stores
 
 The `coolify_rs_dbhosts` schema has five tables:
 
-- `hosts`: the enrollment;
+- `hosts`: the enrollment, the host's state, and the SHA-256 of the agent coolify-rs installed last;
 - `observations`: what coolify-rs last read from a host, without secrets (the connection details are never kept);
 - `jobs`: the task records, with the byte offset in the server's log that has been copied, and what the task reported
   when it ended (the safety copies of a restore, the file of an export);

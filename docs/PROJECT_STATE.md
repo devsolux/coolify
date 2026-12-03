@@ -44,11 +44,13 @@ Each script in `compat/diff/` says at the top what it needs and compares.
 2. Database hosts still need a check on a real server: an Ubuntu 24.04 host, run by systemd, where the server check
    installs the agent, the setup hardens the server and starts MySQL, PostgreSQL and the projects' Redis, a project's
    self-test passes on each engine, the lockout guard puts back a change that shuts coolify-rs out, the backup timers
-   fire, and a backup reaches S3. The agent lab (`compat/dbhost/lab`, Docker-in-Docker with real Docker, MySQL 8.4,
-   PostgreSQL 18 and Redis 8) passed on 2026-12-03, with backups to the server, the check, every kind of restore (to
-   a point in time on both engines, beside and in place, the undo, the whole PostgreSQL server), export and import,
-   the health checks with alerts to an https receiver, and the maintenance window's guarded restart and cleanup; it
-   stubs systemd, ufw and journald, so the timers and `OnFailure=` alerts are checked on a real server.
+   fire, a backup reaches S3, a lost host is recovered onto a new server from S3, and a removed host's databases
+   still answer. The agent lab (`compat/dbhost/lab`, Docker-in-Docker with real Docker, MySQL 8.4, PostgreSQL 18 and
+   Redis 8) passed on 2026-12-03, with backups to the server, the check, every kind of restore (to a point in time on
+   both engines, beside and in place, the undo, the whole PostgreSQL server), export and import, the health checks
+   with alerts to an https receiver, the maintenance window's guarded restart and cleanup, the recovery of a second
+   server from a copy of the backup directory, `coolify-dbhost status`, and a removal after which the databases still
+   answered; it stubs systemd, ufw and journald, so the timers and `OnFailure=` alerts are checked on a real server.
 
 ## Local environment notes
 

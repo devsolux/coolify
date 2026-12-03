@@ -63,6 +63,9 @@ pub const UFW_FILES: &[&str] = &[
     "/etc/default/ufw",
 ];
 pub const FIREWALL_UNIT: &str = "coolify-dbhost-firewall.service";
+/// The Docker drop-in that makes Docker wait for the port guard.
+pub const DOCKER_DROP_IN_PATH: &str =
+    "/etc/systemd/system/docker.service.d/10-coolify-dbhost-firewall.conf";
 pub const THP_UNIT: &str = "coolify-dbhost-thp.service";
 
 const SSHD_HARDENING: &str = include_str!("../assets/sshd-hardening.conf");
@@ -739,11 +742,7 @@ fn setup_container_guard(c: &Ctx) -> io::Result<()> {
         FIREWALL_SERVICE,
     )?;
     h.create_dir("/etc/systemd/system/docker.service.d", 0o755)?;
-    units |= h.write_if_changed(
-        "/etc/systemd/system/docker.service.d/10-coolify-dbhost-firewall.conf",
-        0o644,
-        DOCKER_DROP_IN,
-    )?;
+    units |= h.write_if_changed(DOCKER_DROP_IN_PATH, 0o644, DOCKER_DROP_IN)?;
     if units {
         h.must("systemctl", &["daemon-reload"])?;
     }

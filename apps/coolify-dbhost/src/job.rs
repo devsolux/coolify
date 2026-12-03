@@ -137,20 +137,14 @@ fn component(action: Action, request: &Request) -> &'static str {
         }
         Action::MaintenanceRun => crate::maintenance::COMPONENT,
         Action::AlertTest => crate::alert::COMPONENT,
+        Action::Recover => crate::recover::COMPONENT,
+        Action::Remove => crate::remove::COMPONENT,
         _ => "setup",
     }
 }
 
 fn module_component(m: Module) -> &'static str {
-    match m {
-        Module::Preflight => crate::preflight::COMPONENT,
-        Module::Harden => harden::COMPONENT,
-        Module::Mysql => crate::mysql::COMPONENT,
-        Module::Postgresql => postgresql::COMPONENT,
-        Module::Redis => redis::COMPONENT,
-        Module::Backups => backups::COMPONENT,
-        Module::Monitoring => crate::monitoring::COMPONENT,
-    }
+    crate::modules::component(m)
 }
 
 fn engine_component(engine: Engine) -> &'static str {
@@ -250,7 +244,7 @@ impl Job<'_> {
                 let _held = self.setup_lock()?;
                 if ops::enrolled(self.host) {
                     return Err(io::Error::other(
-                        "this server is already a database host; change its settings instead",
+                        "this server is already a database host; a host removed from coolify-rs is not added again",
                     ));
                 }
                 let p = self.proposal(Mode::Enroll)?;
@@ -526,6 +520,49 @@ impl Job<'_> {
                 done?;
                 Ok(true)
             }
+            Action::Recover => {
+                let input = crate::recover::input(self.host, self.request, self.client())
+                    .map_err(invalid)?;
+                // The order every job takes the two locks in: setup, then data.
+                let _setup = self.setup_lock()?;
+                let _data = self.data_lock(std::time::Duration::from_secs(3600))?;
+                crate::recover::Recovery {
+                    h: self.host,
+                    log: self.log,
+                    from: input.from,
+                    input: Some(&input),
+                    run: input.run.clone(),
+                    client: self.client(),
+                    platform: true,
+                }
+                .run(&|m, config, from_backup| {
+                    let log = self.log.component(module_component(m));
+                    crate::modules::run(&self.module_run(config, from_backup), &log, m)
+                })
+            }
+            Action::AgentUpdate => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                self.log.ok(&format!(
+                    "coolify-dbhost {} is installed; every component runs with it",
+                    coolify_dbhost::VERSION
+                ))?;
+                let modules: Vec<Module> = Module::ALL
+                    .into_iter()
+                    .filter(|m| ops::available(*m))
+                    .collect();
+                self.run_modules(&modules, &config)
+            }
+            Action::Remove => {
+                let options = crate::remove::options(self.request).map_err(invalid)?;
+                let _setup = self.setup_lock()?;
+                let _data = self.data_lock(std::time::Duration::from_secs(3600))?;
+                let (_, config, _) = settings::load(self.host)?;
+                let delete_agent = crate::remove::run(self.host, self.log, &config, options)?;
+                *self.result.borrow_mut() =
+                    Some(serde_json::json!({ "delete_agent": delete_agent }));
+                Ok(true)
+            }
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{} is not a job", other.as_str()),
@@ -540,6 +577,22 @@ impl Job<'_> {
         }
     }
 
+    /// How this job runs a component.
+    fn module_run<'b>(
+        &'b self,
+        config: &'b Config,
+        from_backup: Option<&'b crate::postgresql::FromBackup>,
+    ) -> crate::modules::Run<'b> {
+        crate::modules::Run {
+            host: self.host,
+            config,
+            ssh_connection: self.ssh_connection(),
+            job: self.log.id,
+            apply_now: self.apply_now(),
+            from_backup,
+        }
+    }
+
     /// Runs components in order, each under its own name, with "Component 2 of 3" progress.
     fn run_modules(&self, modules: &[Module], config: &Config) -> io::Result<bool> {
         let total = u32::try_from(modules.len()).unwrap_or(u32::MAX);
@@ -551,39 +604,7 @@ impl Job<'_> {
                 done,
                 total,
             )?;
-            let passed = match m {
-                Module::Preflight => crate::preflight::run(self.host, &log, Some(config))?,
-                Module::Harden => harden::run(&harden::Ctx {
-                    host: self.host,
-                    log: &log,
-                    config,
-                    ssh_connection: self.ssh_connection(),
-                    job: log.id,
-                })?,
-                Module::Mysql => {
-                    let facts = settings::facts(self.host);
-                    crate::mysql::run(&crate::mysql::Ctx {
-                        host: self.host,
-                        log: &log,
-                        config,
-                        facts: &facts,
-                        apply_now: self.apply_now(),
-                    })?
-                }
-                Module::Postgresql => {
-                    let facts = settings::facts(self.host);
-                    postgresql::run(&postgresql::Ctx {
-                        host: self.host,
-                        log: &log,
-                        config,
-                        facts: &facts,
-                        apply_now: self.apply_now(),
-                    })?
-                }
-                Module::Redis => redis::run(self.host, &log, config, self.apply_now())?,
-                Module::Backups => backups::run(self.host, &log, config)?,
-                Module::Monitoring => crate::monitoring::run(self.host, &log, config)?,
-            };
+            let passed = crate::modules::run(&self.module_run(config, None), &log, *m)?;
             if !passed {
                 return Ok(false);
             }

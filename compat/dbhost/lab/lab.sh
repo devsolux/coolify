@@ -41,21 +41,24 @@ if [[ ! -x $AGENT ]]; then
   exit 1
 fi
 
+# The second server of the recovery scenario.
+LAB2="${LAB}-new"
 cleanup() {
-  if [[ $KEEP == false ]]; then docker rm --force --volumes "$LAB" >/dev/null 2>&1 || true; fi
+  if [[ $KEEP == false ]]; then docker rm --force --volumes "$LAB" "$LAB2" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
-docker rm --force --volumes "$LAB" >/dev/null 2>&1 || true
-echo "lab container: ${LAB}"
-docker run --detach --privileged --name "$LAB" --env DOCKER_TLS_CERTDIR= \
-  -v "${AGENT}:/usr/local/sbin/coolify-dbhost:ro" -v "${ROOT}/compat/dbhost/lab:/lab:ro" docker:dind >/dev/null
-for _ in $(seq 1 60); do
-  if docker exec "$LAB" docker info >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-
-docker exec -i "$LAB" sh -s <<'SETUP'
+# start_lab NAME: a new server, as Ubuntu with the stubs below, before anything of the agent's is set up.
+start_lab() {
+  docker rm --force --volumes "$1" >/dev/null 2>&1 || true
+  echo "lab container: $1"
+  docker run --detach --privileged --name "$1" --env DOCKER_TLS_CERTDIR= \
+    -v "${AGENT}:/usr/local/sbin/coolify-dbhost:ro" -v "${ROOT}/compat/dbhost/lab:/lab:ro" docker:dind >/dev/null
+  for _ in $(seq 1 60); do
+    if docker exec "$1" docker info >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  docker exec -i "$1" sh -s <<'SETUP'
 set -e
 apk add --quiet --no-progress bash coreutils findutils openssl jq iproute2 util-linux gawk sed grep procps iptables ip6tables \
   curl python3 ca-certificates >/dev/null
@@ -72,6 +75,14 @@ setsid "$@" </dev/null >/dev/null 2>&1 &
 RUN
 chmod +x /usr/local/bin/systemd-run
 mkdir -p /etc/coolify-dbhost /etc/systemd/system /run/lock /var/lib/coolify-dbhost
+# The port guard's unit: the server hardening installs it; here the lab applies the guard itself.
+printf '[Unit]\nDescription=lab\n' >/etc/systemd/system/coolify-dbhost-firewall.service
+SETUP
+}
+
+start_lab "$LAB"
+docker exec -i "$LAB" sh -s <<'SETUP'
+set -e
 cat >/etc/coolify-dbhost/host.env <<ENV
 PUBLIC_HOST=db.example.com
 MANAGED_MYSQL_ENABLED=true
@@ -79,8 +90,6 @@ MANAGED_POSTGRES_ENABLED=false
 MYSQL_TRUSTED_SOURCES=203.0.113.7
 ENV
 chmod 0600 /etc/coolify-dbhost/host.env
-# The port guard's unit: the server hardening installs it; here the lab applies the guard itself.
-printf '[Unit]\nDescription=lab\n' >/etc/systemd/system/coolify-dbhost-firewall.service
 SETUP
 
 lab() { docker exec -i "$LAB" bash -c "set -euo pipefail; $1"; }
@@ -495,5 +504,100 @@ step "a backup with BACKUP_NOTIFY_SUCCESS says so"
 lab 'echo BACKUP_NOTIFY_SUCCESS=true >>/etc/coolify-dbhost/host.env && : >/tmp/alerts.jsonl
   coolify-dbhost backup run >/dev/null
   grep -c "\"severity\":\"info\",\"host\":\"lab\",\"title\":\"backup completed\"" /tmp/alerts.jsonl'
+
+# rpc CONTAINER JSON-FILTER [JQ-ARGS...]: a request as coolify-rs sends it, built by jq; the answer is one JSON line.
+rpc_on() {
+  local name=$1 filter=$2
+  shift 2
+  docker exec -i "$name" bash -c 'set -euo pipefail
+    protocol=$(coolify-dbhost version | sed -E "s/.*\((.*)\)$/\1/")
+    jq -cn --arg p "$protocol" --arg id "$(cat /proc/sys/kernel/random/uuid)" "$@" | base64 -w0 | coolify-dbhost rpc' \
+    rpc "$filter" "$@"
+}
+lab2() { docker exec -i "$LAB2" bash -c "set -euo pipefail; $1"; }
+# same QUERY: the answer of a check on both servers, which must agree.
+same() {
+  local old new
+  old=$(lab "$1")
+  new=$(lab2 "$1")
+  if [[ $old != "$new" ]]; then
+    printf 'old server: %s\nnew server: %s\n' "$old" "$new"
+    echo "FAIL: the recovered server differs: $1" >&2
+    exit 1
+  fi
+  echo "ok: the same on both servers: ${old}"
+}
+
+step "recovery: a new server takes over from a copy of the backup directory"
+lab 'coolify-dbhost backup run >/dev/null'
+start_lab "$LAB2"
+docker exec "$LAB" tar -C / -cf - var/backups/coolify-dbhost | docker exec -i "$LAB2" tar -C / -xf -
+key=$(docker exec "$LAB" cat /etc/coolify-dbhost/backup.key)
+rpc_on "$LAB2" '{protocol: $p, id: $id, action: "recover_runs", args: {from: "server"}, secrets: {BACKUP_KEY: "0000"}}' \
+  | jq -e '.ok == false and .error.field == "BACKUP_KEY"'
+rpc_on "$LAB2" '{protocol: $p, id: $id, action: "recover_runs", args: {from: "server"}, secrets: {BACKUP_KEY: $k}}' --arg k "$key" \
+  | tee /dev/stderr | jq -e '.data.runs[0].latest and .data.runs[0].files and .data.runs[0].status == "complete"
+    and all(.data.runs[]; .status != "safety")'
+lab2 '! ls /run/coolify-dbhost/key.* >/dev/null 2>&1'
+docker exec -i "$LAB2" sh -c 'umask 077; cat >/etc/coolify-dbhost/backup.key; chmod 0400 /etc/coolify-dbhost/backup.key' <<<"$key"
+lab2 'printf "BACKUP_LOCAL_ENABLED=true\n" >/etc/coolify-dbhost/host.env && chmod 0600 /etc/coolify-dbhost/host.env'
+lab2 'coolify-dbhost recover --from server --skip-hardening --yes 2>&1 | tee /tmp/recover'
+lab2 'grep -c "the database host is recovered from" /tmp/recover && grep -c "restoring PostgreSQL from the backups (server)" /tmp/recover
+  test ! -e /var/lib/coolify-dbhost/recover-in-progress && test -e /var/lib/coolify-dbhost/enrolled
+  grep -cx "PUBLIC_HOST=db.example.com" /etc/coolify-dbhost/host.env'
+same 'cat /etc/coolify-dbhost/server-id'
+same 'coolify-dbhost project list --json | jq -c "map([.project, .engine]) | sort"'
+same "docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/root.cnf -N -B -e 'SELECT COUNT(*) FROM shop.orders'"
+same 'docker exec -u postgres managed-postgresql psql -X -A -t -d shop -c "SELECT count(*) FROM items"'
+same 'docker exec -e REDISCLI_AUTH="$(cat /data/redis/shop/password)" redis-shop redis-cli --no-auth-warning GET kept'
+lab2 'coolify-dbhost project test shop && coolify-dbhost project test shop postgresql && coolify-dbhost project test shop redis'
+lab2 'coolify-dbhost backup run >/dev/null && coolify-dbhost backup list --json | jq -e "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"complete\")] | length >= 3"'
+if out=$(lab2 'coolify-dbhost recover --from server --skip-hardening --yes' 2>&1) || ! grep -qF 'already a database host' <<<"$out"; then
+  printf '%s\n' "$out"
+  echo "FAIL: a recovery onto a database host was not refused" >&2
+  exit 1
+fi
+
+step "status: the recovered host at a glance"
+lab2 'coolify-dbhost status 2>&1 | tee /tmp/status'
+# One check per line: set -e stops at the first that finds nothing.
+lab2 'grep -c "^managed-mysql " /tmp/status
+  grep -c "^managed-postgresql " /tmp/status
+  grep -c "^redis-shop " /tmp/status
+  grep -c "^  coolify-dbhost-backup " /tmp/status
+  grep -c "/data/managed-postgresql/tls/server-cert.pem: until " /tmp/status
+  grep -c "^shop  *redis " /tmp/status
+  grep -cx "==> Watchdog" /tmp/status'
+
+step "a MySQL project goes with its databases, after a safety copy"
+lab 'coolify-dbhost project create gone mysql'
+root_sql "CREATE TABLE gone.t (n INT PRIMARY KEY); INSERT INTO gone.t VALUES (7)"
+lab 'coolify-dbhost project delete gone mysql --drop --yes'
+root_sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'gone'" | grep -cx 0
+root_sql "SELECT COUNT(*) FROM mysql.user WHERE user = 'gone'" | grep -cx 0
+lab 'test ! -e /data/managed-mysql/projects/gone'
+run=$(safety_run)
+lab "coolify-dbhost backup show $run --json | jq -e '.status == \"safety\" and (.items | map(.item) | index(\"managed-mysql/full\"))'"
+restic_dump "$run" managed-mysql/full /tmp/gone.sql
+lab 'grep -c "INSERT INTO .t. VALUES (7)" /tmp/gone.sql'
+
+step "removal: coolify-dbhost stops being managed; the databases keep answering"
+remove_job() { # ARGS: the removal as coolify-rs starts it; prints the job's log (stderr) and state once it ended
+  local id
+  id=$(rpc_on "$LAB" '{protocol: $p, id: $id, action: "remove", args: $args}' --argjson args "$1" | jq -r .job.id)
+  lab "for _ in \$(seq 1 120); do coolify-dbhost job status $id 2>/dev/null | tail -n 1 | grep -qE ' (succeeded|failed)\$' && break; sleep 1; done
+    coolify-dbhost job status $id 2>&1"
+}
+removal=$(remove_job '{"stop_timers": true, "remove_agent": true}')
+printf '%s\n' "$removal"
+grep -c "Containers publish ports beyond this server: .*(managed-mysql)" <<<"$removal"
+tail -n 1 <<<"$removal" | grep -c " failed$"
+lab 'test -e /etc/systemd/system/coolify-dbhost-firewall.service && test -e /etc/systemd/system/coolify-dbhost-backup.timer'
+removal=$(remove_job '{"stop_timers": true}')
+printf '%s\n' "$removal"
+tail -n 1 <<<"$removal" | grep -c " succeeded$"
+grep -c "the backups, the health checks and the maintenance window have stopped" <<<"$removal"
+lab 'coolify-dbhost project test shop && coolify-dbhost project test shop postgresql && coolify-dbhost project test shop redis'
+redis_cli shop GET kept | grep -cx value
 
 printf '\n\033[32mAll lab checks passed\033[0m\n'

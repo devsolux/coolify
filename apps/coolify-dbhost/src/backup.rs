@@ -67,6 +67,27 @@ impl Drop for Scratch<'_> {
 /// One part of a run: it stores what it can and records what failed in the run.
 type Part<'a> = fn(&Backup<'a>, &mut Writing) -> io::Result<()>;
 
+/// The paths the `files` part may hold, those of them that exist. A recovery restores no other path.
+pub fn file_paths() -> [String; 12] {
+    [
+        ETC_DIR.to_owned(),
+        CLIENT_DIR.to_owned(),
+        format!("{}/secrets", mysql::HOME),
+        format!("{}/tls", mysql::HOME),
+        format!("{}/conf", mysql::HOME),
+        MYSQL_PROJECTS.to_owned(),
+        format!("{}/secrets", postgresql::HOME),
+        format!("{}/tls", postgresql::HOME),
+        format!("{}/conf", postgresql::HOME),
+        PG_PROJECTS.to_owned(),
+        REDIS_HOME.to_owned(),
+        DOCKER_CONFIG.to_owned(),
+    ]
+}
+
+/// The registry logins of the server's Docker: a file, where every other path of the `files` part is a directory.
+pub const DOCKER_CONFIG: &str = "/root/.docker/config.json";
+
 pub struct Backup<'a> {
     h: &'a dyn Host,
     c: &'a Config,
@@ -223,21 +244,7 @@ impl<'a> Backup<'a> {
     /// `backup_files`: secrets, certificates, registries and configuration. The backup key is never part of a backup:
     /// it opens them. The data of each Redis is an item of its own.
     fn files(&self, w: &mut Writing) -> io::Result<()> {
-        let candidates = [
-            ETC_DIR.to_owned(),
-            CLIENT_DIR.to_owned(),
-            format!("{}/secrets", mysql::HOME),
-            format!("{}/tls", mysql::HOME),
-            format!("{}/conf", mysql::HOME),
-            MYSQL_PROJECTS.to_owned(),
-            format!("{}/secrets", postgresql::HOME),
-            format!("{}/tls", postgresql::HOME),
-            format!("{}/conf", postgresql::HOME),
-            PG_PROJECTS.to_owned(),
-            REDIS_HOME.to_owned(),
-            "/root/.docker/config.json".to_owned(),
-        ];
-        let paths: Vec<String> = candidates
+        let paths: Vec<String> = file_paths()
             .into_iter()
             .filter(|p| self.h.exists(p))
             .collect();

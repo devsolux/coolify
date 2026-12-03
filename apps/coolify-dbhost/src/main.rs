@@ -43,6 +43,10 @@ const USAGE: &str = "usage: coolify-dbhost <command>
   restore --everything [--run RUN] [--from server|s3] [--yes]
                                    restore from the backups; ITEM: managed-mysql, managed-mysql/DB, managed-postgresql,
                                    managed-postgresql/DB, redis/NAME
+  recover [RUN] [--from s3|server] [--skip-hardening] [--yes]
+                                   recover a lost database host onto this new server from its backups, the newest by
+                                   default; host.env and backup.key must be in place. --from server: a copy of the lost
+                                   server's backup directory; --skip-hardening: the hardening is in place already
   backup run                       back up everything now (the daily timer runs this)
   backup list [--json]             the backups in each repository
   backup show [RUN] [--json]       a backup's parts and errors; the newest by default
@@ -58,6 +62,8 @@ const USAGE: &str = "usage: coolify-dbhost <command>
                                    server certificates only; --cleanup-only: caches, unused images and old logs only
   alert test                       send a test message to the alert receiver
   alert unit NAME                  alert that a unit failed (OnFailure= runs this)
+  status                           the host at a glance: containers, timers, certificates, firewall, projects,
+                                   restorable period, newest backups, waiting restarts and health checks
   capacity [--json]                the memory and disk budget of this server
   firewall list                    published container ports and who can reach them
   firewall allow PORT[/udp] SOURCE...  open a published port for these sources
@@ -96,11 +102,13 @@ fn main() -> ExitCode {
         ["deploy", module] => deploy(module, false),
         ["deploy", module, "--apply-now"] => deploy(module, true),
         ["project", rest @ ..] => project(rest),
+        ["status"] => status(),
         ["capacity"] => capacity(false),
         ["capacity", "--json"] => capacity(true),
         ["firewall", rest @ ..] => firewall(rest),
         ["backup", rest @ ..] => backup(rest),
         ["restore", rest @ ..] => restore(rest),
+        ["recover", rest @ ..] => recover(rest),
         ["watchdog", rest @ ..] => watchdog(rest),
         ["maintenance", rest @ ..] => maintenance(rest),
         ["alert", rest @ ..] => alert(rest),
@@ -215,73 +223,18 @@ fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
         &mut || {},
     )?;
     let config = config()?;
-    match module {
-        coolify_dbhost::config::Module::Harden => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::harden::COMPONENT,
-            };
-            coolify_dbhost_agent::harden::run(&coolify_dbhost_agent::harden::Ctx {
-                host: &System,
-                log: &log,
-                config: &config,
-                ssh_connection: None,
-                job: "terminal",
-            })
-            .map(exit)
-        }
-        coolify_dbhost::config::Module::Mysql => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::mysql::COMPONENT,
-            };
-            let facts = settings::facts(&System);
-            coolify_dbhost_agent::mysql::run(&coolify_dbhost_agent::mysql::Ctx {
-                host: &System,
-                log: &log,
-                config: &config,
-                facts: &facts,
-                apply_now,
-            })
-            .map(exit)
-        }
-        coolify_dbhost::config::Module::Postgresql => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::postgresql::COMPONENT,
-            };
-            let facts = settings::facts(&System);
-            coolify_dbhost_agent::postgresql::run(&coolify_dbhost_agent::postgresql::Ctx {
-                host: &System,
-                log: &log,
-                config: &config,
-                facts: &facts,
-                apply_now,
-            })
-            .map(exit)
-        }
-        coolify_dbhost::config::Module::Redis => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::redis::COMPONENT,
-            };
-            coolify_dbhost_agent::redis::run(&System, &log, &config, apply_now).map(exit)
-        }
-        coolify_dbhost::config::Module::Backups => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::backups::COMPONENT,
-            };
-            coolify_dbhost_agent::backups::run(&System, &log, &config).map(exit)
-        }
-        coolify_dbhost::config::Module::Monitoring => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::monitoring::COMPONENT,
-            };
-            coolify_dbhost_agent::monitoring::run(&System, &log, &config).map(exit)
-        }
-        _ => {
-            let log = Terminal {
-                component: coolify_dbhost_agent::preflight::COMPONENT,
-            };
-            coolify_dbhost_agent::preflight::run(&System, &log, Some(&config)).map(exit)
-        }
-    }
+    let log = Terminal {
+        component: coolify_dbhost_agent::modules::component(module),
+    };
+    let run = coolify_dbhost_agent::modules::Run {
+        host: &System,
+        config: &config,
+        ssh_connection: None,
+        job: "terminal",
+        apply_now,
+        from_backup: None,
+    };
+    coolify_dbhost_agent::modules::run(&run, &log, module).map(exit)
 }
 
 const PROJECT_USAGE: &str = "usage: coolify-dbhost project list [--all] [--json] | create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache] | show NAME [ENGINE] | test NAME [ENGINE] | rotate NAME [ENGINE] | allow NAME SOURCE... [--port PORT] | deny NAME | resize NAME MB | delete NAME ENGINE [--drop] [--yes] | export NAME [--engine E] [--to FILE|-] | import NAME FILE|- [--engine E] [--yes]";
@@ -797,6 +750,82 @@ fn import(
 }
 
 /// `db-restore ITEM [options]`: the same spec and checks as a restore from coolify-rs.
+/// `recover`: what coolify-rs's recovery runs, with the settings and the key the operator put in place.
+fn recover(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost::backup::Repository;
+    use coolify_dbhost_agent::{modules, recover};
+    let mut run = None;
+    let mut from = Repository::S3;
+    let mut platform = true;
+    let mut yes = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match *a {
+            "--from" => {
+                from = it
+                    .next()
+                    .and_then(|v| Repository::parse(v))
+                    .ok_or_else(|| io::Error::other("--from needs s3 or server"))?;
+            }
+            "--skip-hardening" => platform = false,
+            "--yes" => yes = true,
+            s if !s.starts_with('-') && run.is_none() && coolify_dbhost::backup::valid_run(s) => {
+                run = Some(s.to_owned());
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return Ok(ExitCode::from(2));
+            }
+        }
+    }
+    if let Some(e) = recover::refusal(&System) {
+        return Err(io::Error::other(e.message));
+    }
+    eprintln!(
+        "This sets up this server as the lost database host, from {} ({}). Its databases come back from the backup.",
+        run.as_deref().unwrap_or("the newest backup"),
+        from.as_str()
+    );
+    confirm_exact("recover", yes)?;
+    let _setup = coolify_dbhost_agent::lock::acquire(
+        paths::SETUP_LOCK,
+        std::time::Duration::from_secs(5),
+        &mut || {},
+    )?;
+    let _data = coolify_dbhost_agent::lock::acquire(
+        paths::DATA_LOCK,
+        std::time::Duration::from_secs(5),
+        &mut || {},
+    )?;
+    let log = Terminal {
+        component: recover::COMPONENT,
+    };
+    recover::Recovery {
+        h: &System,
+        log: &log,
+        from,
+        input: None,
+        run,
+        client: None,
+        platform,
+    }
+    .run(&|m, config, from_backup| {
+        let log = Terminal {
+            component: modules::component(m),
+        };
+        let run = modules::Run {
+            host: &System,
+            config,
+            ssh_connection: None,
+            job: "terminal",
+            apply_now: false,
+            from_backup,
+        };
+        modules::run(&run, &log, m)
+    })
+    .map(exit)
+}
+
 fn restore(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost::protocol::{Action, Request};
     use serde_json::Value;
@@ -1112,6 +1141,84 @@ fn alert(args: &[&str]) -> io::Result<ExitCode> {
             Ok(ExitCode::from(2))
         }
     }
+}
+
+/// The host at a glance, as `deploy.sh status` shows it. It changes nothing; a part that fails says so and the rest
+/// still shows.
+fn status() -> io::Result<ExitCode> {
+    use coolify_dbhost_agent::status as st;
+    let section = |title: &str| println!("\n==> {title}");
+    let part = |name: &str, result: io::Result<ExitCode>| {
+        if let Err(e) = result {
+            println!("  {name}: {e}");
+        }
+    };
+    section("Containers");
+    println!("{}", st::containers(&System));
+    section("Timers");
+    let timers = st::timers(&System);
+    if timers.is_empty() {
+        println!("  none enabled");
+    }
+    for line in timers {
+        println!("  {line}");
+    }
+    section("Certificates");
+    for line in st::certificates(&System) {
+        println!("  {line}");
+    }
+    section("Firewall");
+    part("firewall", firewall(&["status"]));
+    section("Projects");
+    part("projects", project(&["list"]));
+    section("Point in time");
+    part("point in time", backup(&["pitr"]));
+    section("Backups");
+    part("backups", newest_backups(5));
+    for line in st::restarts(&System) {
+        println!("WARN  {line}");
+    }
+    section("Watchdog");
+    part("watchdog", watchdog(&["status"]));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The newest backups of each repository, oldest first, as `backup list` prints them.
+fn newest_backups(count: usize) -> io::Result<ExitCode> {
+    let config = config()?;
+    let log = Terminal {
+        component: coolify_dbhost_agent::backup::COMPONENT,
+    };
+    let list = coolify_dbhost_agent::backup::Backup::new(&System, &config, &log).list()?;
+    let mut out = io::stdout().lock();
+    writeln!(out, "{:<10} {:<24} STATUS", "WHERE", "BACKUP")?;
+    for repo in list.as_array().into_iter().flatten() {
+        let name = repo["repository"].as_str().unwrap_or_default();
+        if repo["state"] != "ready" {
+            writeln!(
+                out,
+                "{name:<10} {}",
+                repo["state"].as_str().unwrap_or_default()
+            )?;
+            continue;
+        }
+        // The list is newest first.
+        let runs: Vec<_> = repo["runs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(count)
+            .collect();
+        for run in runs.into_iter().rev() {
+            writeln!(
+                out,
+                "{name:<10} {:<24} {}",
+                run["run"].as_str().unwrap_or_default(),
+                run["status"].as_str().unwrap_or_default()
+            )?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn capacity(as_json: bool) -> io::Result<ExitCode> {

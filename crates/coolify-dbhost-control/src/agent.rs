@@ -18,6 +18,8 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// A read of the backups asks restic once per repository, and S3 is slower than the disk: database-deployer's
 /// console gave these reads two minutes.
 pub const BACKUP_READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// A recovery's read loads restic on a new server and lists the backups in S3.
+pub const RECOVER_READ_TIMEOUT: Duration = Duration::from_secs(300);
 /// Creating a job, or one install step, ends within this time.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -78,6 +80,16 @@ pub(crate) fn imports_dir_script() -> String {
     format!(
         "install -d -m 0700 {dir}",
         dir = coolify_dbhost::restore::IMPORTS_DIR
+    )
+}
+
+/// After a removal that asked for it: the agent, and its directory when nothing else is in it.
+pub(crate) fn uninstall_script() -> String {
+    format!(
+        "rm -f {agent} {new}\nrmdir {lib} 2>/dev/null || true",
+        agent = paths::AGENT,
+        new = paths::AGENT_UPLOAD,
+        lib = paths::LIB_DIR
     )
 }
 

@@ -39,6 +39,9 @@ const COMPONENT: &str = "agent";
 
 pub const STOPPED_UNFINISHED: &str = "The task stopped without finishing.";
 
+/// Why a host whose agent is not a build of this coolify-rs refuses everything but its tasks, an update and a removal.
+pub const AGENT_MISMATCH: &str = "The agent on this server is not the build this coolify-rs ships. Update it with Update Agent on the Overview.";
+
 /// The waits of following, shortened in tests.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
@@ -114,14 +117,26 @@ impl Task {
         }
     }
 
+    /// Tasks that install the agent of this coolify-rs first: the server check, a setup, a recovery, an update and a
+    /// removal, which a host with an outdated agent must still be able to run.
     fn installs_agent(&self) -> bool {
-        matches!(self.action, Action::Preflight | Action::Enroll)
+        matches!(
+            self.action,
+            Action::Preflight
+                | Action::Enroll
+                | Action::Recover
+                | Action::AgentUpdate
+                | Action::Remove
+        )
     }
 }
 
 /// Tasks that may change SSH or the firewall: coolify-rs keeps connecting while they run.
 fn pings(action: &str) -> bool {
-    matches!(action, "enroll" | "module" | "settings_set")
+    matches!(
+        action,
+        "enroll" | "module" | "settings_set" | "recover" | "agent_update"
+    )
 }
 
 /// A read, or the last one coolify-rs has when the host cannot be reached.
@@ -149,6 +164,7 @@ fn op(action: Action) -> &'static str {
         Action::BackupShow => "dbhost.backup_show",
         Action::Pitr => "dbhost.pitr",
         Action::Watchdog => "dbhost.watchdog",
+        Action::RecoverRuns => "dbhost.recover_runs",
         _ => "dbhost.write",
     }
 }
@@ -281,6 +297,53 @@ impl DbHosts {
         self.0.bundle.as_ref().map_err(String::as_str)
     }
 
+    /// Whether the agent coolify-rs installed on `host` is a build it ships. Without builds there is nothing to compare
+    /// with and nothing to update to, and a host coolify-rs never installed an agent on has none to compare: both count
+    /// as current.
+    pub fn agent_current(&self, host: &records::Host) -> bool {
+        match (self.bundle(), host.agent_sha256.as_deref()) {
+            (Ok(bundle), Some(sha256)) => bundle.ships(sha256),
+            _ => true,
+        }
+    }
+
+    /// The host with its state brought in line with its agent: a set-up host whose agent is outdated waits for Update
+    /// Agent, and one whose agent is current again is ready.
+    pub async fn check_agent(&self, mut host: records::Host) -> Result<records::Host, sqlx::Error> {
+        let current = self.agent_current(&host);
+        let to = if !current
+            && [host_state::READY, host_state::DEGRADED].contains(&host.state.as_str())
+        {
+            host_state::AGENT_MISMATCH
+        } else if current && host.state == host_state::AGENT_MISMATCH {
+            host_state::READY
+        } else {
+            return Ok(host);
+        };
+        if records::move_host(self.db(), host.server_id, &[host.state.as_str()], to).await? {
+            host.state = to.to_owned();
+        }
+        Ok(host)
+    }
+
+    /// Refuses what a host with an outdated agent may not do.
+    async fn refuse_on_mismatch(&self, server_id: i64, action: Action) -> Result<(), CallError> {
+        if action.allowed_on_mismatch() {
+            return Ok(());
+        }
+        let host = records::host_for_server(self.db(), server_id)
+            .await
+            .map_err(|e| {
+                CallError::Transport(format!("coolify-rs could not read the host: {e}"))
+            })?;
+        match host {
+            Some(h) if h.state != host_state::ERROR && !self.agent_current(&h) => Err(
+                CallError::Agent(AgentError::new(ErrorCode::AgentMismatch, AGENT_MISMATCH)),
+            ),
+            _ => Ok(()),
+        }
+    }
+
     async fn target(&self, server_id: i64) -> Result<Target, String> {
         let targets = self
             .0
@@ -297,6 +360,30 @@ impl DbHosts {
             hosts: self.clone(),
             id: id.to_owned(),
         })
+    }
+
+    /// Forgets the server's host without reaching the server: for a server that is gone, or whose setup failed and is
+    /// not to be tried again. Nothing on the server changes. Not while a task changes the host; the audit log keeps who
+    /// did it.
+    pub async fn forget(&self, actor: &Actor, server_id: i64) -> Result<(), StartError> {
+        let db = self.db();
+        let Some(host) = records::host_for_server(db, server_id).await? else {
+            return Ok(());
+        };
+        let settled = [
+            host_state::READY,
+            host_state::DEGRADED,
+            host_state::AGENT_MISMATCH,
+            host_state::ERROR,
+        ];
+        if !settled.contains(&host.state.as_str()) {
+            return Err(StartError::Conflict(
+                "A task is changing this database host. Wait until it has ended.".into(),
+            ));
+        }
+        records::audit(db, actor, server_id, "forget", &host.uuid, "ok").await?;
+        records::forget_host(db, server_id).await?;
+        Ok(())
     }
 
     /// Starts preflight on a server: installs or updates the agent, then runs the platform checks on the host.
@@ -323,6 +410,37 @@ impl DbHosts {
         records::delete_expired(db, Utc::now()).await?;
         if records::unfinished_count(db, server_id).await? >= MAX_UNFINISHED {
             return Err(StartError::Busy);
+        }
+        if let Some(host) = records::host_for_server(db, server_id).await?
+            && host.state != host_state::ERROR
+            && !self.agent_current(&host)
+            && !matches!(task.action, Action::AgentUpdate | Action::Remove)
+        {
+            return Err(StartError::Conflict(AGENT_MISMATCH.into()));
+        }
+        let set_up = [
+            host_state::READY,
+            host_state::DEGRADED,
+            host_state::AGENT_MISMATCH,
+        ];
+        // Each of these moves the host into its own state first, so that only one of them runs.
+        let refusal = match task.action {
+            Action::Recover => records::begin_recovery(db, &new_id(), server_id, actor.team_id, actor.user_id)
+                .await?
+                .is_none()
+                .then_some("This server is already a database host. Recover onto a new server."),
+            Action::AgentUpdate => (!records::move_host(db, server_id, &set_up, host_state::UPDATING).await?)
+                .then_some(
+                    "The agent can be updated on a database host that is set up, and not while it is being updated or removed.",
+                ),
+            Action::Remove => (!records::move_host(db, server_id, &set_up, host_state::REMOVING).await?)
+                .then_some(
+                    "A database host can be removed once it is set up, and not while it is being updated or removed.",
+                ),
+            _ => None,
+        };
+        if let Some(message) = refusal {
+            return Err(StartError::Conflict(message.into()));
         }
         if task.action == Action::Enroll {
             let values = task.args.get("values");
@@ -371,14 +489,15 @@ impl DbHosts {
         let job = match inserted {
             Ok(job) => job,
             Err(e) => {
-                if task.action == Action::Enroll {
-                    let _ = records::move_host(
-                        db,
-                        server_id,
-                        &[host_state::ENROLLING],
-                        host_state::ERROR,
-                    )
-                    .await;
+                let undo = match task.action {
+                    Action::Enroll => Some((host_state::ENROLLING, host_state::ERROR)),
+                    Action::Recover => Some((host_state::RECOVERING, host_state::ERROR)),
+                    Action::AgentUpdate => Some((host_state::UPDATING, host_state::READY)),
+                    Action::Remove => Some((host_state::REMOVING, host_state::READY)),
+                    _ => None,
+                };
+                if let Some((from, to)) = undo {
+                    let _ = records::move_host(db, server_id, &[from], to).await;
                 }
                 return Err(e.into());
             }
@@ -417,22 +536,96 @@ impl DbHosts {
         self.follow(&job.id).await;
     }
 
-    /// What the end of a task changes in coolify-rs: an enrollment makes its host ready, or marks it failed.
+    /// What the end of a task changes in coolify-rs: an enrollment or a recovery makes its host ready or marks it
+    /// failed; an update makes it ready; a removal forgets it, and deletes the agent when it was asked to.
     async fn ended(&self, id: &str) {
         let job = match records::find(self.db(), id).await {
             Ok(Some(job)) if job.state.is_final() => job,
             _ => return,
         };
-        if job.action == Action::Enroll.as_str() {
-            let to = if job.state == JobState::Succeeded {
-                host_state::READY
-            } else {
-                host_state::ERROR
-            };
-            if let Err(e) =
-                records::move_host(self.db(), job.server_id, &[host_state::ENROLLING], to).await
-            {
-                tracing::warn!(job = id, error = %e, "database hosts: a host's state could not be saved");
+        let succeeded = job.state == JobState::Succeeded;
+        let action = Action::ALL
+            .iter()
+            .copied()
+            .find(|a| a.as_str() == job.action);
+        let moved = match action {
+            Some(Action::Enroll) => Some((
+                host_state::ENROLLING,
+                if succeeded {
+                    host_state::READY
+                } else {
+                    host_state::ERROR
+                },
+            )),
+            Some(Action::Recover) => Some((
+                host_state::RECOVERING,
+                if succeeded {
+                    host_state::READY
+                } else {
+                    host_state::ERROR
+                },
+            )),
+            // The next read finds out whether the agent is current: an update that failed after the new agent was
+            // installed leaves a host that works and whose task says what failed.
+            Some(Action::AgentUpdate) => Some((host_state::UPDATING, host_state::READY)),
+            Some(Action::Remove) if !succeeded => Some((host_state::REMOVING, host_state::READY)),
+            Some(Action::Remove) => {
+                if job.result.as_ref().and_then(|r| r.get("delete_agent"))
+                    == Some(&Value::Bool(true))
+                {
+                    self.uninstall(&job).await;
+                }
+                if let Err(e) = records::forget_host(self.db(), job.server_id).await {
+                    tracing::warn!(job = id, error = %e, "database hosts: a removed host could not be forgotten");
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some((from, to)) = moved
+            && let Err(e) = records::move_host(self.db(), job.server_id, &[from], to).await
+        {
+            tracing::warn!(job = id, error = %e, "database hosts: a host's state could not be saved");
+        }
+    }
+
+    /// Deletes the agent from the server once the removal's job ended: the job could not delete the program it runs in
+    /// while coolify-rs still had to read its end.
+    async fn uninstall(&self, job: &Job) {
+        let done = match self.target(job.server_id).await {
+            Ok(target) => self
+                .0
+                .transport
+                .run(
+                    &target,
+                    &agent::uninstall_script(),
+                    "dbhost.agent.uninstall",
+                    agent::WRITE_TIMEOUT,
+                )
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        match done {
+            Ok(()) => {
+                self.log(
+                    &job.id,
+                    Level::Ok,
+                    "coolify-rs deleted the agent from the server",
+                )
+                .await
+            }
+            Err(e) => {
+                self.log(
+                    &job.id,
+                    Level::Warn,
+                    format!(
+                        "the agent could not be deleted ({e}); delete {} on the server",
+                        coolify_dbhost::paths::AGENT
+                    ),
+                )
+                .await;
             }
         }
     }
@@ -485,10 +678,7 @@ impl DbHosts {
             )
             .await;
         } else {
-            return Err(
-                "The agent on this server is not the build this coolify-rs ships. Run the server check again to update it."
-                    .into(),
-            );
+            return Err(AGENT_MISMATCH.into());
         }
         let info = agent::call(
             transport,
@@ -503,7 +693,7 @@ impl DbHosts {
             return Err("The agent's answer is not valid.".into());
         };
         agent::check_info(&info, build)?;
-        if task.action == Action::Enroll {
+        if task.installs_agent() {
             records::set_agent(db, job.server_id, &build.sha256)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -551,6 +741,7 @@ impl DbHosts {
 
     /// One read from the server's agent.
     pub async fn read(&self, server_id: i64, request: &Request) -> Result<Value, CallError> {
+        self.refuse_on_mismatch(server_id, request.action).await?;
         let target = self.target(server_id).await.map_err(CallError::Transport)?;
         match agent::call(
             self.0.transport.as_ref(),
@@ -559,6 +750,7 @@ impl DbHosts {
             op(request.action),
             match request.action {
                 Action::Backups | Action::BackupShow | Action::Pitr => agent::BACKUP_READ_TIMEOUT,
+                Action::RecoverRuns => agent::RECOVER_READ_TIMEOUT,
                 _ => agent::READ_TIMEOUT,
             },
         )
@@ -627,7 +819,13 @@ impl DbHosts {
                 records::observe(db, server_id, kind, &data)
                     .await
                     .map_err(saved)?;
-                records::move_host(db, server_id, &[host_state::DEGRADED], host_state::READY)
+                // A read that works with any agent says nothing about whether this one is current.
+                let from: &[&str] = if request.action.allowed_on_mismatch() {
+                    &[host_state::DEGRADED]
+                } else {
+                    &[host_state::DEGRADED, host_state::AGENT_MISMATCH]
+                };
+                records::move_host(db, server_id, from, host_state::READY)
                     .await
                     .map_err(saved)?;
                 Ok(Observed {
@@ -659,6 +857,33 @@ impl DbHosts {
                         error: Some(e),
                     }),
                     _ => Err(CallError::Transport(e)),
+                }
+            }
+            // The page still shows what was read last, beside "Update Agent".
+            Err(CallError::Agent(e)) if e.code == ErrorCode::AgentMismatch => {
+                records::move_host(
+                    db,
+                    server_id,
+                    &[host_state::READY, host_state::DEGRADED],
+                    host_state::AGENT_MISMATCH,
+                )
+                .await
+                .map_err(saved)?;
+                match records::observation(db, server_id, kind)
+                    .await
+                    .map_err(saved)?
+                {
+                    Some(records::Observation {
+                        payload: Some(data),
+                        observed_at,
+                        ..
+                    }) => Ok(Observed {
+                        data,
+                        observed_at,
+                        live: false,
+                        error: Some(e.message),
+                    }),
+                    _ => Err(CallError::Agent(e)),
                 }
             }
             Err(e) => Err(e),

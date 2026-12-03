@@ -248,6 +248,10 @@ impl Transport for FakeServer {
                     String::new()
                 }
                 "dbhost.import.prepare" => String::new(),
+                "dbhost.agent.uninstall" => {
+                    let _ = std::fs::remove_file(self.agent_path());
+                    String::new()
+                }
                 "dbhost.agent.activate" => {
                     std::fs::rename(self.upload_path(), self.agent_path()).unwrap();
                     String::new()

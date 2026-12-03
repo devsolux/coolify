@@ -711,12 +711,278 @@ async fn writes_need_the_agent_this_coolify_rs_ships() {
         lab.messages(&job.id).await.last().unwrap(),
         &agent_line(
             Level::Error,
-            "The agent on this server is not the build this coolify-rs ships. Run the server check again to update it."
+            coolify_dbhost_control::service::AGENT_MISMATCH
         )
     );
     assert_eq!(
         std::fs::read(server.agent_path()).unwrap(),
         b"another build"
+    );
+    lab.test.drop_db().await;
+}
+
+/// A coolify-rs that ships another agent build than the one on a host: writes and reads wait for "Update Agent",
+/// the page keeps what it read last, and the update makes the host ready again.
+#[tokio::test]
+async fn an_outdated_agent_waits_for_update_agent() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    let read = Request::new(coolify_dbhost_control::service::new_id(), Action::Settings);
+    let live = hosts.observe(SERVER, "settings", &read).await.unwrap();
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+
+    // What a coolify-rs upgrade leaves behind: the host runs the agent the previous coolify-rs installed.
+    std::fs::write(server.agent_path(), b"the previous build").unwrap();
+    records::set_agent(&lab.test.db, SERVER, &"0".repeat(64))
+        .await
+        .unwrap();
+    let mut task = Task::new(Action::Module);
+    task.args.insert("module".into(), "harden".into());
+    let Err(StartError::Conflict(message)) = hosts.start(&actor(), SERVER, task).await else {
+        panic!("a write with an outdated agent")
+    };
+    assert_eq!(message, coolify_dbhost_control::service::AGENT_MISMATCH);
+
+    let old = hosts.observe(SERVER, "settings", &read).await.unwrap();
+    assert!(!old.live);
+    assert_eq!(old.data, live.data);
+    assert_eq!(
+        old.error.as_deref(),
+        Some(coolify_dbhost_control::service::AGENT_MISMATCH)
+    );
+    assert_eq!(host_state(&lab).await.as_deref(), Some("agent_mismatch"));
+    // The agent's own information and the task views still answer, and say nothing about the build.
+    let info = Request::new(coolify_dbhost_control::service::new_id(), Action::AgentInfo);
+    hosts.observe(SERVER, "agent_info", &info).await.unwrap();
+    assert_eq!(host_state(&lab).await.as_deref(), Some("agent_mismatch"));
+    let host = records::host_for_server(&lab.test.db, SERVER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        hosts.check_agent(host).await.unwrap().state,
+        "agent_mismatch"
+    );
+
+    let update = hosts
+        .start(&actor(), SERVER, Task::new(Action::AgentUpdate))
+        .await
+        .unwrap();
+    assert!(matches!(
+        host_state(&lab).await.as_deref(),
+        Some("updating" | "ready")
+    ));
+    let Err(StartError::Conflict(_)) = hosts
+        .start(&actor(), SERVER, Task::new(Action::AgentUpdate))
+        .await
+    else {
+        panic!("a second update while one runs")
+    };
+    let done = lab.wait_until_ended(&update.id).await;
+    let lines = lab.messages(&update.id).await;
+    assert_eq!(done.state, JobState::Succeeded, "{lines:#?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.2.starts_with("updating coolify-dbhost")),
+        "{lines:#?}"
+    );
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    assert_eq!(std::fs::read(server.agent_path()).unwrap(), BUILD);
+    let host = records::host_for_server(&lab.test.db, SERVER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(hosts.agent_current(&host));
+    assert!(hosts.observe(SERVER, "settings", &read).await.unwrap().live);
+    lab.test.drop_db().await;
+}
+
+/// A recovery starts a host on a new server only, and a failed one can start again.
+#[tokio::test]
+async fn a_recovery_starts_on_a_new_server_and_again_after_it_failed() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let recover = || {
+        let mut task = Task::new(Action::Recover);
+        let values = serde_json::json!({
+            "BACKUP_S3_ENDPOINT": "s3.example.test",
+            "BACKUP_S3_BUCKET": "backups",
+            "BACKUP_S3_ACCESS_KEY_ID": "AKIAEXAMPLE",
+        });
+        task.args.insert("values".into(), values.clone());
+        task.secrets
+            .insert("BACKUP_S3_SECRET_ACCESS_KEY", "very-secret-s3".into());
+        task.secrets.insert("BACKUP_KEY", "very-secret-key".into());
+        task.summary = serde_json::json!({"values": values, "run": "latest"});
+        task
+    };
+
+    // The fake server holds no backups: the recovery fails, and says why.
+    let job = hosts.start(&actor(), SERVER, recover()).await.unwrap();
+    assert!(matches!(
+        host_state(&lab).await.as_deref(),
+        Some("recovering" | "error")
+    ));
+    assert!(guard::is_database_host(&lab.test.db, SERVER).await.unwrap());
+    let done = lab.wait_until_ended(&job.id).await;
+    let lines = lab.messages(&job.id).await;
+    assert_eq!(done.state, JobState::Failed, "{lines:#?}");
+    assert_eq!(host_becomes(&lab, "error").await.as_deref(), Some("error"));
+    assert!(lines.iter().all(|l| !l.2.contains("very-secret")));
+    assert!(!done.summary.to_string().contains("very-secret"));
+
+    let again = hosts.start(&actor(), SERVER, recover()).await.unwrap();
+    lab.wait_until_ended(&again.id).await;
+    assert_eq!(host_becomes(&lab, "error").await.as_deref(), Some("error"));
+
+    // A host that is set up is never the target of a recovery.
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    let Err(StartError::Conflict(message)) = hosts.start(&actor(), SERVER, recover()).await else {
+        panic!("a recovery onto a database host")
+    };
+    assert_eq!(
+        message,
+        "This server is already a database host. Recover onto a new server."
+    );
+    lab.test.drop_db().await;
+}
+
+/// A removal: coolify-rs forgets the host, the databases keep running, and the agent goes only when asked.
+#[tokio::test]
+async fn a_removal_forgets_the_host_and_deletes_the_agent_only_when_asked() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    let read = Request::new(coolify_dbhost_control::service::new_id(), Action::Settings);
+    hosts.observe(SERVER, "settings", &read).await.unwrap();
+    let remove = |stop_timers: bool, remove_agent: bool| {
+        let mut task = Task::new(Action::Remove);
+        task.args.insert("stop_timers".into(), stop_timers.into());
+        task.args.insert("remove_agent".into(), remove_agent.into());
+        task
+    };
+
+    // The timers run the agent: it goes only with them. The host is set up as before.
+    let refused = hosts
+        .start(&actor(), SERVER, remove(false, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&refused.id).await.state,
+        JobState::Failed
+    );
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    assert!(server.agent_path().exists());
+
+    let job = hosts
+        .start(&actor(), SERVER, remove(true, true))
+        .await
+        .unwrap();
+    let done = lab.wait_until_ended(&job.id).await;
+    assert_eq!(
+        done.state,
+        JobState::Succeeded,
+        "{:#?}",
+        lab.messages(&job.id).await
+    );
+    for _ in 0..200 {
+        if host_state(&lab).await.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(host_state(&lab).await, None);
+    assert!(!guard::is_database_host(&lab.test.db, SERVER).await.unwrap());
+    assert!(
+        records::observation(&lab.test.db, SERVER, "settings")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!server.agent_path().exists());
+    let lines = lab.messages(&job.id).await;
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.2 == "coolify-rs deleted the agent from the server"),
+        "{lines:#?}"
+    );
+    assert!(server.host.ran(
+        "systemctl disable --now --quiet coolify-dbhost-backup.timer coolify-dbhost-backup-verify.timer coolify-dbhost-watchdog.timer coolify-dbhost-maintenance.timer"
+    ));
+    // The host's own records stay: the enrollment marker, its settings and its data.
+    assert!(server.host.exists(paths::HOST_ENV));
+    lab.test.drop_db().await;
+}
+
+/// By default a removal leaves the timers and the agent: the host goes on backing itself up.
+#[tokio::test]
+async fn a_removal_keeps_the_timers_and_the_agent_by_default() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    lab.wait_until_ended(&job.id).await;
+    let systemctl = server.host.count("systemctl");
+    let job = hosts
+        .start(&actor(), SERVER, Task::new(Action::Remove))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    for _ in 0..200 {
+        if host_state(&lab).await.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(host_state(&lab).await, None);
+    assert_eq!(std::fs::read(server.agent_path()).unwrap(), BUILD);
+    assert_eq!(server.host.count("systemctl"), systemctl, "no unit changed");
+    // Gone from coolify-rs, and not added again: the server itself still is a database host.
+    let again = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&again.id).await.state,
+        JobState::Failed
+    );
+    assert_eq!(
+        lab.messages(&again.id).await.last().unwrap().2,
+        "This server is already a database host. A host removed from coolify-rs is not added again: recover its backups onto a new server instead."
     );
     lab.test.drop_db().await;
 }

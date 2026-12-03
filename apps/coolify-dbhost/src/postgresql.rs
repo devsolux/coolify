@@ -55,6 +55,14 @@ pub fn repo_dir(c: &Config) -> String {
     format!("{}/pgbackrest", c.get("BACKUP_DIR"))
 }
 
+/// A recovery onto a new server: PostgreSQL starts from the physical backups and the WAL archive of `repo`, up to
+/// `target` (UTC, or `latest`), instead of as an empty server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromBackup {
+    pub target: String,
+    pub repo: coolify_dbhost::backup::Repository,
+}
+
 /// What the module reads besides the server.
 pub struct Ctx<'a> {
     pub host: &'a dyn Host,
@@ -63,12 +71,15 @@ pub struct Ctx<'a> {
     pub facts: &'a HostFacts,
     /// `--apply-now`: a change that needs a restart is applied at once instead of in the maintenance window.
     pub apply_now: bool,
+    /// Set by a recovery; a server that has data already ignores it.
+    pub from_backup: Option<&'a FromBackup>,
 }
 
 impl std::fmt::Debug for Ctx<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Ctx")
             .field("apply_now", &self.apply_now)
+            .field("from_backup", &self.from_backup)
             .finish()
     }
 }
@@ -507,13 +518,24 @@ fn start(c: &Ctx, mut changed: bool) -> io::Result<()> {
     let state = compose_state();
     h.create_dir(STATE_DIR, 0o700)?;
     if !docker::exists(h, CONTAINER) {
-        if !has_data(h, c.config) {
-            c.log.info(&format!(
-                "initialising a new PostgreSQL {} server",
-                c.config.get("POSTGRES_VERSION")
-            ))?;
+        match c.from_backup.filter(|_| !has_data(h, c.config)) {
+            Some(b) => {
+                c.log.info(&format!(
+                    "restoring PostgreSQL from the backups ({}) instead of starting an empty server",
+                    b.repo.as_str()
+                ))?;
+                pgbackrest::pitr_cluster(h, c.log, c.config, &b.target, Some(b.repo.as_str()))?;
+            }
+            None => {
+                if !has_data(h, c.config) {
+                    c.log.info(&format!(
+                        "initialising a new PostgreSQL {} server",
+                        c.config.get("POSTGRES_VERSION")
+                    ))?;
+                }
+                compose(h, c.config, &["up", "-d", SERVICE])?;
+            }
         }
-        compose(h, c.config, &["up", "-d", SERVICE])?;
         h.write_file(
             &state,
             format!("{}\n", compose_fingerprint(h, c.config)).as_bytes(),

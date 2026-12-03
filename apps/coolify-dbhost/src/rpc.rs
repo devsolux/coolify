@@ -140,6 +140,10 @@ impl Agent<'_> {
             Action::BackupShow => crate::ops::read_backup_show(self.host, r).map(Answer::data),
             Action::Pitr => crate::ops::read_pitr(self.host).map(Answer::data),
             Action::Watchdog => Ok(Answer::data(crate::watchdog::report(self.host))),
+            Action::RecoverRuns => {
+                let input = crate::recover::input(self.host, r, self.client())?;
+                crate::recover::runs(self.host, &crate::log::Quiet, &input).map(Answer::data)
+            }
             other => Err(AgentError::failed(format!(
                 "{} is not a read.",
                 other.as_str()
@@ -780,5 +784,88 @@ mod tests {
         assert!(text.iter().all(|l| !l.contains("very-secret")));
         // MySQL is off, so its addresses open nothing.
         assert!(!host.stdin_of("iptables-restore").unwrap().contains("25060"));
+    }
+
+    #[test]
+    fn recovery_update_and_removal_are_checked_before_a_job() {
+        const OTHER: &str = "3c9e3c1a-5d2f-4e8a-9c7b-1f2e3d4c5b6a";
+        let s3 = || {
+            json!({
+                "BACKUP_S3_BUCKET": "backups",
+                "BACKUP_S3_ACCESS_KEY_ID": "AKIA1",
+            })
+        };
+        let with_secrets = |mut r: Request| {
+            r.secrets.insert("BACKUP_KEY", "k".repeat(64));
+            r.secrets
+                .insert("BACKUP_S3_SECRET_ACCESS_KEY", "s3-secret".to_owned());
+            r
+        };
+        // A new server.
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (cloud8(), Recorder::default());
+        let a = agent(root.path(), &host, &runner);
+        let refused = |r: Request| call(&a, &r).unwrap_err();
+        assert_eq!(
+            refused(Request::new(JOB, Action::Recover)).field.as_deref(),
+            Some("BACKUP_KEY")
+        );
+        let other_setting = with_secrets(
+            Request::new(JOB, Action::Recover)
+                .arg("values", json!({"BACKUP_S3_BUCKET": "b", "BACKUP_S3_ACCESS_KEY_ID": "a", "PUBLIC_HOST": "db.example.com"})),
+        );
+        assert_eq!(refused(other_setting).field.as_deref(), Some("PUBLIC_HOST"));
+        let tape = with_secrets(Request::new(JOB, Action::Recover).arg("from", "tape"));
+        assert_eq!(refused(tape).field.as_deref(), Some("from"));
+        let odd_run = with_secrets(
+            Request::new(JOB, Action::Recover)
+                .arg("values", s3())
+                .arg("run", "../x"),
+        );
+        assert_eq!(refused(odd_run).field.as_deref(), Some("run"));
+        assert_eq!(
+            refused(Request::new(JOB, Action::AgentUpdate)).code,
+            ErrorCode::Refused
+        );
+        assert_eq!(
+            refused(Request::new(JOB, Action::Remove)).code,
+            ErrorCode::Refused
+        );
+        assert!(runner.started.borrow().is_empty());
+        let ok = with_secrets(
+            Request::new(JOB, Action::Recover)
+                .arg("values", s3())
+                .arg("run", "20261201T020000Z"),
+        );
+        let Reply::Job(job) = call(&a, &ok).unwrap() else {
+            panic!("a job")
+        };
+        assert_eq!(job.state, JobState::Queued);
+
+        // A database host: no recovery onto it; the agent goes only with the timers.
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (enrolled_cloud8(), Recorder::default());
+        host.file(&crate::ops::enrolled_marker(), "2026-12-01T00:00:00Z");
+        let a = agent(root.path(), &host, &runner);
+        let refused = |r: Request| call(&a, &r).unwrap_err();
+        let onto_itself = with_secrets(Request::new(JOB, Action::Recover).arg("values", s3()));
+        assert_eq!(refused(onto_itself).code, ErrorCode::Conflict);
+        let runs = with_secrets(Request::new(ID, Action::RecoverRuns).arg("values", s3()));
+        assert_eq!(refused(runs).code, ErrorCode::Conflict);
+        let e = refused(Request::new(JOB, Action::Remove).arg("remove_agent", true));
+        assert_eq!(e.field.as_deref(), Some("stop_timers"));
+        assert!(runner.started.borrow().is_empty());
+        for (id, r) in [
+            (JOB, Request::new(JOB, Action::AgentUpdate)),
+            (
+                OTHER,
+                Request::new(OTHER, Action::Remove).arg("stop_timers", true),
+            ),
+        ] {
+            let Reply::Job(job) = call(&a, &r).unwrap() else {
+                panic!("a job")
+            };
+            assert_eq!(job.id, id);
+        }
     }
 }

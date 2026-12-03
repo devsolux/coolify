@@ -116,6 +116,11 @@ impl Bundle {
     pub fn builds(&self) -> &[Build] {
         &self.builds
     }
+
+    /// Whether an agent with this SHA-256 is one of these builds: one this coolify-rs ships.
+    pub fn ships(&self, sha256: &str) -> bool {
+        self.builds.iter().any(|b| b.sha256 == sha256)
+    }
 }
 
 #[cfg(test)]

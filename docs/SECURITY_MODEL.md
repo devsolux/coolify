@@ -151,6 +151,10 @@ every answer from the host as untrusted input.
 | A hostile host flooding coolify-rs | Answers and log lines are size-capped, read with deadlines, and parsed strictly. A follow stream without an event for 45 s is dropped. |
 | Secrets at rest in coolify-rs | None are stored. Requests carry secrets inside the base64 body, never in argv. Task summaries hold arguments without secrets. |
 | Coolify putting a proxy or resources on a host | Placement, proxy, delete and transfer guards. They hold even while the feature is off. |
+| A recovery's secrets (the S3 secret key and the backup key) | They travel in the request's secrets, never in a task summary or argv. On the new server the key goes to a `mktemp` file of mode 0600 in a root-only directory while the backups are listed, and only into `backup.key` (0400) once the recovery starts; restic reads the S3 keys from an env file. The backup's `files` part restores only a fixed list of paths, and the restored `host.env` is validated again. |
+| A destructive change to a host (restore, delete, recovery, removal, forget) | Owners and admins only, with their password. A removal and a forget also need the server's name typed; coolify-rs checks it, as the agent does not know the name. |
+| Removing the agent leaves a published port open | The port guard is the only thing that keeps a published port closed to everyone but its sources, so the agent and the guard are removed only when no container, running or stopped, is set to publish a port beyond the server, and stay when Docker cannot say. |
+| An outdated agent taking writes | While the agent's hash differs from the build coolify-rs ships, the host answers only reads of its tasks; Update Agent and Remove are the only tasks that start. |
 | Coolify's server jobs changing a host under its databases | Validation does not install or reconfigure Docker on a host. The Docker cleanup keeps its volumes, networks and tagged images. If coolify-rs cannot tell whether a server is a host, it acts as if it were one. |
 
 ## 8. Rules for contributors and automation

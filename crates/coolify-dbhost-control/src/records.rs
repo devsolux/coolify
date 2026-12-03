@@ -332,11 +332,14 @@ pub struct Host {
     pub server_id: i64,
     pub state: String,
     pub engines: Value,
+    /// The SHA-256 of the agent coolify-rs installed last; `None` before it installed one.
+    #[serde(skip)]
+    pub agent_sha256: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-const HOST_COLUMNS: &str = "uuid, server_id, state, engines, created_at, updated_at";
+const HOST_COLUMNS: &str = "uuid, server_id, state, engines, agent_sha256, created_at, updated_at";
 
 fn host(row: &PgRow) -> Result<Host, sqlx::Error> {
     Ok(Host {
@@ -344,6 +347,7 @@ fn host(row: &PgRow) -> Result<Host, sqlx::Error> {
         server_id: row.try_get("server_id")?,
         state: row.try_get("state")?,
         engines: row.try_get("engines")?,
+        agent_sha256: row.try_get("agent_sha256")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -382,8 +386,59 @@ pub mod host_state {
     pub const READY: &str = "ready";
     /// coolify-rs cannot reach the host; the host itself keeps working.
     pub const DEGRADED: &str = "degraded";
-    /// Enrollment failed. Enrolling again starts over.
+    /// Enrollment or recovery failed. Either starts over.
     pub const ERROR: &str = "error";
+    /// A recovery onto this server started and has not succeeded.
+    pub const RECOVERING: &str = "recovering";
+    /// The agent on the host is not the build this coolify-rs ships: only "Update Agent" and the task views work.
+    pub const AGENT_MISMATCH: &str = "agent_mismatch";
+    /// "Update Agent" is running.
+    pub const UPDATING: &str = "updating";
+    /// The removal is running; when it succeeds the host is gone from coolify-rs.
+    pub const REMOVING: &str = "removing";
+}
+
+/// Starts the recovery of a lost host onto a server: a new host, or one whose enrollment or recovery failed. `None`
+/// when the server is a database host in any other state.
+pub async fn begin_recovery(
+    db: &Db,
+    uuid: &str,
+    server_id: i64,
+    team_id: i64,
+    user_id: Option<i64>,
+) -> Result<Option<Host>, sqlx::Error> {
+    sqlx::query(&format!(
+        "INSERT INTO coolify_rs_dbhosts.hosts (uuid, server_id, team_id, state, engines, enrolled_by) \
+         VALUES ($1, $2, $3, 'recovering', '{{}}', $4) \
+         ON CONFLICT (server_id) DO UPDATE SET state = 'recovering', enrolled_by = EXCLUDED.enrolled_by, \
+         updated_at = now() \
+         WHERE coolify_rs_dbhosts.hosts.state = 'error' AND coolify_rs_dbhosts.hosts.team_id = EXCLUDED.team_id \
+         RETURNING {HOST_COLUMNS}"
+    ))
+    .bind(uuid)
+    .bind(server_id)
+    .bind(team_id)
+    .bind(user_id)
+    .fetch_optional(db.pool())
+    .await?
+    .as_ref()
+    .map(host)
+    .transpose()
+}
+
+/// Forgets the server's host and what coolify-rs read from it: the end of a removal. The tasks stay until they expire,
+/// and the audit log stays.
+pub async fn forget_host(db: &Db, server_id: i64) -> Result<(), sqlx::Error> {
+    let mut tx = db.pool().begin().await?;
+    sqlx::query("DELETE FROM coolify_rs_dbhosts.observations WHERE server_id = $1")
+        .bind(server_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM coolify_rs_dbhosts.hosts WHERE server_id = $1")
+        .bind(server_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
 }
 
 /// Starts the enrollment of a server: a new host, or one whose enrollment failed. `None` when the server is a
