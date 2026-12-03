@@ -4,14 +4,15 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 `coolify-dbhost`, on the server and drives it from the web UI. The design is in
 [ADR 0016](decisions/0016-database-hosts.md). Coolify has no database hosts: everything on this page is coolify-rs's own.
 
-**Status: in development, off by default.** A server can be checked, set up and hardened as a database host, and
-its settings and firewall changed from the web UI. The agent sets up the managed MySQL, the managed PostgreSQL, and
+**Status: complete, off by default** until the checklist on a real server
+([Zenyx Cloud 8](../deploy/zenyx-cloud-8/README.md)) has been run. A server can be checked, set up and hardened as a database host,
+and its settings and firewall changed from the web UI. The agent sets up the managed MySQL, the managed PostgreSQL, and
 a Redis per project, with the projects' databases and accounts, and backs them up to the server and to S3, with a
 nightly backup and a weekly check. It restores any part of a backup, or a database to a point in time, in place or
-beside the original, and exports and imports single databases. It checks the host's health every five minutes,
-alerts a webhook about problems and their recovery, and runs a weekly maintenance window. A lost host is recovered
-onto a new server from its backups, the agent is updated from the host's Overview, and a host can be removed while its
-databases keep running.
+beside the original, and exports and imports single databases. It checks the host's health every five minutes, alerts a
+webhook about problems and their recovery, and runs a weekly maintenance window. A lost host is recovered onto a new
+server from its backups, the agent is updated from the host's Overview, and a host can be removed while its databases
+keep running.
 
 ## Switching it on
 

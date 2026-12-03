@@ -20,7 +20,8 @@ Verify these claims against the repository before relying on them.
   [SECURITY_MODEL.md](SECURITY_MODEL.md).
 - Upstream versions and captured artifacts: [UPSTREAM_BASELINE.md](UPSTREAM_BASELINE.md).
 - Architectural decisions: ADRs 0001–0016 in [decisions/](decisions/).
-- Database hosts (coolify-rs's own, in development behind a flag): [DATABASE_HOSTS.md](DATABASE_HOSTS.md).
+- Database hosts (coolify-rs's own, behind a flag until the check on a real server):
+  [DATABASE_HOSTS.md](DATABASE_HOSTS.md); the server runbooks are in [deploy/](../deploy/README.md).
 - What changed in each release: [releases/](releases/).
 - Upstream migration runs: `migration/ledger/`.
 

@@ -3,8 +3,8 @@
 Reference servers for database hosts (ADR 0016, `docs/DATABASE_HOSTS.md`). Each folder describes one server model that
 coolify-rs is measured on: what it is, how to set it up from the UI, and the numbers it must produce.
 
-**Status: planned.** The database hosts feature is not implemented yet. These files are written ahead of it, so that the
-sizing tests (`crates/coolify-dbhost/tests/profiles.rs`) and the release checklist in each runbook have a fixed target.
+The sizing tests (`crates/coolify-dbhost/tests/profiles.rs`) read every profile, and each runbook ends in the checklist
+that is run on a real server of its model before a release.
 
 | Folder | Server |
 | --- | --- |
@@ -15,7 +15,7 @@ sizing tests (`crates/coolify-dbhost/tests/profiles.rs`) and the release checkli
 | File | Contents |
 | --- | --- |
 | `README.md` | The runbook: ordering the server, DNS, the provider's firewall, adding it to coolify-rs, making it a database host, the settings to choose, and the checks afterwards. |
-| `profile.toml` | The machine's facts, the recommended choices, and the expected sizing. `crates/coolify-dbhost/tests/profiles.rs` will read every `deploy/*/profile.toml` and compare the Rust capacity plan and renderers with it. |
+| `profile.toml` | The machine's facts, the recommended choices, and the expected sizing. `crates/coolify-dbhost/tests/profiles.rs` reads every `deploy/*/profile.toml` and compares the Rust capacity plan and renderers with it. |
 
 ## Rules
 

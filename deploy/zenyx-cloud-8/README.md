@@ -3,8 +3,9 @@
 The runbook for the reference server of the database hosts feature (ADR 0016): one Zenyx Cloud 8 that coolify-rs turns
 into a database host for MySQL, PostgreSQL and Redis.
 
-**Status: planned.** The database hosts feature does not exist yet. The screens and commands below are the ones it is
-being built with. This runbook becomes the release checklist, and is corrected then against the real UI.
+**Status: the release checklist.** The screens and commands below are the ones coolify-rs has. Sections 4 and 6 are
+the checks that the agent lab (`compat/dbhost/lab`) cannot make, because it stubs systemd, ufw and journald: they are
+run on a real Cloud 8, or a KVM VM of the same size, before a release.
 
 | | |
 | --- | --- |
@@ -55,8 +56,8 @@ use the databases.
   | 80 and 443 | nobody: there is no console and no proxy on a database host |
 
 - **S3 for backups.** A bucket and an access key, for example in STRATO HiDrive's S3 (`https://s3.hidrive.strato.com`,
-  the default endpoint). If the team already has the bucket as an S3 storage in coolify-rs, "Fill From S3 Storage" copies
-  its values.
+  the default endpoint). The values are typed into the form; it cannot yet copy them from one of the team's S3
+  storages.
 - **An alert webhook** (Discord, Slack, Telegram or any URL that takes JSON), if you want alerts. It can be added later.
 
 ## 2. Add the server to coolify-rs
@@ -68,7 +69,7 @@ use the databases.
 
 ## 3. Make it a database host
 
-**Database Hosts → Make Database Host**, then:
+**Database Hosts → New Database Host** (or, on the server, **Database Host → Make Database Host**), then:
 
 1. **Server.** Pick the Cloud 8. If it is not offered, the list says why: resources, a running proxy, a user other than
    root, or a server that is unreachable.
@@ -132,10 +133,30 @@ Each check below is part of the release checklist on the reference server.
 
 - [ ] **A test project.** Create `smoketest` with MySQL, PostgreSQL and Redis; run **Test** on each (every check
       passes, every denial is denied); connect from one of `<app-servers>` with the public connection values.
-- [ ] **Backups.** "Back Up Now", then "Check and Test-Restore": both succeed, and the recovery timeline shows both
+- [ ] **Backups.** "Back Up Now", then "Check Backups": both succeed, and the recovery timeline shows both
       repositories.
 - [ ] **Restore.** Restore `smoketest`'s PostgreSQL database to a point in time **into a copy**; then delete the copy.
 - [ ] **Alert.** "Send Test Alert" arrives at the webhook.
+- [ ] **The parts the lab stubs.**
+
+  ```bash
+  ssh root@db.example.com 'ufw status verbose; sshd -T | grep -E "^(permitrootlogin|passwordauthentication) "'
+  ```
+
+  ```bash
+  ssh root@db.example.com 'fail2ban-client status sshd; swapon --show; sysctl vm.swappiness vm.overcommit_memory'
+  ```
+
+  ufw is active, denies incoming by default and allows SSH only from the allowed CIDRs; sshd answers
+  `permitrootlogin without-password` and `passwordauthentication no`; the `sshd` jail runs; the swap is about 1980 MB;
+  `vm.swappiness = 1` and `vm.overcommit_memory = 1`.
+- [ ] **Lockout guard.** Change the SSH allowed CIDRs in Settings (add `<admin-ip>` again, for example). While the task
+      runs, `systemctl list-timers coolify-dbhost-lockout.timer` shows the guard's timer; once it has ended, the timer is
+      gone and the Overview has no "A change was undone" notice.
+- [ ] **Restart needed.** After an unattended upgrade that needs one, the Overview says "Restart needed"; after the
+      reboot, the notice is gone.
+- [ ] **Health checks and alerts.** Stop a project's Redis (`docker stop redis-smoketest`): within ten
+      minutes the webhook gets the alert, and after `docker start redis-smoketest` the recovery message.
 - [ ] **Clean up.** Delete `smoketest` (its safety copy stays for the configured days).
 
 ## 5. Expected numbers
@@ -164,8 +185,22 @@ Generated from database-deployer at `a917bde` for this machine; the full set is 
 | Redis default memory limit | 256 MB |
 | Swap | 1980 MB |
 
-## 6. Moving from a database-deployer server
+## 6. Recovery and removal
+
+These need a second server of the same size, and S3 backups.
+
+- [ ] **Recover from S3.** Make the first host's newest backup reach S3 ("Copy to S3 Now"). Order a fresh Cloud 8,
+      add it to coolify-rs (section 2), then **Database Hosts → Recover Database Host**: the S3 values, the backup key,
+      **Find Backups**, the newest backup, **Recover Database Host**. The task ends with "the database host is recovered", the new
+      host's Databases list the same projects, and **Test** passes on each.
+- [ ] **Update Agent.** After an upgrade of coolify-rs that ships a new agent, the Overview says "Agent outdated" and
+      offers **Update Agent**; afterwards the host is ready again.
+- [ ] **Removal.** On the recovered host, **Settings → Remove Database Host**, with the timers stopped. Afterwards
+      coolify-rs lists it as an ordinary server, and an application still connects with the old connection values.
+
+## 7. Moving from a database-deployer server
 
 A server that database-deployer set up is not taken over (ADR 0016). Its data moves project by project: export each
-project on the old server, create the project on this host, and import the file with "Import". The old server keeps
-running until the last project has moved. `docs/DATABASE_HOSTS.md` will describe the order and the downtime.
+project on the old server, create the project on this host, and import the file with "Import…". The old server keeps
+running until the last project has moved. The order and the downtime are in
+[Moving data from a database-deployer server](../../docs/DATABASE_HOSTS.md#moving-data-from-a-database-deployer-server).
