@@ -1,0 +1,70 @@
+# Managed PostgreSQL for every project. Applications on this server use managed-postgresql:5432 on the network
+# "databases". TLS is required everywhere. Port 5432 is never published on a public address. Two optional additions:
+#   compose.loopback.yaml  127.0.0.1:5432 for an SSH tunnel
+#   compose.public.yaml    POSTGRES_PUBLIC_PORT for the trusted sources; the firewall drops every other address
+# Variables come from the agent's env file beside this one: POSTGRES_VERSION, POSTGRES_PUBLIC_PORT, PG_REPO_DIR.
+name: managed-postgresql
+
+services:
+  postgresql:
+    image: coolify-dbhost/postgresql:${POSTGRES_VERSION:?POSTGRES_VERSION is not set}
+    container_name: managed-postgresql
+    hostname: managed-postgresql
+    # The configuration lives outside the data directory, so a restored data directory never brings its own.
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    # The server runs as the owner of its files; it needs no capability at all.
+    user: "999:999"
+    restart: unless-stopped
+    # SIGINT is the fast shutdown: sessions end, a checkpoint is written. SIGTERM would wait for every client.
+    stop_signal: SIGINT
+    stop_grace_period: 5m
+    oom_score_adj: -700
+    # Parallel queries exchange data through /dev/shm.
+    shm_size: 256m
+    environment:
+      PGDATA: /var/lib/postgresql/${POSTGRES_VERSION}/docker
+      # Only for initdb; the superuser cannot sign in over the network.
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --data-checksums
+      TZ: UTC
+    volumes:
+      - /data/managed-postgresql/data:/var/lib/postgresql
+      - /data/managed-postgresql/conf:/etc/postgresql:ro
+      - /data/managed-postgresql/tls:/etc/postgresql/tls:ro
+      - /data/managed-postgresql/pgbackrest:/etc/pgbackrest:ro
+      - /data/managed-postgresql/spool:/var/spool/pgbackrest
+      - /data/managed-postgresql/logs/pgbackrest:/var/log/pgbackrest
+      - ${PG_REPO_DIR:?PG_REPO_DIR is not set}:/var/lib/pgbackrest
+      - /data/managed-postgresql/secrets/postgres_password:/run/secrets/postgres_password:ro
+    expose:
+      - "5432"
+    networks:
+      databases:
+        aliases:
+          - managed-postgresql
+    sysctls:
+      net.ipv4.tcp_keepalive_time: 60
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 6
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The socket, and process 1 must be the server itself: during initdb a temporary server answers on the socket while
+    # the entrypoint script is still process 1.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h /var/run/postgresql -U postgres -d postgres && [ \"$$(cat /proc/1/comm)\" = postgres ]"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10m
+      start_interval: 2s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+networks:
+  databases:
+    name: databases
+    external: true

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# The agent lab (ADR 0016): the agent's components and project tools against real Docker and a real MySQL 8.4, inside a
-# Docker-in-Docker container. The scenarios are database-deployer's tests/integration/lab.sh with the agent's names
-# (compat/dbhost/name-map.toml), and contract.sh is the deployer's tenant contract, unchanged. systemctl, ufw and
-# journalctl are stubs, so the parts that need systemd, ufw or a reboot are checked on a real server instead
-# (deploy/zenyx-cloud-8/README.md).
+# The agent lab (ADR 0016): the agent's components and project tools against real Docker, a real MySQL 8.4,
+# PostgreSQL 18 and Redis 8, inside a Docker-in-Docker container. The scenarios are database-deployer's
+# tests/integration/lab.sh with the agent's names (compat/dbhost/name-map.toml), and contract.sh is the deployer's
+# tenant contract, unchanged. systemctl, ufw and journalctl are stubs, so the parts that need systemd, ufw or a reboot
+# are checked on a real server instead (deploy/zenyx-cloud-8/README.md).
 #
 #   compat/dbhost/lab/lab.sh [--keep]
 #     --keep   leave the lab container running (docker exec -it NAME sh; the name is printed)
 #
 # It needs Docker and the agent built for Linux (make dbhost-agent); COOLIFY_RS_DBHOST_AGENT names another build.
-# The lab pulls mysql:8.4 and builds the MySQL tools image, so the first run takes some minutes. scripts/test.sh runs it
-# only when COOLIFY_RS_TEST_DBHOST=1 is set.
+# The lab pulls mysql:8.4, postgres:18 and redis:8-alpine and builds the MySQL tools and PostgreSQL images, so the first
+# run takes some minutes. scripts/test.sh runs it only when COOLIFY_RS_TEST_DBHOST=1 is set.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
@@ -87,6 +87,9 @@ expect_fail() { # DESCRIPTION COMMAND [REASON] - REASON: text that the refusal m
   echo "ok: refused: $1"
 }
 root_sql() { lab "docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/root.cnf -N -B -e \"$1\""; }
+pg_sql() { lab "docker exec -u postgres managed-postgresql psql -X -q -A -t -v ON_ERROR_STOP=1 -d $1 -c \"$2\""; }
+# redis_cli PROJECT ARGS...: a command as the project's application, on the port inside the network.
+redis_cli() { lab "docker exec -e REDISCLI_AUTH=\"\$(cat /data/redis/$1/password)\" redis-$1 redis-cli --no-auth-warning ${*:2}"; }
 
 step "the agent and the port guard"
 lab 'coolify-dbhost version'
@@ -139,5 +142,85 @@ lab 'sed -i "s/^MANAGED_MYSQL_ENABLED=true/MANAGED_MYSQL_ENABLED=false/" /etc/co
 lab '! docker ps -a --format "{{.Names}}" | grep -cx managed-mysql && test -d /data/managed-mysql/data/shop'
 lab 'sed -i "s/^MANAGED_MYSQL_ENABLED=false/MANAGED_MYSQL_ENABLED=true/" /etc/coolify-dbhost/host.env && coolify-dbhost deploy mysql && coolify-dbhost project test shop'
 root_sql 'SELECT COUNT(*) FROM shop.orders' | grep -cx 2
+
+
+step "PostgreSQL on"
+lab 'sed -i "s/^MANAGED_POSTGRES_ENABLED=false/MANAGED_POSTGRES_ENABLED=true/" /etc/coolify-dbhost/host.env && coolify-dbhost deploy postgresql'
+step "deploy postgresql again: nothing changes"
+lab 'coolify-dbhost deploy postgresql 2>&1 | tee /tmp/second; ! grep -q "issued the server certificate\|pending until the next\|PostgreSQL restarted" /tmp/second'
+
+step "PostgreSQL projects"
+lab 'coolify-dbhost project create blog postgresql --extensions pg_trgm,vector --connections 20'
+lab 'coolify-dbhost project create shop postgresql'
+lab 'coolify-dbhost project show blog postgresql | grep -c "^DATABASE_URL=postgresql://blog:.*@managed-postgresql:5432/blog?sslmode=verify-full"'
+lab 'test "$(stat -c %a /data/managed-postgresql/projects/blog/connection.env)" = 600'
+lab 'test "$(stat -c %a /data/managed-postgresql/projects/blog/password)" = 400'
+pg_sql blog "SELECT extname FROM pg_extension ORDER BY 1" | grep -cx vector
+pg_sql postgres "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'blog'" | grep -cx 20
+lab 'coolify-dbhost project test blog postgresql && coolify-dbhost project test shop postgresql'
+lab 'coolify-dbhost project test shop mysql'
+expect_fail "an extension that is not offered" 'coolify-dbhost project create news postgresql --extensions plpython3u' 'plpython3u'
+
+step "PostgreSQL: a new password"
+lab 'grep "^PGPASSWORD=" /data/managed-postgresql/projects/blog/connection.env >/tmp/before'
+lab 'coolify-dbhost project rotate blog postgresql && coolify-dbhost project test blog postgresql'
+lab '! cmp -s /tmp/before <(grep "^PGPASSWORD=" /data/managed-postgresql/projects/blog/connection.env)'
+
+step "PostgreSQL data, and every database, also those of no project"
+pg_sql blog "CREATE TABLE items (id int PRIMARY KEY); INSERT INTO items VALUES (1), (2)"
+pg_sql postgres "CREATE DATABASE stray_pg"
+lab 'coolify-dbhost project list --all'
+lab 'coolify-dbhost project list --all --json | jq -e "(map(select(.engine == \"postgresql\" and .database == \"blog\" and .project == \"blog\")) | length == 1)
+  and (map(select(.engine == \"postgresql\" and .database == \"stray_pg\" and .project == \"\" and .kind == \"none\")) | length == 1)
+  and (map(select(.engine == \"mysql\" and .database == \"shop\")) | length == 1)"'
+
+step "deploy postgresql again with projects: they stay as they are"
+lab 'coolify-dbhost deploy postgresql'
+lab 'coolify-dbhost project test blog postgresql && coolify-dbhost project test shop postgresql'
+pg_sql blog "SELECT count(*) FROM items" | grep -cx 2
+
+step "PostgreSQL off: the container goes, the data stays"
+lab 'sed -i "s/^MANAGED_POSTGRES_ENABLED=true/MANAGED_POSTGRES_ENABLED=false/" /etc/coolify-dbhost/host.env && coolify-dbhost deploy postgresql'
+lab '! docker ps -a --format "{{.Names}}" | grep -cx managed-postgresql && test -d /data/managed-postgresql/data'
+lab 'sed -i "s/^MANAGED_POSTGRES_ENABLED=false/MANAGED_POSTGRES_ENABLED=true/" /etc/coolify-dbhost/host.env && coolify-dbhost deploy postgresql && coolify-dbhost project test blog postgresql'
+pg_sql blog "SELECT count(*) FROM items" | grep -cx 2
+
+step "deploy redis (no projects yet)"
+lab 'coolify-dbhost deploy redis'
+
+step "Redis projects"
+lab 'coolify-dbhost project create shop redis'
+lab 'coolify-dbhost project create crm redis --cache --memory 128'
+lab 'coolify-dbhost project show shop redis | grep -c "^REDIS_TLS_URL=rediss://"'
+lab 'test "$(stat -c %a /data/redis/shop/connection.env)" = 600'
+lab 'coolify-dbhost project test shop redis && coolify-dbhost project test crm redis'
+lab 'coolify-dbhost project list --json | jq -e "map(select(.engine == \"redis\")) | length == 2"'
+lab 'docker inspect -f "{{.HostConfig.Memory}}" redis-crm | grep -cx 134217728'
+expect_fail "opening Redis to the internet" 'coolify-dbhost project allow shop 0.0.0.0/0'
+expect_fail "a memory limit for an engine without one" 'coolify-dbhost project create news mysql --memory 64' 'only for Redis'
+
+step "Redis: data, rotation, access from outside, resize"
+redis_cli shop SET kept value | grep -cx OK
+lab 'grep "^REDIS_PASSWORD=" /data/redis/shop/connection.env >/tmp/before'
+lab 'coolify-dbhost project rotate shop redis && coolify-dbhost project test shop redis'
+lab '! cmp -s /tmp/before <(grep "^REDIS_PASSWORD=" /data/redis/shop/connection.env)'
+redis_cli shop GET kept | grep -cx value
+lab 'coolify-dbhost project allow shop 198.51.100.0/24 && coolify-dbhost firewall list | grep -c "198.51.100.0/24"'
+lab 'docker port redis-shop | grep -c ":26379$"'
+lab 'coolify-dbhost project show shop redis | grep -c "^REDIS_PUBLIC_URL=rediss://.*@db.example.com:26379/0$"'
+lab 'coolify-dbhost project allow crm 203.0.113.0/24 && docker port redis-crm | grep -c ":26380$"'
+lab 'coolify-dbhost project deny shop && ! coolify-dbhost firewall list | grep -q 198.51.100 && ! docker port redis-shop | grep -q 26379'
+lab 'coolify-dbhost project deny crm'
+lab 'coolify-dbhost project resize shop 192 && docker inspect -f "{{.HostConfig.Memory}}" redis-shop | grep -cx 201326592'
+redis_cli shop EVAL "'for i = 1, 40 do redis.call(\"SET\", \"fill:\" .. i, string.rep(\"x\", 1048576)) end return 1'" 0 | grep -cx 1
+expect_fail "a limit below the data of a durable Redis" 'coolify-dbhost project resize shop 48' 'needs a limit of at least'
+lab 'docker inspect -f "{{.HostConfig.Memory}} {{.State.Health.Status}}" redis-shop | grep -cx "201326592 healthy"'
+redis_cli shop EVAL "'for i = 1, 40 do redis.call(\"DEL\", \"fill:\" .. i) end return 1'" 0 | grep -cx 1
+
+step "deploy redis again with projects: the data stays"
+lab 'coolify-dbhost deploy redis'
+lab 'coolify-dbhost project test shop redis && coolify-dbhost project test crm redis'
+redis_cli shop GET kept | grep -cx value
+lab 'coolify-dbhost project list --all --json | jq -e "map(select(.engine == \"redis\" and .database == \"redis-shop\" and .project == \"shop\")) | length == 1"'
 
 printf '\n\033[32mAll lab checks passed\033[0m\n'

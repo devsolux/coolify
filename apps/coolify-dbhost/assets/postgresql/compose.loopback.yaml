@@ -1,0 +1,5 @@
+# Local access for an SSH tunnel. Enabled with POSTGRES_BIND_LOOPBACK=true. TLS is required here as well.
+services:
+  postgresql:
+    ports:
+      - "127.0.0.1:5432:5432"

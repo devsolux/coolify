@@ -29,7 +29,8 @@ rust = ["crates/coolify-dbhost/src/jobs.rs", "apps/coolify-dbhost/src/job.rs", "
 [[component]]
 id = "common"
 title = "Logging, locks, configuration, defaults, sizing, validation, templates, units, certificates, containers"
-status = "planned"
+# Alerts (alert_host, send_alert) come with monitoring; the S3 and backup helpers with the backups.
+status = "partial"
 deployer.paths = ["lib/common.sh"]
 deployer.symbols = [
   "log_info", "log_ok", "log_warn", "log_error", "log_step", "die", "require_root", "require_commands",
@@ -44,7 +45,11 @@ deployer.symbols = [
   "sql_ident", "sql_quote", "valid_project_name", "alert_host", "send_alert", "host_ram_mb", "host_disk_gb",
   "host_cpus", "clamp",
 ]
-rust = []
+rust = [
+  "crates/coolify-dbhost/src/config.rs", "crates/coolify-dbhost/src/paths.rs", "apps/coolify-dbhost/src/log.rs",
+  "apps/coolify-dbhost/src/lock.rs", "apps/coolify-dbhost/src/settings.rs", "apps/coolify-dbhost/src/host.rs",
+  "apps/coolify-dbhost/src/docker.rs", "apps/coolify-dbhost/src/tls.rs",
+]
 
 [[component]]
 id = "deploy"
@@ -57,10 +62,13 @@ rust = []
 [[component]]
 id = "capacity"
 title = "The capacity plan and the generated my.cnf and postgresql.conf"
-status = "planned"
+status = "implemented"
 deployer.paths = ["scripts/capacity-plan.sh", "scripts/generate-mycnf.sh", "scripts/generate-pgconf.sh"]
 deployer.symbols = []
-rust = []
+rust = [
+  "crates/coolify-dbhost/src/capacity.rs", "crates/coolify-dbhost/src/mycnf.rs",
+  "crates/coolify-dbhost/src/pgconf.rs",
+]
 
 [[component]]
 id = "module.preflight.platform"
@@ -73,18 +81,18 @@ rust = ["crates/coolify-dbhost/src/preflight.rs", "apps/coolify-dbhost/src/prefl
 [[component]]
 id = "module.preflight.config"
 title = "Module 00: ports, DNS, the clock and S3, which need a configuration"
-status = "planned"
+status = "implemented"
 deployer.paths = ["scripts/00-preflight-check.sh"]
 deployer.symbols = [
   "port_owner", "check_ports", "prepare_env", "local_addresses", "dns_addresses", "check_name", "check_dns",
   "s3_call", "check_s3", "s3_error", "check_time", "main",
 ]
-rust = []
+rust = ["apps/coolify-dbhost/src/checks.rs", "crates/coolify-dbhost/src/config.rs"]
 
 [[component]]
 id = "module.harden"
 title = "Module 01: packages, Docker, ufw, the port guard, fail2ban, sshd, sysctl, swap, THP, earlyoom, time, upgrades"
-status = "planned"
+status = "implemented"
 deployer.paths = [
   "scripts/01-server-hardening.sh", "bin/db-firewall.sh", "systemd/db-firewall.service",
   "systemd/docker-firewall.conf", "config/20auto-upgrades", "config/52-database-deployer-unattended-upgrades",
@@ -98,18 +106,21 @@ deployer.symbols = [
   "ssh_ports", "allow_ssh", "setup_ufw", "setup_container_guard", "setup_fail2ban", "has_admin_key",
   "setup_sshd",
 ]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/harden.rs", "apps/coolify-dbhost/src/lockout.rs", "crates/coolify-dbhost/src/access.rs",
+  "apps/coolify-dbhost/assets/",
+]
 
 [[component]]
 id = "firewall"
 title = "The port guard (DB-GUARD) and its allow, deny, list and reach commands"
-status = "planned"
+status = "verified"
 deployer.paths = ["bin/db-firewall.sh"]
 deployer.symbols = [
   "ipt", "restore", "opened", "limited", "rules", "families", "apply", "status", "remove", "parse_port",
   "write_rules", "allow", "deny", "list", "reach",
 ]
-rust = []
+rust = ["crates/coolify-dbhost/src/firewall.rs", "apps/coolify-dbhost/src/firewall.rs"]
 
 [[component]]
 id = "module.mysql"
@@ -135,7 +146,9 @@ rust = [
 [[component]]
 id = "module.postgresql"
 title = "Module 03 and the PostgreSQL library: image, configuration, provisioning, projects, archiving, PITR"
-status = "planned"
+# Image, configuration, provisioning and projects, run on the lab host. The dumps (pg_dump_*), the physical
+# backups and point-in-time recovery (pgbr, pg_backup_physical, pg_pitr_*, pg_restore_*) come with the backups.
+status = "partial"
 deployer.paths = [
   "scripts/03-managed-postgresql.sh", "lib/postgresql.sh", "compose/postgresql/Dockerfile",
   "compose/postgresql/compose.yaml", "compose/postgresql/compose.loopback.yaml",
@@ -150,12 +163,17 @@ deployer.symbols = [
   "pgbr", "pg_configure_archiving", "pg_backup_physical", "pg_pitr_window", "pg_pitr_dump", "pg_pitr_cluster",
   "pg_archive_health", "pg_restore_globals", "pg_restore_as",
 ]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/postgresql.rs", "apps/coolify-dbhost/src/pg_projects.rs",
+  "apps/coolify-dbhost/assets/postgresql/", "crates/coolify-dbhost/src/postgres.rs",
+  "crates/coolify-dbhost/src/pgconf.rs",
+]
 
 [[component]]
 id = "module.redis"
 title = "Module 04 and the Redis library: configuration, ACLs, TLS, memory, ports"
-status = "planned"
+# Run on the lab host. redis_drop comes with deleting a project, redis_save with the backups.
+status = "partial"
 deployer.paths = ["scripts/04-redis.sh", "lib/redis.sh", "compose/redis/compose.yaml.tmpl", "compose/redis/compose.public.yaml.tmpl"]
 deployer.symbols = [
   "redis_dir", "redis_container", "redis_names", "redis_exists", "load_redis", "save_redis_registry",
@@ -163,13 +181,14 @@ deployer.symbols = [
   "redis_resize", "redis_rotate", "redis_next_port", "redis_allow", "redis_deny", "redis_drop", "redis_save",
   "redis_client", "redis_test", "redis_used", "redis_list_json",
 ]
-rust = []
+rust = ["apps/coolify-dbhost/src/redis.rs", "crates/coolify-dbhost/src/redis.rs"]
 
 [[component]]
 id = "projects"
 title = "db-project: create, list, show, test, rotate, allow, deny, delete, export, import"
 # MySQL: create, list, all, show, test and rotate. allow and deny are the Firewall page's rules; delete, export,
-# import and the PostgreSQL and Redis engines come later.
+# Every engine: create, list, all, show, test and rotate; Redis also allow, deny and resize. MySQL and
+# PostgreSQL allow and deny are the Firewall page's rules. delete, export and import come later.
 status = "partial"
 deployer.paths = ["bin/db-project.sh"]
 deployer.symbols = [
@@ -179,7 +198,8 @@ deployer.symbols = [
   "rotate", "allow", "deny", "delete", "safety_copy", "apply",
 ]
 rust = [
-  "crates/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/ops.rs",
+  "crates/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/projects.rs",
+  "apps/coolify-dbhost/src/pg_projects.rs", "apps/coolify-dbhost/src/redis.rs", "apps/coolify-dbhost/src/ops.rs",
   "apps/coolify-dbhost/src/main.rs",
 ]
 

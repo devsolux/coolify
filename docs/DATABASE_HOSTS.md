@@ -5,8 +5,9 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 [ADR 0016](decisions/0016-database-hosts.md). Coolify has no database hosts: everything on this page is coolify-rs's own.
 
 **Status: in development, off by default.** A server can be checked, set up and hardened as a database host, and
-its settings and firewall changed from the web UI. The agent sets up the managed MySQL and its projects. It cannot set
-up PostgreSQL, Redis, backups or health checks yet: their settings are kept, and the setup leaves them off.
+its settings and firewall changed from the web UI. The agent sets up the managed MySQL, the managed PostgreSQL, and
+a Redis per project, with the projects' databases and accounts. It cannot set up backups or health checks yet: their
+settings are kept, and the setup leaves them off.
 
 ## Switching it on
 
@@ -132,21 +133,73 @@ turned off, it stops the container and keeps the data in `/data/managed-mysql/da
 The `/data/managed-mysql` layout, the container, the network, the `managed` schema and the internal `deployer_*`
 accounts keep database-deployer's names, so a host's data and its clients look the same.
 
+## Managed PostgreSQL
+
+The PostgreSQL component is database-deployer's module 03, in its order. It runs when `MANAGED_POSTGRES_ENABLED` is
+on; turned off, it stops the container and keeps the data in `/data/managed-postgresql/data`.
+
+1. The port guard's rules for `POSTGRES_TRUSTED_SOURCES`, before the port is published, as for MySQL.
+2. The directories under `/data/managed-postgresql`, the superuser's password (generated once, root-only), and TLS
+   with the host's CA and a server certificate for `managed-postgresql` and `PUBLIC_HOST`.
+3. The image `coolify-dbhost/postgresql:<version>`: the official PostgreSQL image with pgBackRest and pgvector,
+   built on the host and rebuilt only when its Dockerfile or the base image changes.
+4. `postgresql.conf` from the capacity plan, checked by `postgres` itself before it is written, and `pg_hba.conf`:
+   only TLS with a password from outside the container, and the superuser only inside it. A setting that needs a
+   restart waits for the maintenance window, or is applied at once with `--apply-now`.
+5. The server-wide rights: no role connects to a database it was not given. Then every project in the registry.
+6. The exposure check, as for MySQL.
+
+`POSTGRES_VERSION` (16, 17 or 18) is fixed once the server holds data: a different version never initialises an empty
+server beside the existing one, because a major upgrade is a migration (a dump and a restore). Until backups are set
+up, `archive_command` is `/bin/true` and the WAL is not kept, so there is no point-in-time recovery yet.
+
+## Redis
+
+The Redis component is database-deployer's module 04. Redis has no server of its own: each project that asks for one
+gets its own container, `redis-<project>`, from `REDIS_IMAGE`, on the `databases` network. The component applies the
+port guard, makes sure of the network and the CA, pulls the image, then sets up every Redis in the registry
+(`/data/redis/<project>/`) and tests it.
+
+- **Accounts**: the application signs in as `default` with a plain `AUTH password`; it may use every key and command
+  except the administrative ones (`CONFIG SET`, `SHUTDOWN`, `ACL`, ...). A second account, `deployer`, is for the
+  agent. Passwords reach Redis through standard input and clients through env files, never through a process's
+  arguments.
+- **TLS**: port 6380 takes TLS with the host's certificate; port 6379 takes plain connections, and only containers
+  on the `databases` network reach it.
+- **Memory**: each Redis has a limit (`REDIS_MEMORY_MB`, or the project's own), as `maxmemory` and as the container's
+  memory limit without swap. A durable Redis keeps an append-only file and refuses writes when full; a cache-only
+  Redis lets older keys give way and keeps nothing on disk.
+- **Outside access**: a Redis is on the host only until it is opened. **Outside Access** gives it a port of its own,
+  the first free one from `REDIS_PUBLIC_PORT_BASE` (26379), with TLS only, for a list of addresses or networks. The
+  port guard's rule is written before the port is published, and goes when the port is closed. Opening needs
+  `PUBLIC_HOST`, the name clients check the certificate against.
+- **A new limit** restarts the Redis, so its connections drop for a few seconds. A durable Redis's data must fit in
+  60% of the new limit, so it can load again with room beside it ("the Redis holds 42 MB and needs a limit of at least
+  71 MB; nothing was changed"). If the Redis does not start with the new limit, it gets the old one back.
+
 ## Projects
 
 A project is an application's share of the host: on each engine it gets a database and an account of its own, named
-after the project (dashes become underscores). The registry is on the host, in
-`/data/managed-mysql/projects/<name>/`: `project.conf`, the password (root-only) and `connection.env`.
+after the project (dashes become underscores), and a Redis of its own if it asks for one. The registry is on the host,
+in `/data/managed-mysql/projects/<name>/`, `/data/managed-postgresql/projects/<name>/` and `/data/redis/<name>/`:
+`project.conf`, the password (root-only) and `connection.env`.
 
 - **Names** have 2 to 24 lower-case letters, digits and dashes, start with a letter, and are not reserved.
 - **Tenant prefix** (MySQL, optional): the project may also create databases whose names start with the prefix,
   for example `shop_t_acme`, one per tenant. A prefix may not cover another project's database or an existing one.
-- **Accounts** connect over TLS only, have the privileges of database-deployer's projects on their own databases,
-  and nothing on the others or on the server.
+- **PostgreSQL options**: extensions from a fixed list (created in the project's database; the role cannot add
+  others), and a connection limit, at most what the server takes in all. The project's role owns its database and may
+  create roles of its own, which can reach the project's database only.
+- **Redis options**: a memory limit (10 MB to 999,999 MB; empty for `REDIS_MEMORY_MB`) and **Cache Only**. The check
+  says how many more of that size fit in the memory the capacity plan leaves for Redis, or warns when it does not fit.
+- **Accounts** of MySQL and PostgreSQL connect over TLS only, have the privileges of database-deployer's projects on
+  their own databases, and nothing on the others or on the server.
 - **Self-test**: after a project is created and on **Test**, the agent connects as the project's account from a
   container on the `databases` network, as an application does. The account must reach its own database and must be
-  refused everything else: other projects' databases, the system schemas, account management, and connections
-  without TLS. Every refusal must be a privilege or transport error; any other answer fails the test.
+  refused everything else: other projects' databases, the system schemas or databases, account management beyond its
+  own, the superuser over the network, and connections without TLS. A Redis must answer over TLS and plain inside the
+  network, and refuse a wrong password, no password, the administrative commands and the other projects' passwords.
+  Every refusal must be a privilege, authentication or transport error; any other answer fails the test.
 - **New Password** gives the account a new password at once. The project's name must be typed to confirm it, in the
   web UI and again on the host. Applications that use the old password cannot connect until they get the new one.
 
@@ -154,7 +207,8 @@ after the project (dashes become underscores). The registry is on the host, in
 
 **Connection** shows a project's details: the public host and port when other servers may connect (only from the
 trusted addresses in Settings), the values for containers on the host itself (attached to the `databases` network),
-the CA certificate to verify the server with, and the whole `connection.env`. The password is masked until you show
+the CA certificate to verify the server with, and the whole `connection.env`. A Redis that was opened shows its
+public `rediss://` URL; MySQL and PostgreSQL show the public host and port when their trusted addresses are set. The password is masked until you show
 it. coolify-rs reads the details from the host each time, never stores them, answers with `Cache-Control: no-store`,
 and records in the audit log who viewed them.
 
@@ -173,7 +227,8 @@ The server menu's **Database Host** has, for a host:
 - **Databases**: one row per project and engine, with the state of its container, its size and who may reach it.
   **Show All Databases** lists every database on the host and the project it belongs to (a project's own, a tenant,
   or none). Owners and admins create projects (**New Project**, checked as you type), open **Connection**, run
-  **Test**, and give a project a **New Password**.
+  **Test**, and give a project a **New Password**. A Redis also has **Memory Limit** and **Outside Access** in its
+  "..." menu; for MySQL and PostgreSQL, Outside Access leads to the trusted addresses in Settings.
 - **Overview**: what needs attention first (a change the lockout guard undid, a restart the updates need, backups
   off, figures that are not live), then memory, disk, load and uptime, the capacity plan, and the port guard.
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
@@ -203,11 +258,13 @@ An operator with SSH access can use the agent directly, as root:
 |---|---|
 | `coolify-dbhost version` | The version and protocol. |
 | `coolify-dbhost preflight` | The server check with the current settings; changes nothing. |
-| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`). With `--apply-now`, a changed MySQL configuration restarts MySQL at once. |
-| `coolify-dbhost project list` | The projects and their databases. |
-| `coolify-dbhost project create NAME [ENGINE...] [--prefix PREFIX]` | Creates a project (MySQL when no engine is given), then tests its account. |
+| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`, `postgresql`, `redis`). With `--apply-now`, a changed MySQL or PostgreSQL configuration restarts it at once. |
+| `coolify-dbhost project list [--all] [--json]` | The projects and their databases; `--all` lists every database on the host. |
+| `coolify-dbhost project create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache]` | Creates a project (MySQL when no engine is given), then tests its account. |
 | `coolify-dbhost project show NAME [ENGINE]` | Prints the project's `connection.env`, password included. |
 | `coolify-dbhost project test NAME [ENGINE]`, `rotate NAME [ENGINE]` | The self-test, or a new password. |
+| `coolify-dbhost project allow NAME SOURCE... [--port PORT]`, `deny NAME` | Opens the project's Redis to these addresses with TLS, or closes it again. |
+| `coolify-dbhost project resize NAME MB` | A new memory limit for the project's Redis. |
 | `coolify-dbhost capacity [--json]` | The memory and disk plan. |
 | `coolify-dbhost firewall list` | Published ports and who can reach them. |
 | `coolify-dbhost firewall allow PORT[/udp] SOURCE...`, `deny PORT[/udp]` | Opens or closes a published port. |
@@ -283,10 +340,13 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `POST`, `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` | owners and admins | 202 `{job}` |
 | `GET /ui/database-hosts/{server}/databases?all=` | members | `{data: {rows, engines, available, all?}, observed_at, live, error, host, admin}`; `all=1` adds every database |
 | `GET /ui/database-hosts/{server}/databases/{project}/{engine}` | owners and admins | The connection details, with `Cache-Control: no-store`. Audited as `database_show`. 404 for a project without a database on that engine |
-| `POST /ui/database-hosts/{server}/projects/check` `{name, engines, prefix}` | owners and admins | The names a new project would get, or 422 with `errors` by field |
-| `POST /ui/database-hosts/{server}/projects` `{name, engines, prefix}` | owners and admins | 202 `{job}` (`database_create`) |
+| `POST /ui/database-hosts/{server}/projects/check` `{name, engines, prefix, extensions, connections, memory_mb, cache}` | owners and admins | The names a new project would get and, with Redis, `redis_room`; or 422 with `errors` by field |
+| `POST /ui/database-hosts/{server}/projects` `{name, engines, prefix, extensions, connections, memory_mb, cache}` | owners and admins | 202 `{job}` (`database_create`) |
 | `POST /ui/database-hosts/{server}/databases/{project}/{engine}/test` | owners and admins | 202 `{job}` (`database_test`) |
 | `POST /ui/database-hosts/{server}/databases/{project}/{engine}/password` `{confirm}` | owners and admins | 202 `{job}` (`database_rotate`). 422 unless `confirm` is the project's name |
+| `POST /ui/database-hosts/{server}/databases/{project}/redis/allow` `{sources, port?}` | owners and admins | 202 `{job}` (`database_allow`). 422 for an invalid or public source or a port other than the open one, 409 while `PUBLIC_HOST` is empty |
+| `POST /ui/database-hosts/{server}/databases/{project}/redis/deny` | owners and admins | 202 `{job}` (`database_deny`) |
+| `PATCH /ui/database-hosts/{server}/databases/{project}/redis/memory` `{memory_mb}` | owners and admins | 202 `{job}` (`database_resize`). 422 outside 10 to 999,999 MB, or when a durable Redis's data does not fit in 60% of it |
 
 A write to a host that is not Ready or Degraded answers 409. A write while the installed agent is not the build
 coolify-rs ships fails and asks to run the server check, which updates it. Secrets go to the agent apart from the

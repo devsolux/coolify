@@ -72,6 +72,12 @@ pub enum Action {
     DatabaseTest,
     /// Gives a project's account a new password; confirmed with the project's name.
     DatabaseRotate,
+    /// Opens a project's Redis to given addresses, on a published TLS port.
+    DatabaseAllow,
+    /// Makes a project's Redis reachable on this server only again.
+    DatabaseDeny,
+    /// Gives a project's Redis a new memory limit.
+    DatabaseResize,
 }
 
 /// How an action answers.
@@ -107,6 +113,9 @@ impl Action {
         Action::DatabaseCreate,
         Action::DatabaseTest,
         Action::DatabaseRotate,
+        Action::DatabaseAllow,
+        Action::DatabaseDeny,
+        Action::DatabaseResize,
     ];
 
     pub fn kind(self) -> Kind {
@@ -130,7 +139,10 @@ impl Action {
             | Action::Enroll
             | Action::DatabaseCreate
             | Action::DatabaseTest
-            | Action::DatabaseRotate => Kind::Write,
+            | Action::DatabaseRotate
+            | Action::DatabaseAllow
+            | Action::DatabaseDeny
+            | Action::DatabaseResize => Kind::Write,
         }
     }
 
@@ -156,6 +168,9 @@ impl Action {
             Action::DatabaseCreate => "database_create",
             Action::DatabaseTest => "database_test",
             Action::DatabaseRotate => "database_rotate",
+            Action::DatabaseAllow => "database_allow",
+            Action::DatabaseDeny => "database_deny",
+            Action::DatabaseResize => "database_resize",
         }
     }
 

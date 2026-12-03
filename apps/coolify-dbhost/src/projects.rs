@@ -296,6 +296,7 @@ pub fn mysql_rows(h: &dyn Host, c: &Config) -> io::Result<Vec<DatabaseRow>> {
                 bytes: (state == "healthy").then(|| owned.iter().map(|(_, b)| b).sum()),
                 state: state.clone(),
                 memory_mb: None,
+                cache: false,
                 port,
                 sources: sources.clone(),
             }

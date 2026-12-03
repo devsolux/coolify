@@ -230,7 +230,11 @@ export interface DatabaseRow {
   /** Bytes of data; null while the engine cannot be read. */
   bytes: number | null;
   state: string;
+  /** A Redis's own memory limit; null for a shared server. */
   memory_mb: number | null;
+  /** A Redis that is a cache: its keys give way and it keeps nothing on disk. */
+  cache?: boolean;
+  /** The public port, when other servers may connect. */
   port: number | null;
   sources: string[];
 }
@@ -251,6 +255,14 @@ export interface DatabasesData {
   available: string[];
   /** The engines this agent can set up at all. */
   supported?: string[];
+  /** The memory limit a new Redis gets unless the project names one. */
+  redis_memory_mb?: number;
+  /** The connections PostgreSQL takes in all; a role's limit stays below it. */
+  postgres_connections?: number;
+  /** The name clients outside the server connect to; empty while it is not set. */
+  public_host?: string;
+  /** The PostgreSQL extensions a project may have. */
+  extensions?: string[];
   all?: AnyDatabase[];
 }
 
@@ -260,7 +272,11 @@ export interface Connection {
   engine: string;
   database: string;
   user: string;
-  prefix: string;
+  prefix?: string;
+  memory_mb?: number;
+  cache?: boolean;
+  port?: number | null;
+  sources?: string[];
   env: string;
   values: { key: string; value: string }[];
   ca: string;
@@ -271,6 +287,14 @@ export interface ProjectInput {
   name: string;
   engines: string[];
   prefix: string;
+  /** PostgreSQL: extensions from {@link DatabasesData.extensions}. */
+  extensions: string[];
+  /** PostgreSQL: the role's connection limit; null for the server's. */
+  connections: number | null;
+  /** Redis: the memory limit; null for the host's default. */
+  memory_mb: number | null;
+  /** Redis: a cache instead of a durable store. */
+  cache: boolean;
 }
 
 /** The names a new project would get. */
@@ -278,8 +302,26 @@ export interface ProjectCheck {
   name: string;
   engines: string[];
   mysql?: { database: string; username: string; prefix: string };
+  postgresql?: { database: string; username: string; extensions: string[]; connections: number | null };
+  redis?: { name: string; memory_mb: number; cache: boolean };
+  /** Room for the new Redis beside the others; absent while the host cannot say. */
+  redis_room?: { fits: boolean; more: number } | null;
 }
 
+/** What each PostgreSQL extension is for; the list itself comes from the host. */
+export const EXTENSION_PURPOSE: Record<string, string> = {
+  btree_gin: 'B-tree behaviour in GIN indexes',
+  btree_gist: 'B-tree behaviour in GiST indexes',
+  citext: 'Case-insensitive text',
+  fuzzystrmatch: 'Similar-sounding words',
+  hstore: 'Key–value pairs in a column',
+  pg_stat_statements: 'Query statistics',
+  pg_trgm: 'Similarity search with trigrams',
+  pgcrypto: 'Hashing and encryption functions',
+  unaccent: 'Search without accents',
+  'uuid-ossp': 'UUID generation',
+  vector: 'Vector similarity search (pgvector)',
+};
 const server = (uuid: string) => `/ui/database-hosts/${encodeURIComponent(uuid)}`;
 const database = (uuid: string, project: string, engine: string) =>
   `${server(uuid)}/databases/${encodeURIComponent(project)}/${encodeURIComponent(engine)}`;
@@ -325,6 +367,11 @@ export const databaseHostsUi = {
     request<{ job: Job }>('POST', `${database(uuid, project, engine)}/test`),
   databasePassword: (uuid: string, project: string, engine: string, confirm: string) =>
     request<{ job: Job }>('POST', `${database(uuid, project, engine)}/password`, { confirm }),
+  redisAllow: (uuid: string, project: string, sources: string[]) =>
+    request<{ job: Job }>('POST', `${database(uuid, project, 'redis')}/allow`, { sources }),
+  redisDeny: (uuid: string, project: string) => request<{ job: Job }>('POST', `${database(uuid, project, 'redis')}/deny`),
+  redisMemory: (uuid: string, project: string, memoryMb: number) =>
+    request<{ job: Job }>('PATCH', `${database(uuid, project, 'redis')}/memory`, { memory_mb: memoryMb }),
 };
 
 /** An engine's name. */
@@ -400,6 +447,9 @@ export function taskName(action: string): string {
     database_create: 'Create project',
     database_test: 'Test project account',
     database_rotate: 'New project password',
+    database_allow: 'Open Redis to other servers',
+    database_deny: 'Close Redis to other servers',
+    database_resize: 'Change Redis memory limit',
   };
   return names[action] ?? action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
@@ -422,6 +472,14 @@ export function taskDetail(job: Job): string {
     case 'database_test':
     case 'database_rotate':
       return typeof s.project === 'string' && typeof s.engine === 'string' ? `${s.project} on ${engineTitle(s.engine)}` : '';
+    case 'database_allow':
+      return typeof s.project === 'string' ? `${s.project} for ${list(s.sources).join(', ')}` : '';
+    case 'database_deny':
+      return typeof s.project === 'string' ? s.project : '';
+    case 'database_resize':
+      return typeof s.project === 'string' && typeof s.memory_mb === 'number'
+        ? `${s.project}: ${typeof s.from === 'number' ? `${s.from} MB → ` : ''}${s.memory_mb} MB`
+        : '';
     default:
       return '';
   }

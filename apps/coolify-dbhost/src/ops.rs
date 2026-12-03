@@ -1,5 +1,6 @@
 //! The reads that answer at once, and the checks a write passes before it becomes a job (ADR 0016, section 6.2).
 
+use std::io;
 use std::net::IpAddr;
 
 use coolify_dbhost::capacity;
@@ -13,10 +14,17 @@ use coolify_dbhost::config::valid_project_name;
 use coolify_dbhost::projects::{self as rules, Engine};
 
 use crate::host::Host;
-use crate::{docker, firewall, lockout, mysql, projects, settings};
+use crate::log::Sink;
+use crate::{docker, firewall, lockout, mysql, pg_projects, postgresql, projects, redis, settings};
 
 /// The setup components this agent carries. The others are skipped by enrollment and refused as a module.
-pub const AVAILABLE: &[Module] = &[Module::Preflight, Module::Harden, Module::Mysql];
+pub const AVAILABLE: &[Module] = &[
+    Module::Preflight,
+    Module::Harden,
+    Module::Mysql,
+    Module::Postgresql,
+    Module::Redis,
+];
 
 pub fn available(m: Module) -> bool {
     AVAILABLE.contains(&m)
@@ -311,6 +319,10 @@ pub fn engines(c: &Config) -> Vec<Engine> {
     if c.postgres_enabled() && available(Module::Postgresql) {
         out.push(Engine::Postgresql);
     }
+    // Each Redis is a container of its own, so there is no server to turn on.
+    if available(Module::Redis) {
+        out.push(Engine::Redis);
+    }
     out
 }
 
@@ -353,7 +365,8 @@ pub fn project_args(r: &Request, c: &Config) -> Result<(String, Engine), AgentEr
 fn project_exists(host: &dyn Host, name: &str, engine: Engine) -> bool {
     match engine {
         Engine::Mysql => projects::mysql_exists(host, name),
-        Engine::Postgresql | Engine::Redis => false,
+        Engine::Postgresql => pg_projects::exists(host, name),
+        Engine::Redis => redis::exists(host, name),
     }
 }
 
@@ -366,12 +379,9 @@ fn no_project() -> AgentError {
 
 /// `databases`: one row per project and engine, the state of each engine, and with `all` every database.
 pub fn read_databases(host: &dyn Host, r: &Request) -> Result<Value, AgentError> {
-    let (_, c, _) = settings::load(host).map_err(failed)?;
-    let mut rows = Vec::new();
-    if engines(&c).contains(&Engine::Mysql) {
-        rows.extend(projects::mysql_rows(host, &c).map_err(failed)?);
-    }
-    rows.sort_by(|a, b| (a.project.as_str(), a.engine).cmp(&(b.project.as_str(), b.engine)));
+    let (_, c, facts) = settings::load(host).map_err(failed)?;
+    let on = engines(&c);
+    let rows = project_rows(host, &c).map_err(failed)?;
     let state = |on: bool, container: &str| {
         if on {
             docker::health(host, container)
@@ -379,23 +389,25 @@ pub fn read_databases(host: &dyn Host, r: &Request) -> Result<Value, AgentError>
             "off".to_owned()
         }
     };
-    let mysql_on = engines(&c).contains(&Engine::Mysql);
-    let postgres_on = engines(&c).contains(&Engine::Postgresql);
+    let mysql_on = on.contains(&Engine::Mysql);
+    let postgres_on = on.contains(&Engine::Postgresql);
     let mut out = json!({
         "rows": rows,
         "engines": [
             {"engine": Engine::Mysql, "enabled": mysql_on, "state": state(mysql_on, mysql::CONTAINER)},
-            {"engine": Engine::Postgresql, "enabled": postgres_on, "state": state(postgres_on, "managed-postgresql")},
+            {"engine": Engine::Postgresql, "enabled": postgres_on, "state": state(postgres_on, postgresql::CONTAINER)},
         ],
-        "available": engines(&c),
+        "available": on,
         "supported": supported(),
+        "redis_memory_mb": c.int("REDIS_MEMORY_MB"),
+        "postgres_connections": coolify_dbhost::pgconf::sizing(&c, &facts).connections,
+        "public_host": c.get("PUBLIC_HOST"),
+        "extensions": coolify_dbhost::postgres::PG_EXTENSIONS,
+        // The memory the capacity plan leaves for Redis, for "N more fit".
+        "redis_budget_mb": capacity::plan(&c, &facts).ok().map(|p| p.left),
     });
     if r.bool_arg("all")? {
-        let mut all: Vec<rules::AnyDatabase> = Vec::new();
-        if mysql_on {
-            all.extend(projects::mysql_all(host, &c).map_err(failed)?);
-        }
-        out["all"] = json!(all);
+        out["all"] = json!(all_databases(host, &c).map_err(failed)?);
     }
     Ok(out)
 }
@@ -407,19 +419,141 @@ pub fn read_database_show(host: &dyn Host, r: &Request) -> Result<Value, AgentEr
     if !project_exists(host, &name, engine) {
         return Err(no_project());
     }
+    show(host, &name, engine).map_err(failed)
+}
+
+/// Every project's row on each engine this host has, by project and engine.
+pub fn project_rows(host: &dyn Host, c: &Config) -> io::Result<Vec<rules::DatabaseRow>> {
+    let on = engines(c);
+    let mut rows = Vec::new();
+    if on.contains(&Engine::Mysql) {
+        rows.extend(projects::mysql_rows(host, c)?);
+    }
+    if on.contains(&Engine::Postgresql) {
+        rows.extend(pg_projects::rows(host, c)?);
+    }
+    if on.contains(&Engine::Redis) {
+        rows.extend(redis::rows(host)?);
+    }
+    rows.sort_by(|a, b| (a.project.as_str(), a.engine).cmp(&(b.project.as_str(), b.engine)));
+    Ok(rows)
+}
+
+/// Every database on each engine this host has, with the project it belongs to.
+pub fn all_databases(host: &dyn Host, c: &Config) -> io::Result<Vec<rules::AnyDatabase>> {
+    let on = engines(c);
+    let mut all = Vec::new();
+    if on.contains(&Engine::Mysql) {
+        all.extend(projects::mysql_all(host, c)?);
+    }
+    if on.contains(&Engine::Postgresql) {
+        all.extend(pg_projects::all(host, c)?);
+    }
+    if on.contains(&Engine::Redis) {
+        all.extend(redis::all(host)?);
+    }
+    Ok(all)
+}
+
+/// The connection settings of a project's database. They hold the password.
+pub fn show(host: &dyn Host, name: &str, engine: Engine) -> io::Result<Value> {
     match engine {
-        Engine::Mysql => projects::mysql_show(host, &name).map_err(failed),
-        Engine::Postgresql | Engine::Redis => Err(no_project()),
+        Engine::Mysql => projects::mysql_show(host, name),
+        Engine::Postgresql => pg_projects::show(host, name),
+        Engine::Redis => redis::show(host, name),
     }
 }
 
-/// The checked arguments of `database_create`: the name, its engines and the MySQL tenant prefix.
-pub fn create_args(r: &Request, c: &Config) -> Result<rules::Proposal, AgentError> {
+/// Creates the project's database on one engine of the proposal.
+pub fn create(
+    host: &dyn Host,
+    log: &dyn Sink,
+    c: &Config,
+    p: &rules::Proposal,
+    engine: Engine,
+) -> io::Result<()> {
+    let missing = || io::Error::other("the project has no options for this engine");
+    match engine {
+        Engine::Mysql => {
+            let prefix = p.mysql.as_ref().map_or("", |m| m.prefix.as_str());
+            projects::create_mysql(host, log, c, &p.name, prefix)
+        }
+        Engine::Postgresql => {
+            pg_projects::create(host, log, c, p.postgresql.as_ref().ok_or_else(missing)?)
+        }
+        Engine::Redis => redis::create(host, log, c, p.redis.as_ref().ok_or_else(missing)?),
+    }
+}
+
+/// The self-test of a project's database on one engine.
+pub fn test(
+    host: &dyn Host,
+    log: &dyn Sink,
+    c: &Config,
+    name: &str,
+    engine: Engine,
+) -> io::Result<()> {
+    match engine {
+        Engine::Mysql => projects::test_mysql(host, log, c, name),
+        Engine::Postgresql => pg_projects::test(host, log, c, name),
+        Engine::Redis => redis::test(host, log, c, name),
+    }
+}
+
+/// A new password for a project's database on one engine, set at once.
+pub fn rotate(
+    host: &dyn Host,
+    log: &dyn Sink,
+    c: &Config,
+    name: &str,
+    engine: Engine,
+) -> io::Result<()> {
+    match engine {
+        Engine::Mysql => projects::rotate_mysql(host, log, c, name),
+        Engine::Postgresql => pg_projects::rotate(host, log, c, name),
+        Engine::Redis => redis::rotate(host, log, c, name),
+    }
+}
+
+/// An optional number argument: absent or null is `None`.
+fn number_arg(r: &Request, key: &str, what: &str) -> Result<Option<u32>, AgentError> {
+    match r.args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| AgentError::invalid(key, format!("{what} must be a whole number."))),
+    }
+}
+
+/// The options of `database_create`, each at its own argument.
+pub fn options_arg(r: &Request) -> Result<rules::Options, AgentError> {
+    Ok(rules::Options {
+        prefix: match r.args.get("prefix") {
+            None | Some(Value::Null) => String::new(),
+            Some(_) => r.str_arg("prefix")?.to_owned(),
+        },
+        extensions: r.strings_arg("extensions")?,
+        connections: number_arg(r, "connections", "The connection limit")?,
+        memory_mb: number_arg(r, "memory_mb", "The memory limit")?,
+        cache: r.bool_arg("cache")?,
+    })
+}
+
+/// The Redis limit of the settings, for a project that names none.
+pub fn default_memory_mb(c: &Config) -> u32 {
+    // The settings hold 10 to 999999 MB; the fallback is never reached.
+    u32::try_from(c.int("REDIS_MEMORY_MB")).unwrap_or(coolify_dbhost::redis::MIN_MEMORY_MB)
+}
+
+/// The checked arguments of `database_create`: the name, its engines and their options.
+pub fn create_args(
+    r: &Request,
+    c: &Config,
+    facts: &HostFacts,
+) -> Result<rules::Proposal, AgentError> {
     let name = r.str_arg("name")?;
-    let prefix = match r.args.get("prefix") {
-        None | Some(Value::Null) => "",
-        Some(_) => r.str_arg("prefix")?,
-    };
     let mut wanted = Vec::new();
     for e in r.strings_arg("engines")? {
         wanted.push(
@@ -427,12 +561,93 @@ pub fn create_args(r: &Request, c: &Config) -> Result<rules::Proposal, AgentErro
                 .ok_or_else(|| AgentError::invalid("engines", format!("{e} is not an engine.")))?,
         );
     }
-    rules::propose(name, &wanted, prefix, &engines(c)).map_err(|problems| {
-        problems.into_iter().next().map_or_else(
-            || AgentError::new(ErrorCode::Invalid, "The project is not valid."),
-            |p| AgentError::invalid(p.field, p.message),
+    let options = options_arg(r)?;
+    let proposal = rules::propose(name, &wanted, &options, &engines(c), default_memory_mb(c))
+        .map_err(|problems| {
+            problems.into_iter().next().map_or_else(
+                || AgentError::new(ErrorCode::Invalid, "The project is not valid."),
+                |p| AgentError::invalid(p.field, p.message),
+            )
+        })?;
+    // A role may not hold more connections than the server takes.
+    let server = coolify_dbhost::pgconf::sizing(c, facts).connections;
+    if let Some(n) = proposal.postgresql.as_ref().and_then(|p| p.connections)
+        && i64::from(n) > server
+    {
+        return Err(AgentError::invalid(
+            "connections",
+            format!("PostgreSQL takes {server} connections in all; choose at most {server}."),
+        ));
+    }
+    Ok(proposal)
+}
+
+/// The project of a Redis action: a valid name with a Redis on this host.
+fn redis_project(host: &dyn Host, r: &Request) -> Result<String, AgentError> {
+    let name = r.str_arg("project")?;
+    if !valid_project_name(name) {
+        return Err(AgentError::invalid(
+            "project",
+            "That is not a project name.",
+        ));
+    }
+    if !redis::exists(host, name) {
+        return Err(no_project());
+    }
+    Ok(name.to_owned())
+}
+
+/// The arguments of `database_allow`: the project's Redis, an optional port, and the sources.
+pub fn allow_args(
+    host: &dyn Host,
+    r: &Request,
+    c: &Config,
+) -> Result<(String, Option<u16>, Vec<String>), AgentError> {
+    let name = redis_project(host, r)?;
+    let port = match r.args.get("port") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(
+            coolify_dbhost::firewall::parse_port(port_arg(r)?)
+                .map_err(|m| AgentError::invalid("port", m))?
+                .0,
+        ),
+    };
+    let sources = match r.args.get("sources") {
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| AgentError::invalid("sources", "sources must list addresses."))?,
+        _ => {
+            return Err(AgentError::invalid(
+                "sources",
+                "sources must list addresses.",
+            ));
+        }
+    };
+    // The port guard's own check, on any port, before anything changes.
+    let mut probe = coolify_dbhost::firewall::CustomRules::default();
+    let refs: Vec<&str> = sources.iter().map(String::as_str).collect();
+    probe
+        .allow(
+            &port.map_or_else(
+                || c.get("REDIS_PUBLIC_PORT_BASE").to_owned(),
+                |p| p.to_string(),
+            ),
+            &refs,
         )
-    })
+        .map_err(|m| AgentError::invalid("sources", m))?;
+    Ok((name, port, sources))
+}
+
+/// The arguments of `database_resize`: the project's Redis and its new limit.
+pub fn resize_args(host: &dyn Host, r: &Request) -> Result<(String, u32), AgentError> {
+    let name = redis_project(host, r)?;
+    let mb = number_arg(r, "memory_mb", "The memory limit")?
+        .ok_or_else(|| AgentError::invalid("memory_mb", "Give the memory limit in MB."))?;
+    coolify_dbhost::redis::RedisProject::new(&name, mb, false)
+        .map_err(|m| AgentError::invalid("memory_mb", m))?;
+    Ok((name, mb))
 }
 
 /// What a write must satisfy before it becomes a job. The job checks again when it runs.
@@ -498,8 +713,27 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
         }
         Action::DatabaseCreate => {
             needs_host(host)?;
+            let (_, c, facts) = settings::load(host).map_err(failed)?;
+            create_args(r, &c, &facts).map(|_| ())
+        }
+        Action::DatabaseAllow => {
+            needs_host(host)?;
             let (_, c, _) = settings::load(host).map_err(failed)?;
-            create_args(r, &c).map(|_| ())
+            if c.get("PUBLIC_HOST").is_empty() {
+                return Err(AgentError::new(
+                    ErrorCode::Refused,
+                    "Set the public host name first: clients outside this server verify it against the certificate.",
+                ));
+            }
+            allow_args(host, r, &c).map(|_| ())
+        }
+        Action::DatabaseDeny => {
+            needs_host(host)?;
+            redis_project(host, r).map(|_| ())
+        }
+        Action::DatabaseResize => {
+            needs_host(host)?;
+            resize_args(host, r).map(|_| ())
         }
         Action::DatabaseTest | Action::DatabaseRotate => {
             needs_host(host)?;

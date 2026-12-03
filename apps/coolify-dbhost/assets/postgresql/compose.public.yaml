@@ -1,0 +1,6 @@
+# Access from outside for POSTGRES_TRUSTED_SOURCES. Enabled when that list is not empty.
+# The port guard passes this port for the listed sources only and drops every other address.
+services:
+  postgresql:
+    ports:
+      - "${POSTGRES_PUBLIC_PORT:?POSTGRES_PUBLIC_PORT is not set}:5432"

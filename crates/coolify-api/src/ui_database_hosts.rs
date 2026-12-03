@@ -32,13 +32,14 @@
 //!   addresses, to allow them.
 //! - `POST` and `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` (owners and admins): opens a
 //!   port to some addresses, or closes it. 202 with the task.
-//! - The Databases page: `databases`, `projects` and their checks, in [`databases`].
+//! - The Databases page: `databases`, `projects` and their checks, and a Redis's access and memory, in
+//!   [`databases`].
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
 use coolify_db::servers::ServerRow;
 use coolify_dbhost::config::Module;
@@ -112,6 +113,18 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route(
             "/ui/database-hosts/{server}/databases/{project}/{engine}/password",
             post(databases::password),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/redis/allow",
+            post(databases::redis_allow),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/redis/deny",
+            post(databases::redis_deny),
+        )
+        .route(
+            "/ui/database-hosts/{server}/databases/{project}/redis/memory",
+            patch(databases::redis_memory),
         )
         .route(
             "/ui/database-hosts/{server}/projects/check",

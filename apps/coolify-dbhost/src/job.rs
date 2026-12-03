@@ -14,7 +14,7 @@ use coolify_dbhost::settings::{Mode, Proposal};
 use crate::host::Host;
 use crate::log::{JobLog, Sink as _};
 use crate::store::Store;
-use crate::{firewall, harden, lock, ops, projects, settings};
+use crate::{firewall, harden, lock, ops, postgresql, redis, settings};
 
 /// The argument `rpc` sets from the connection's `SSH_CONNECTION`, which systemd-run does not pass on.
 pub const SSH_CONNECTION_ARG: &str = "ssh_connection";
@@ -107,6 +107,7 @@ fn component(action: Action, request: &Request) -> &'static str {
                 _ => crate::mysql::COMPONENT,
             }
         }
+        Action::DatabaseAllow | Action::DatabaseDeny | Action::DatabaseResize => redis::COMPONENT,
         _ => "setup",
     }
 }
@@ -116,8 +117,8 @@ fn module_component(m: Module) -> &'static str {
         Module::Preflight => crate::preflight::COMPONENT,
         Module::Harden => harden::COMPONENT,
         Module::Mysql => crate::mysql::COMPONENT,
-        Module::Postgresql => "postgresql",
-        Module::Redis => "redis",
+        Module::Postgresql => postgresql::COMPONENT,
+        Module::Redis => redis::COMPONENT,
         Module::Backups => "backup",
         Module::Monitoring => "monitoring",
     }
@@ -126,20 +127,13 @@ fn module_component(m: Module) -> &'static str {
 fn engine_component(engine: Engine) -> &'static str {
     match engine {
         Engine::Mysql => crate::mysql::COMPONENT,
-        Engine::Postgresql => "postgresql",
-        Engine::Redis => "redis",
+        Engine::Postgresql => postgresql::COMPONENT,
+        Engine::Redis => redis::COMPONENT,
     }
 }
 
 fn invalid(e: coolify_dbhost::protocol::AgentError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, e.message)
-}
-
-fn not_here(engine: Engine) -> io::Error {
-    io::Error::other(format!(
-        "this agent cannot manage {} databases",
-        engine.title()
-    ))
 }
 
 struct Job<'a> {
@@ -162,6 +156,11 @@ impl Job<'_> {
 
     fn client(&self) -> Option<IpAddr> {
         ops::client(self.ssh_connection())
+    }
+
+    /// Apply Now: a change that needs a restart is applied at once instead of in the maintenance window.
+    fn apply_now(&self) -> bool {
+        self.request.bool_arg("apply_now").unwrap_or(false)
     }
 
     fn setup_lock(&self) -> io::Result<lock::Held> {
@@ -298,38 +297,19 @@ impl Job<'_> {
             }
             Action::DatabaseCreate => {
                 let _held = self.setup_lock()?;
-                let (_, config, _) = settings::load(self.host)?;
-                let proposal = ops::create_args(self.request, &config).map_err(invalid)?;
+                let (_, config, facts) = settings::load(self.host)?;
+                let proposal = ops::create_args(self.request, &config, &facts).map_err(invalid)?;
                 let mut passed = true;
                 for engine in &proposal.engines {
                     let log = self.log.component(engine_component(*engine));
-                    match engine {
-                        Engine::Mysql => {
-                            let prefix = proposal.mysql.as_ref().map_or("", |m| m.prefix.as_str());
-                            projects::create_mysql(
-                                self.host,
-                                &log,
-                                &config,
-                                &proposal.name,
-                                prefix,
-                            )?;
-                            if let Err(e) =
-                                projects::test_mysql(self.host, &log, &config, &proposal.name)
-                            {
-                                log.error(&e.to_string())?;
-                                log.error(&format!(
-                                    "the self-test of project {} failed",
-                                    proposal.name
-                                ))?;
-                                passed = false;
-                            }
-                        }
-                        Engine::Postgresql | Engine::Redis => {
-                            return Err(io::Error::other(format!(
-                                "this agent cannot create {} databases",
-                                engine.title()
-                            )));
-                        }
+                    ops::create(self.host, &log, &config, &proposal, *engine)?;
+                    if let Err(e) = ops::test(self.host, &log, &config, &proposal.name, *engine) {
+                        log.error(&e.to_string())?;
+                        log.error(&format!(
+                            "the self-test of project {} failed",
+                            proposal.name
+                        ))?;
+                        passed = false;
                     }
                 }
                 if passed {
@@ -344,15 +324,12 @@ impl Job<'_> {
                 let (_, config, _) = settings::load(self.host)?;
                 let (name, engine) = ops::project_args(self.request, &config).map_err(invalid)?;
                 let log = self.log.component(engine_component(engine));
-                match engine {
-                    Engine::Mysql => match projects::test_mysql(self.host, &log, &config, &name) {
-                        Ok(()) => Ok(true),
-                        Err(e) => {
-                            log.error(&e.to_string())?;
-                            Ok(false)
-                        }
-                    },
-                    Engine::Postgresql | Engine::Redis => Err(not_here(engine)),
+                match ops::test(self.host, &log, &config, &name, engine) {
+                    Ok(()) => Ok(true),
+                    Err(e) => {
+                        log.error(&e.to_string())?;
+                        Ok(false)
+                    }
                 }
             }
             Action::DatabaseRotate => {
@@ -366,13 +343,30 @@ impl Job<'_> {
                     ));
                 }
                 let log = self.log.component(engine_component(engine));
-                match engine {
-                    Engine::Mysql => {
-                        projects::rotate_mysql(self.host, &log, &config, &name)?;
-                        Ok(true)
-                    }
-                    Engine::Postgresql | Engine::Redis => Err(not_here(engine)),
-                }
+                ops::rotate(self.host, &log, &config, &name, engine)?;
+                Ok(true)
+            }
+            Action::DatabaseAllow => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let (name, port, sources) =
+                    ops::allow_args(self.host, self.request, &config).map_err(invalid)?;
+                redis::allow(self.host, self.log, &config, &name, port, &sources)?;
+                Ok(true)
+            }
+            Action::DatabaseDeny => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let name = self.request.str_arg("project").map_err(invalid)?;
+                redis::deny(self.host, self.log, &config, name)?;
+                Ok(true)
+            }
+            Action::DatabaseResize => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let (name, mb) = ops::resize_args(self.host, self.request).map_err(invalid)?;
+                redis::resize(self.host, self.log, &config, &name, mb)?;
+                Ok(true)
             }
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -408,9 +402,20 @@ impl Job<'_> {
                         log: &log,
                         config,
                         facts: &facts,
-                        apply_now: self.request.bool_arg("apply_now").unwrap_or(false),
+                        apply_now: self.apply_now(),
                     })?
                 }
+                Module::Postgresql => {
+                    let facts = settings::facts(self.host);
+                    postgresql::run(&postgresql::Ctx {
+                        host: self.host,
+                        log: &log,
+                        config,
+                        facts: &facts,
+                        apply_now: self.apply_now(),
+                    })?
+                }
+                Module::Redis => redis::run(self.host, &log, config, self.apply_now())?,
                 other => {
                     return Err(io::Error::other(format!(
                         "this agent cannot set up {}",

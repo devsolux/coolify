@@ -53,24 +53,67 @@
       .join('\n'),
   );
 
-  const outside = $derived(
-    value('DB_PUBLIC_HOST')
-      ? [
-          { label: 'Host', key: 'DB_PUBLIC_HOST' },
-          { label: 'Port', key: 'DB_PUBLIC_PORT' },
-          { label: 'Database', key: 'DB_DATABASE' },
-          { label: 'Account', key: 'DB_USERNAME' },
-          { label: 'Password', key: 'DB_PASSWORD' },
-        ]
-      : [],
+  type Key = { label: string; key: string };
+  /** Which of `connection.env`'s values each engine shows, and the one that is there once other servers may connect. */
+  const KEYS: Record<string, { open: string; outside: Key[]; inside: Key[] }> = {
+    mysql: {
+      open: 'DB_PUBLIC_HOST',
+      outside: [
+        { label: 'Host', key: 'DB_PUBLIC_HOST' },
+        { label: 'Port', key: 'DB_PUBLIC_PORT' },
+        { label: 'Database', key: 'DB_DATABASE' },
+        { label: 'Account', key: 'DB_USERNAME' },
+        { label: 'Password', key: 'DB_PASSWORD' },
+      ],
+      inside: [
+        { label: 'Host', key: 'DB_HOST' },
+        { label: 'Port', key: 'DB_PORT' },
+        { label: 'Database', key: 'DB_DATABASE' },
+        { label: 'Account', key: 'DB_USERNAME' },
+        { label: 'Password', key: 'DB_PASSWORD' },
+      ],
+    },
+    postgresql: {
+      open: 'DATABASE_PUBLIC_URL',
+      outside: [{ label: 'URL', key: 'DATABASE_PUBLIC_URL' }],
+      inside: [
+        { label: 'Host', key: 'PGHOST' },
+        { label: 'Port', key: 'PGPORT' },
+        { label: 'Database', key: 'PGDATABASE' },
+        { label: 'Role', key: 'PGUSER' },
+        { label: 'Password', key: 'PGPASSWORD' },
+        { label: 'URL', key: 'DATABASE_URL' },
+      ],
+    },
+    redis: {
+      open: 'REDIS_PUBLIC_URL',
+      outside: [{ label: 'URL', key: 'REDIS_PUBLIC_URL' }],
+      inside: [
+        { label: 'Host', key: 'REDIS_HOST' },
+        { label: 'Port', key: 'REDIS_PORT' },
+        { label: 'Password', key: 'REDIS_PASSWORD' },
+        { label: 'URL', key: 'REDIS_URL' },
+        { label: 'TLS URL', key: 'REDIS_TLS_URL' },
+      ],
+    },
+  };
+  const keys = $derived(KEYS[engine] ?? KEYS.mysql);
+  const outside = $derived(value(keys.open) ? keys.outside : []);
+  const inside = $derived(keys.inside);
+  /** A Redis has a port of its own, opened from the Databases page; MySQL and PostgreSQL follow the settings. */
+  const ownPort = $derived(engine === 'redis');
+  /** MySQL and PostgreSQL take TLS only; a Redis also takes plain connections from containers on this server. */
+  const transport = $derived(
+    engine === 'redis'
+      ? 'Other servers connect with TLS only. On this server, the TLS URL encrypts the connection too. Clients verify the server with the CA certificate.'
+      : 'Connections need TLS, and clients verify the server with the CA certificate.',
   );
-  const inside = [
-    { label: 'Host', key: 'DB_HOST' },
-    { label: 'Port', key: 'DB_PORT' },
-    { label: 'Database', key: 'DB_DATABASE' },
-    { label: 'Account', key: 'DB_USERNAME' },
-    { label: 'Password', key: 'DB_PASSWORD' },
-  ];
+  /** A row's label in a sentence: lower case, except for abbreviations such as URL and TLS. */
+  const noun = (label: string) =>
+    label
+      .split(' ')
+      .map((w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()))
+      .join(' ');
 
   async function copy(text: string, what: string) {
     try {
@@ -99,7 +142,7 @@
       <div class="flex min-h-10 items-center gap-3 px-3 py-1.5">
         <dt class="w-20 shrink-0 text-[12px] text-neutral-600 dark:text-fg-dim">{r.label}</dt>
         <dd class="min-w-0 flex-1 truncate font-mono text-[12px] text-black dark:text-fg" title={SECRET.test(r.key) ? undefined : v}>{masked(r.key, v)}</dd>
-        <button type="button" class="icon-button shrink-0" aria-label="Copy the {r.label.toLowerCase()} {where}" disabled={!v} onclick={() => copy(v, r.label.toLowerCase())}>
+        <button type="button" class="icon-button shrink-0" aria-label="Copy the {noun(r.label)} {where}" disabled={!v} onclick={() => copy(v, noun(r.label))}>
           <Reicon name="copy" class="size-3.5" />
         </button>
       </div>
@@ -118,7 +161,7 @@
   {:else}
     <div class="flex flex-col gap-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">Connections need TLS, and clients verify the server with the CA certificate.</p>
+        <p class="min-w-0 flex-1 text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">{transport}</p>
         <button type="button" class="button" onclick={() => (reveal = !reveal)}>
           <Reicon name={reveal ? 'eye-off' : 'eye'} class="size-3.5" />
           {reveal ? 'Hide Password' : 'Show Password'}
@@ -130,10 +173,19 @@
           <h3 id="conn-outside" class="text-[13px]! font-semibold! text-black dark:text-fg">From Other Servers</h3>
           {@render rows(outside, 'for other servers')}
           <p class="text-[12px] text-neutral-600 dark:text-fg-dim">
-            Only from the {allowed} in <a href={settingsHref} use:link class="underline" onclick={onclose}>Settings</a>. Clients
-            verify the host name against the certificate.
+            {#if ownPort}
+              Only from the addresses of Outside Access, in the "…" menu of this project.
+            {:else}
+              Only from the {allowed} in <a href={settingsHref} use:link class="underline" onclick={onclose}>Settings</a>.
+            {/if}
+            Clients verify the host name against the certificate.
           </p>
         </section>
+      {:else if ownPort}
+        <Callout type="info" title="This server only">
+          Other servers cannot reach this Redis yet. Choose Outside Access in the "…" menu of this project to open a port
+          for their addresses.
+        </Callout>
       {:else}
         <Callout type="info" title="This server only">
           Other servers cannot reach {engineTitle(engine)} yet. Add their addresses to the {allowed} in
@@ -173,7 +225,7 @@
           rows="10"
           spellcheck="false"
           aria-labelledby="conn-env"
-          class="w-full resize-none overflow-auto rounded-xl border border-neutral-200 bg-neutral-50 p-3 font-mono text-[11px] leading-5 whitespace-pre text-black dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-fg"
+          class="w-full resize-none overflow-auto rounded-xl border border-neutral-200 bg-neutral-50 p-3 font-mono text-[12px] leading-5 whitespace-pre text-black dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-fg"
           value={shownEnv}
         ></textarea>
       </section>

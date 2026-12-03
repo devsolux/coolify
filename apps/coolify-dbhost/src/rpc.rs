@@ -484,15 +484,22 @@ mod tests {
         assert_eq!(d["modules"][1]["module"], "harden");
         assert_eq!(d["modules"][1]["available"], true);
         assert_eq!(d["resolved"]["FAIL2BAN_IGNORE_IPS"], "203.0.113.5");
-        // MySQL is set up by this agent; PostgreSQL is not yet, so it is refused while it is on.
+        // MySQL and PostgreSQL are set up by this agent, so the defaults pass; Backups is not carried yet.
         let d = check(json!({}));
-        assert_eq!(d["ok"], false);
-        assert_eq!(d["problems"][0]["key"], "MANAGED_POSTGRES_ENABLED");
-        let problems = d["problems"].as_array().unwrap();
-        assert!(
-            problems.iter().all(|p| p["key"] != "MANAGED_MYSQL_ENABLED"),
-            "{d}"
-        );
+        assert_eq!(d["ok"], true, "{d}");
+        let module = |name: &str| {
+            d["modules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["module"] == name)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(module("mysql")["available"], true);
+        assert_eq!(module("postgresql")["available"], true);
+        assert_eq!(module("redis")["available"], true);
+        assert_eq!(module("backups")["available"], false);
         let mut locked_out = off;
         locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
         assert_eq!(check(locked_out)["problems"][0]["key"], "SSH_ALLOWED_CIDRS");

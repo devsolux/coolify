@@ -708,10 +708,13 @@ async fn a_server_is_checked_enrolled_and_configured() {
     let setup = setup.json();
     assert_eq!(setup["profile"]["name"], "Zenyx Cloud 8");
     assert_eq!(setup["client"], "203.0.113.5");
-    assert_eq!(setup["available"], json!(["preflight", "harden", "mysql"]));
+    assert_eq!(
+        setup["available"],
+        json!(["preflight", "harden", "mysql", "postgresql", "redis"])
+    );
     assert_eq!(setup["facts"]["ram_mb"], 7923);
     assert_eq!(setup["values"]["MANAGED_MYSQL_ENABLED"], "true");
-    assert_eq!(setup["values"]["MANAGED_POSTGRES_ENABLED"], "false");
+    assert_eq!(setup["values"]["MANAGED_POSTGRES_ENABLED"], "true");
     assert_eq!(setup["values"]["SERVER_TIMEZONE"], "UTC");
     assert!(setup["values"].get("BACKUP_S3_ENABLED").is_none());
 
@@ -747,17 +750,9 @@ async fn a_server_is_checked_enrolled_and_configured() {
             Some(json!({"server": "ready", "values": {}})),
         )
         .await;
-    assert_eq!(r.status, 422, "{}", r.body);
-    // This agent sets up MySQL; PostgreSQL comes later, so it is refused while it is on.
-    assert!(
-        r.json()["errors"]["MANAGED_POSTGRES_ENABLED"][0]
-            .as_str()
-            .unwrap()
-            .contains("cannot set up PostgreSQL"),
-        "{}",
-        r.body
-    );
-    assert!(r.json()["errors"].get("MANAGED_MYSQL_ENABLED").is_none());
+    // This agent sets up MySQL and PostgreSQL, so the defaults, with both on, pass.
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.json().get("errors").is_none(), "{}", r.body);
     let mut locked_out = values();
     locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
     let r = alice
@@ -997,8 +992,17 @@ async fn a_server_is_checked_enrolled_and_configured() {
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
     let task = finished(&alice, "ready", &id).await;
     assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    // So is PostgreSQL's.
     let r = alice
         .send("POST", "/ui/database-hosts/ready/modules/postgresql", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    // Backups is not a component of this agent yet.
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/backups", None)
         .await;
     assert_eq!(r.status, 202, "{}", r.body);
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
@@ -1006,7 +1010,7 @@ async fn a_server_is_checked_enrolled_and_configured() {
     assert_eq!(task["job"]["state"], "failed");
     assert_eq!(
         task["lines"].as_array().unwrap().last().unwrap()["msg"],
-        "This agent cannot set up PostgreSQL."
+        "This agent cannot set up Backups."
     );
 
     // An unreachable host answers with the last read and its age.
@@ -1092,7 +1096,8 @@ async fn projects_are_listed_checked_shown_and_changed_by_admins() {
     assert_eq!(list["data"]["rows"][0]["project"], "shop");
     assert_eq!(list["data"]["rows"][0]["engine"], "mysql");
     assert_eq!(list["data"]["rows"][0]["state"], "healthy");
-    assert_eq!(list["data"]["available"], json!(["mysql"]));
+    // Each Redis is a container of its own, so it needs no server to be on.
+    assert_eq!(list["data"]["available"], json!(["mysql", "redis"]));
     assert!(list["data"].get("all").is_none());
     assert!(!r.body.contains(PASSWORD));
     let all = bob
@@ -1229,5 +1234,149 @@ async fn projects_are_listed_checked_shown_and_changed_by_admins() {
     assert_eq!(r.json()["job"]["action"], "database_test");
     let task = finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
     assert!(!task.to_string().contains(PASSWORD), "{task:#}");
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_redis_opens_closes_and_changes_its_limit_through_tasks() {
+    const APP: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    const ADMIN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210";
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    lab_ready(&alice).await;
+
+    // The project `shop` with a durable Redis of 192 MB that holds 42 MB.
+    let dir = "/data/redis/shop";
+    let conf = format!("{dir}/project.conf");
+    server
+        .host
+        .file(&conf, "MEMORY_MB=192\nCACHE=false\nPORT=\nSOURCES=\n")
+        .file(&format!("{dir}/password"), APP)
+        .file(&format!("{dir}/admin_password"), ADMIN)
+        .file(
+            &format!("{dir}/connection.env"),
+            &format!("REDIS_URL=rediss://default:{APP}@redis-shop:6380/0\n"),
+        )
+        .answer("docker container inspect -f", 0, "healthy\n")
+        .answer("mktemp -d", 0, "/tmp/tls.1\n")
+        .answer("find /data/redis", 0, &format!("{dir}\n"))
+        .answer(
+            "docker exec -i redis-shop redis-cli",
+            0,
+            "OK\n# Memory\r\nused_memory:42991616\r\n",
+        );
+    let list = bob
+        .send("GET", "/ui/database-hosts/ready/databases", None)
+        .await
+        .json();
+    let row = &list["data"]["rows"][0];
+    assert_eq!(
+        (&row["project"], &row["engine"], &row["name"]),
+        (&json!("shop"), &json!("redis"), &json!("redis-shop"))
+    );
+    assert_eq!(row["memory_mb"], 192);
+    assert_eq!(row["bytes"], 42_991_616);
+    assert_eq!(list["data"]["public_host"], "db.example.com");
+
+    // The engine routes still answer for a Redis beside the routes of its own.
+    let r = alice
+        .send("GET", "/ui/database-hosts/ready/databases/shop/redis", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["memory_mb"], 192);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/databases/shop/redis/test",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    assert_eq!(r.json()["job"]["action"], "database_test");
+    finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
+
+    let allow = "/ui/database-hosts/ready/databases/shop/redis/allow";
+    let r = bob
+        .send("POST", allow, Some(json!({"sources": ["198.51.100.0/24"]})))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = alice
+        .send("POST", allow, Some(json!({"sources": ["not an address"]})))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["sources"].is_array(), "{}", r.body);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/databases/blog/redis/allow",
+            Some(json!({"sources": ["198.51.100.0/24"]})),
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    let r = alice
+        .send("POST", allow, Some(json!({"sources": ["198.51.100.0/24"]})))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "database_allow");
+    assert_eq!(
+        job["summary"],
+        json!({"project": "shop", "engine": "redis", "port": null, "sources": ["198.51.100.0/24"]})
+    );
+    let task = finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert_eq!(
+        server.host.content(&conf).unwrap(),
+        "MEMORY_MB=192\nCACHE=false\nPORT=26379\nSOURCES=198.51.100.0/24\n"
+    );
+    assert!(!task.to_string().contains(APP) && !task.to_string().contains(ADMIN));
+
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/databases/shop/redis/deny",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    assert_eq!(r.json()["job"]["action"], "database_deny");
+    let task = finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert_eq!(
+        server.host.content(&conf).unwrap(),
+        "MEMORY_MB=192\nCACHE=false\nPORT=\nSOURCES=\n"
+    );
+
+    // 42 MB of data need a limit of at least 71 MB; the check refuses less before a task starts.
+    let memory = "/ui/database-hosts/ready/databases/shop/redis/memory";
+    let r = alice
+        .send("PATCH", memory, Some(json!({"memory_mb": 48})))
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["memory_mb"][0],
+        "The Redis holds 42 MB and needs a limit of at least 71 MB; nothing was changed."
+    );
+    let r = alice
+        .send("PATCH", memory, Some(json!({"memory_mb": 128})))
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "database_resize");
+    assert_eq!(
+        job["summary"],
+        json!({"project": "shop", "engine": "redis", "memory_mb": 128, "from": 192})
+    );
+    let task = finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert!(
+        server
+            .host
+            .content(&conf)
+            .unwrap()
+            .starts_with("MEMORY_MB=128\n")
+    );
     h.finish().await;
 }

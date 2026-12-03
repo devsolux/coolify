@@ -146,8 +146,11 @@ No upstream counterpart: ADR 0016, [DATABASE_HOSTS.md](DATABASE_HOSTS.md). Behin
 | Pages: Database Hosts, New Database Host (five steps), the host's Overview, Settings, Firewall and Activity | implemented | `ui_database_hosts.rs` endpoints tested; pages checked in a local instance with the agent's answers stubbed |
 | Managed MySQL (module 02): TLS, `my.cnf`, the container, system accounts and procedures, exposure check | implemented; the agent lab (`compat/dbhost/lab`, real Docker and MySQL 8.4) passed on 2026-12-03; not yet run on a real server | `apps/coolify-dbhost` `mysql` tests |
 | MySQL projects: registry, create, tenant prefix, self-test, new password, connection details, all databases | implemented; the agent lab passed on 2026-12-03, with the deployer's tenant contract; not yet run on a real server | `crates/coolify-dbhost` `projects` tests; `apps/coolify-dbhost` `projects` and `rpc` tests; `projects_are_listed_checked_shown_and_changed_by_admins` |
-| Page: the host's Databases, New Project, Connection | implemented | `ui_database_hosts/databases.rs` endpoints tested; page checked in a local instance with a stored read |
-| PostgreSQL and Redis, backups, restores, health checks | not started | — |
+| Managed PostgreSQL (module 03): the image with pgBackRest and pgvector, TLS, `postgresql.conf`, `pg_hba.conf`, server rights, exposure check | implemented without the WAL archive and point-in-time recovery; the agent lab (real PostgreSQL 18) passed on 2026-12-03; not yet run on a real server | `apps/coolify-dbhost` `postgresql` tests |
+| PostgreSQL projects: registry, create with extensions and a connection limit, self-test, new password, all databases | implemented; the agent lab passed on 2026-12-03; not yet run on a real server | `crates/coolify-dbhost` `postgres` tests; `apps/coolify-dbhost` `pg_projects` tests |
+| Redis per project (module 04): ACLs, TLS, memory limit with the 60% rule, cache only, outside access on its own port, self-test, new password | implemented; the agent lab (real Redis 8) passed on 2026-12-03; not yet run on a real server | `crates/coolify-dbhost` `redis` tests; `apps/coolify-dbhost` `redis` tests; `a_redis_opens_closes_and_changes_its_limit_through_tasks` |
+| Page: the host's Databases, New Project (every engine, Advanced options), Connection, a Redis's Memory Limit and Outside Access | implemented | `ui_database_hosts/databases.rs` endpoints tested; page checked in a local instance with a stored read |
+| Deleting, exporting and importing a project; backups, restores, health checks | not started | — |
 
 ## Deploy stream
 

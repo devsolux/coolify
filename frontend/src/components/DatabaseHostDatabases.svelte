@@ -2,7 +2,8 @@
   // coolify-rs's own (ADR 0016): the Databases page of a database host. One row per project and engine, with its
   // state, size and who may reach it; "Show All Databases" adds every database of the server and the project it
   // belongs to. Owners and admins create projects, read the connection details (audited, never cached), run the
-  // test suite and give a project a new password. Every value is the agent's.
+  // test suite and give a project a new password; a project's Redis gets its own memory limit and outside access.
+  // Every value is the agent's.
   import Callout from './Callout.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Dropdown from './Dropdown.svelte';
@@ -13,6 +14,8 @@
   import DatabaseHostTaskSheet from './DatabaseHostTaskSheet.svelte';
   import DatabaseHostNewProject from './DatabaseHostNewProject.svelte';
   import DatabaseHostConnection from './DatabaseHostConnection.svelte';
+  import DatabaseHostRedisMemory from './DatabaseHostRedisMemory.svelte';
+  import DatabaseHostRedisAccess from './DatabaseHostRedisAccess.svelte';
   import { diffForHumans } from '../lib/format';
   import { focusAfterUpdate } from '../lib/focus';
   import { link } from '../lib/router.svelte';
@@ -70,6 +73,8 @@
   let creating = $state(false);
   let showing = $state<DatabaseRow | null>(null);
   let renewing = $state<DatabaseRow | null>(null);
+  let resizing = $state<DatabaseRow | null>(null);
+  let opening = $state<DatabaseRow | null>(null);
   let starting = $state(false);
   let job = $state<Job | null>(null);
   let jobDone = $state('');
@@ -144,10 +149,14 @@
   {/if}
 {/snippet}
 
-{#snippet database(r: DatabaseRow)}
+{#snippet database(r: DatabaseRow, labelled = false)}
   <span class="font-mono text-black dark:text-fg">{r.name}</span>
+  {#if r.engine === 'redis' && !labelled}
+    <!-- A Redis has no database of its own: the name is its container's. -->
+    <span class="block text-[12px] text-neutral-600 dark:text-fg-dim">Container</span>
+  {/if}
   {#if r.prefix}
-    <span class="block text-[11px] text-neutral-600 dark:text-fg-dim">
+    <span class="block text-[12px] text-neutral-600 dark:text-fg-dim">
       and <span class="font-mono">{r.prefix}*</span>, {r.databases} {r.databases === 1 ? 'database' : 'databases'} in all
     </span>
   {/if}
@@ -197,13 +206,40 @@
         >
           New Password
         </button>
-        {#if r.engine !== 'redis'}
+        {#if r.engine === 'redis'}
+          <button
+            type="button"
+            role="menuitem"
+            class="listbox-option"
+            onclick={(e) => {
+              opener = menuButton(e);
+              close();
+              resizing = r;
+            }}
+          >
+            Memory Limit
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="listbox-option"
+            onclick={(e) => {
+              opener = menuButton(e);
+              close();
+              opening = r;
+            }}
+          >
+            Outside Access
+          </button>
+        {:else}
+          <!-- MySQL and PostgreSQL are one server each, so who may reach them is a setting of the host. -->
           <a href={settingsHref} use:link role="menuitem" class="listbox-option" onclick={close}>
-            {engineTitle(r.engine)} Allowed Addresses
+            <span class="block">Outside Access</span>
+            <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">{engineTitle(r.engine)} allowed addresses, in Settings</span>
           </a>
         {/if}
         {#if !ok}
-          <p class="px-3 py-2 text-[11px] leading-4 text-neutral-600 dark:text-fg-dim">
+          <p class="px-3 py-2 text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">
             {engineTitle(r.engine)} is {stateWord(r.state)}: Test and New Password wait until it is healthy.
           </p>
         {/if}
@@ -273,7 +309,7 @@
         <!-- Wide screens: a table; the Access column wraps, so the actions stay in view. -->
         <div class="hidden overflow-x-auto rounded-xl border border-neutral-200 md:block dark:border-white/[0.08]">
           <table class="w-full text-left text-[12px]">
-            <thead class="border-b border-neutral-200 bg-neutral-50 text-[11px] dark:border-white/[0.08] dark:bg-white/[0.05]">
+            <thead class="border-b border-neutral-200 bg-neutral-50 text-[12px] dark:border-white/[0.08] dark:bg-white/[0.05]">
               <tr>
                 <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">Project</th>
                 <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">State</th>
@@ -288,7 +324,7 @@
                 <tr class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                   <th scope="row" class="px-4! py-2.5! align-top text-black! dark:text-fg!">
                     <span class="block text-[13px] font-medium">{r.project}</span>
-                    <span class="block text-[11px] font-normal text-neutral-600 dark:text-fg-dim">{engineTitle(r.engine)}</span>
+                    <span class="block text-[12px] font-normal text-neutral-600 dark:text-fg-dim">{engineTitle(r.engine)}</span>
                   </th>
                   <td class="px-4! py-2.5! align-top"><DatabaseHostState container={r.state} /></td>
                   <td class="px-4! py-2.5! align-top">{@render database(r)}</td>
@@ -308,13 +344,13 @@
               <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <p class="text-[13px] font-medium text-black dark:text-fg">{r.project}</p>
-                  <p class="text-[11px] text-neutral-600 dark:text-fg-dim">{engineTitle(r.engine)}</p>
+                  <p class="text-[12px] text-neutral-600 dark:text-fg-dim">{engineTitle(r.engine)}</p>
                 </div>
                 <DatabaseHostState container={r.state} />
               </div>
               <dl class="mt-2 grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
-                <dt class="text-neutral-600 dark:text-fg-dim">Database</dt>
-                <dd>{@render database(r)}</dd>
+                <dt class="text-neutral-600 dark:text-fg-dim">{r.engine === 'redis' ? 'Container' : 'Database'}</dt>
+                <dd>{@render database(r, true)}</dd>
                 <dt class="text-neutral-600 dark:text-fg-dim">Size</dt>
                 <dd class="tabular-nums text-black dark:text-fg">{@render size(r)}</dd>
                 <dt class="text-neutral-600 dark:text-fg-dim">Access</dt>
@@ -343,7 +379,7 @@
           {:else if list.length}
             <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-white/[0.08]">
               <table class="w-full text-left text-[12px]">
-                <thead class="border-b border-neutral-200 bg-neutral-50 text-[11px] dark:border-white/[0.08] dark:bg-white/[0.05]">
+                <thead class="border-b border-neutral-200 bg-neutral-50 text-[12px] dark:border-white/[0.08] dark:bg-white/[0.05]">
                   <tr>
                     <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">Database</th>
                     <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">Engine</th>
@@ -377,6 +413,9 @@
     {uuid}
     available={d.available}
     supported={d.supported ?? d.available}
+    extensions={d.extensions ?? []}
+    redisMemoryMb={d.redis_memory_mb}
+    postgresConnections={d.postgres_connections}
     onclose={() => {
       creating = false;
       focusAfterUpdate(opener);
@@ -416,6 +455,39 @@
     onclose={() => {
       renewing = null;
       if (!job) focusAfterUpdate(opener);
+    }}
+  />
+{/if}
+
+{#if resizing}
+  {@const row = resizing}
+  <DatabaseHostRedisMemory
+    {uuid}
+    {row}
+    onclose={() => {
+      resizing = null;
+      focusAfterUpdate(opener);
+    }}
+    onstarted={(j, limit) => {
+      resizing = null;
+      started(j, `The Redis of ${row.project} has a limit of ${limit} MB.`);
+    }}
+  />
+{/if}
+
+{#if opening && d}
+  <DatabaseHostRedisAccess
+    {uuid}
+    row={opening}
+    publicHost={d.public_host ?? ''}
+    {settingsHref}
+    onclose={() => {
+      opening = null;
+      focusAfterUpdate(opener);
+    }}
+    onstarted={(j, done) => {
+      opening = null;
+      started(j, done);
     }}
   />
 {/if}

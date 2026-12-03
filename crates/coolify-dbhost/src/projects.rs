@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, valid_project_name};
 use crate::paths::{CA_CONTAINER_PATH, CA_HOST_PATH};
+use crate::postgres::PgProject;
+use crate::redis::RedisProject;
 
 /// The registry of MySQL projects.
 pub const MYSQL_PROJECTS: &str = "/data/managed-mysql/projects";
@@ -412,6 +414,26 @@ pub fn applied_input(username: &str, password: &str) -> String {
     format!("{username} {password}\n")
 }
 
+/// The options of a new project, per engine.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Options {
+    /// MySQL: the tenant prefix; empty for a single database.
+    #[serde(default)]
+    pub prefix: String,
+    /// PostgreSQL: the extensions, from [`crate::postgres::PG_EXTENSIONS`].
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// PostgreSQL: the role's connection limit; `None` for the server's.
+    #[serde(default)]
+    pub connections: Option<u32>,
+    /// Redis: the memory limit; `None` for `REDIS_MEMORY_MB`.
+    #[serde(default)]
+    pub memory_mb: Option<u32>,
+    /// Redis: a cache, whose keys give way and which keeps nothing on disk.
+    #[serde(default)]
+    pub cache: bool,
+}
+
 /// What a new project would be, before it is created: the checks as you type, and the names that result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Proposal {
@@ -419,6 +441,10 @@ pub struct Proposal {
     pub engines: Vec<Engine>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mysql: Option<MysqlProject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postgresql: Option<PgProject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redis: Option<RedisProject>,
 }
 
 /// A problem with a proposed project, at its field.
@@ -428,56 +454,102 @@ pub struct Problem {
     pub message: String,
 }
 
+fn problem(field: &'static str, message: impl Into<String>) -> Problem {
+    Problem {
+        field,
+        message: message.into(),
+    }
+}
+
 /// Checks a new project's name, engines and options as `create` does before it changes anything. `available` are
-/// the engines the host has.
+/// the engines the host has; `default_memory_mb` is the Redis limit of the settings.
 pub fn propose(
     name: &str,
     engines: &[Engine],
-    prefix: &str,
+    o: &Options,
     available: &[Engine],
+    default_memory_mb: u32,
 ) -> Result<Proposal, Vec<Problem>> {
     let mut problems = Vec::new();
     if !valid_project_name(name) {
-        problems.push(Problem {
-            field: "name",
-            message: "A project name has 2 to 24 lower-case letters, digits and dashes, starts with a letter and is not reserved.".into(),
-        });
+        problems.push(problem("name", "A project name has 2 to 24 lower-case letters, digits and dashes, starts with a letter and is not reserved."));
     }
     if engines.is_empty() {
-        problems.push(Problem {
-            field: "engines",
-            message: "Choose at least one engine.".into(),
-        });
+        problems.push(problem("engines", "Choose at least one engine."));
     }
     for e in engines {
         if !available.contains(e) {
-            problems.push(Problem {
-                field: "engines",
-                message: format!("{} is not set up on this server.", e.title()),
-            });
+            problems.push(problem(
+                "engines",
+                format!("{} is not set up on this server.", e.title()),
+            ));
         }
     }
-    if !prefix.is_empty() && !engines.contains(&Engine::Mysql) {
-        problems.push(Problem {
-            field: "prefix",
-            message: "Tenant databases are only for MySQL.".into(),
-        });
-    } else if !prefix.is_empty() && !valid_prefix(prefix) {
-        problems.push(Problem {
-            field: "prefix",
-            message: "A prefix has lower-case letters, digits and underscores, and ends with an underscore, for example shop_.".into(),
-        });
+    let has = |e: Engine| engines.contains(&e);
+    if !o.prefix.is_empty() && !has(Engine::Mysql) {
+        problems.push(problem("prefix", "Tenant databases are only for MySQL."));
+    } else if !o.prefix.is_empty() && !valid_prefix(&o.prefix) {
+        problems.push(problem("prefix", "A prefix has lower-case letters, digits and underscores, and ends with an underscore, for example shop_."));
+    }
+    if !o.extensions.is_empty() && !has(Engine::Postgresql) {
+        problems.push(problem("extensions", "Extensions are only for PostgreSQL."));
+    } else if let Err(m) = crate::postgres::extensions(&o.extensions) {
+        problems.push(problem("extensions", sentence(&m)));
+    }
+    if o.connections.is_some() && !has(Engine::Postgresql) {
+        problems.push(problem(
+            "connections",
+            "A connection limit is only for PostgreSQL.",
+        ));
+    } else if o
+        .connections
+        .is_some_and(|n| n == 0 || n > crate::postgres::MAX_CONNECTIONS)
+    {
+        problems.push(problem(
+            "connections",
+            format!(
+                "The connection limit is a number from 1 to {}.",
+                crate::postgres::MAX_CONNECTIONS
+            ),
+        ));
+    }
+    if (o.memory_mb.is_some() || o.cache) && !has(Engine::Redis) {
+        problems.push(problem(
+            "memory_mb",
+            "A memory limit and the cache are only for Redis.",
+        ));
+    } else if o
+        .memory_mb
+        .is_some_and(|m| !(crate::redis::MIN_MEMORY_MB..=crate::redis::MAX_MEMORY_MB).contains(&m))
+    {
+        problems.push(problem(
+            "memory_mb",
+            format!(
+                "The memory limit is {} to {} MB.",
+                crate::redis::MIN_MEMORY_MB,
+                crate::redis::MAX_MEMORY_MB
+            ),
+        ));
     }
     if !problems.is_empty() {
         return Err(problems);
     }
-    let mysql = if engines.contains(&Engine::Mysql) {
-        Some(MysqlProject::new(name, prefix).map_err(|m| {
-            vec![Problem {
-                field: "name",
-                message: m,
-            }]
-        })?)
+    let mysql = if has(Engine::Mysql) {
+        Some(named(MysqlProject::new(name, &o.prefix))?)
+    } else {
+        None
+    };
+    let postgresql = if has(Engine::Postgresql) {
+        Some(named(PgProject::new(name, &o.extensions, o.connections))?)
+    } else {
+        None
+    };
+    let redis = if has(Engine::Redis) {
+        Some(named(RedisProject::new(
+            name,
+            o.memory_mb.unwrap_or(default_memory_mb),
+            o.cache,
+        ))?)
     } else {
         None
     };
@@ -488,7 +560,27 @@ pub fn propose(
         name: name.to_owned(),
         engines,
         mysql,
+        postgresql,
+        redis,
     })
+}
+
+/// A refusal of the names, at the name field.
+fn named<T>(r: Result<T, String>) -> Result<T, Vec<Problem>> {
+    r.map_err(|m| vec![problem("name", sentence(&m))])
+}
+
+/// A message of the rules as a sentence on screen: a capital letter and a full stop.
+fn sentence(m: &str) -> String {
+    let mut c = m.chars();
+    let mut out: String = c
+        .next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default();
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
 }
 
 /// One row of the list: a project's database on one engine (`list --json`).
@@ -508,6 +600,9 @@ pub struct DatabaseRow {
     pub state: String,
     /// A Redis's own memory limit; `None` for a shared server.
     pub memory_mb: Option<u64>,
+    /// A Redis that is a cache.
+    #[serde(default)]
+    pub cache: bool,
     /// The public port, when other servers may connect.
     pub port: Option<u16>,
     pub sources: Vec<String>,
@@ -747,13 +842,50 @@ mod tests {
     #[test]
     fn proposals_check_as_create_does() {
         let all = [Engine::Mysql, Engine::Postgresql, Engine::Redis];
-        let p = propose("shop", &[Engine::Mysql], "shop_t_", &all).unwrap();
+        let prefix = |p: &str| Options {
+            prefix: p.into(),
+            ..Options::default()
+        };
+        let p = propose("shop", &[Engine::Mysql], &prefix("shop_t_"), &all, 256).unwrap();
         assert_eq!(p.mysql.unwrap().username, "shop_admin");
-        let e = propose("Shop", &[], "x", &[Engine::Mysql]).unwrap_err();
+        let e = propose("Shop", &[], &prefix("x"), &[Engine::Mysql], 256).unwrap_err();
         let fields: Vec<_> = e.iter().map(|p| p.field).collect();
         assert_eq!(fields, ["name", "engines", "prefix"]);
-        let e = propose("shop", &[Engine::Redis], "", &[Engine::Mysql]).unwrap_err();
+        let e = propose("shop", &[Engine::Redis], &prefix(""), &[Engine::Mysql], 256).unwrap_err();
         assert_eq!(e[0].message, "Redis is not set up on this server.");
+        let o = Options {
+            extensions: vec!["vector".into(), "pg_trgm".into()],
+            connections: Some(20),
+            memory_mb: Some(128),
+            cache: true,
+            ..Options::default()
+        };
+        let p = propose("shop", &[Engine::Redis, Engine::Postgresql], &o, &all, 256).unwrap();
+        assert_eq!(p.engines, [Engine::Postgresql, Engine::Redis]);
+        let pg = p.postgresql.unwrap();
+        assert_eq!(
+            (pg.extensions.join(","), pg.connections),
+            ("pg_trgm,vector".into(), Some(20))
+        );
+        let r = p.redis.unwrap();
+        assert_eq!((r.memory_mb, r.cache), (128, true));
+        let d = propose("shop", &[Engine::Redis], &Options::default(), &all, 256).unwrap();
+        assert_eq!(d.redis.unwrap().memory_mb, 256);
+        let e = propose("shop", &[Engine::Mysql], &o, &all, 256).unwrap_err();
+        let fields: Vec<_> = e.iter().map(|p| p.field).collect();
+        assert_eq!(fields, ["extensions", "connections", "memory_mb"]);
+        let bad = Options {
+            extensions: vec!["postgis".into()],
+            connections: Some(0),
+            ..Options::default()
+        };
+        let e = propose("shop", &[Engine::Postgresql], &bad, &all, 256).unwrap_err();
+        assert!(
+            e[0].message
+                .starts_with("The extension 'postgis' is not available; allowed: btree_gin")
+        );
+        assert!(e[0].message.ends_with("."));
+        assert_eq!(e[1].field, "connections");
     }
 
     #[test]

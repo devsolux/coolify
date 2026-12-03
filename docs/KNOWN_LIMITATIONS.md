@@ -177,11 +177,12 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   a proxy start or restart, deletion (422) and transfer (422). Validating it does not install or configure Docker,
   and the Docker cleanup keeps its volumes, its networks and every image a tag names. The refusal names the reason, and it holds even after the
   feature is switched off. Coolify allows all of these.
-- **Database hosts, this release:** the agent sets up the server, its firewall and the managed MySQL with its
-  projects, but not PostgreSQL, Redis, backups or health checks. Their settings are kept and their switches stay off.
-  Projects can be created, tested and given a new password, but not yet deleted, exported or imported, and a
-  project's databases are MySQL only. The New Database Host page has no
-  way yet to fill the S3 settings from one of the team's S3 storages.
+- **Database hosts, this release:** the agent sets up the server, its firewall, the managed MySQL and PostgreSQL and
+  a Redis per project, but not backups or health checks. Their settings are kept and their switches stay off; until
+  backups are set up, PostgreSQL keeps no WAL, so there is no point-in-time recovery. Projects can be created, tested
+  and given a new password, and a Redis opened, closed and given a new limit, but projects cannot yet be deleted,
+  exported or imported. The New Database Host page has no way yet to fill the S3 settings from one of the team's S3
+  storages.
 
 ## Databases and services
 

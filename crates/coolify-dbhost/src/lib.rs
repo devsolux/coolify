@@ -12,10 +12,12 @@ pub mod jobs;
 pub mod mycnf;
 pub mod paths;
 pub mod pgconf;
+pub mod postgres;
 pub mod preflight;
 pub mod profiles;
 pub mod projects;
 pub mod protocol;
+pub mod redis;
 pub mod settings;
 
 /// The release of coolify-rs. The agent carries the same; builds are told apart by their SHA-256.
