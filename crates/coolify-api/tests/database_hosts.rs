@@ -100,6 +100,8 @@ async fn switched_off_every_route_is_not_found_and_nothing_is_created() {
             Some(json!({})),
         ),
         ("POST", "/ui/database-hosts/ready/modules/harden", None),
+        ("GET", "/ui/database-hosts/ready/watchdog", None),
+        ("POST", "/ui/database-hosts/ready/alerts/test", None),
         ("GET", "/ui/database-hosts/ready/firewall", None),
         ("GET", "/ui/database-hosts/ready/firewall/servers", None),
         (
@@ -716,7 +718,8 @@ async fn a_server_is_checked_enrolled_and_configured() {
             "mysql",
             "postgresql",
             "redis",
-            "backups"
+            "backups",
+            "monitoring"
         ])
     );
     assert_eq!(setup["facts"]["ram_mb"], 7923);
@@ -1018,18 +1021,68 @@ async fn a_server_is_checked_enrolled_and_configured() {
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
     let task = finished(&alice, "ready", &id).await;
     assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
-    // Monitoring is not a component of this agent yet.
+    // Monitoring: the health checks, the window and the alerts. Apply Now is recorded with the task.
     let r = alice
-        .send("POST", "/ui/database-hosts/ready/modules/monitoring", None)
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/modules/monitoring",
+            Some(json!({"apply_now": true})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    assert_eq!(
+        r.json()["job"]["summary"],
+        json!({"module": "monitoring", "apply_now": true})
+    );
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert!(!task.to_string().contains("very-secret"));
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/modules/monitoring",
+            Some(json!({"apply_now": "yes"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+
+    // Health checks: members read them; owners and admins send a test alert.
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/watchdog", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.json()["data"]["open"].is_array(), "{}", r.body);
+    let r = bob
+        .send("POST", "/ui/database-hosts/ready/alerts/test", None)
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/alerts/test", None)
         .await;
     assert_eq!(r.status, 202, "{}", r.body);
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    // These settings have no webhook any more: the agent refuses, and says what is missing.
     let task = finished(&alice, "ready", &id).await;
-    assert_eq!(task["job"]["state"], "failed");
+    assert_eq!(task["job"]["action"], "alert_test");
+    assert_eq!(task["job"]["state"], "failed", "{task:#}");
     assert_eq!(
         task["lines"].as_array().unwrap().last().unwrap()["msg"],
-        "This agent cannot set up Monitoring."
+        "Set ALERT_WEBHOOK_URL first: without it, alerts are only written to the journal."
     );
+    let overview = bob
+        .send("GET", "/ui/database-hosts/ready/overview", None)
+        .await
+        .json();
+    assert_eq!(
+        overview["data"]["monitoring"]["alerts"], false,
+        "{overview:#}"
+    );
+    assert_eq!(
+        overview["data"]["monitoring"]["installed"], true,
+        "{overview:#}"
+    );
+    assert_eq!(overview["data"]["restarts"], json!([]));
 
     // An unreachable host answers with the last read and its age.
     server.down.store(true, std::sync::atomic::Ordering::SeqCst);

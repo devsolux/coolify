@@ -148,6 +148,7 @@ fn op(action: Action) -> &'static str {
         Action::Backups => "dbhost.backups",
         Action::BackupShow => "dbhost.backup_show",
         Action::Pitr => "dbhost.pitr",
+        Action::Watchdog => "dbhost.watchdog",
         _ => "dbhost.write",
     }
 }

@@ -459,26 +459,32 @@ async fn enrollment_hardens_the_server_and_makes_the_host_ready() {
     let msgs: Vec<&str> = lines.iter().map(|l| l.2.as_str()).collect();
     // Every component this agent carries runs; MySQL, PostgreSQL and backups are off, so their components start nothing.
     assert!(
-        msgs.contains(&"Component 1 of 6 · Server Check"),
+        msgs.contains(&"Component 1 of 7 · Server Check"),
         "{msgs:#?}"
     );
     assert!(
-        msgs.contains(&"Component 2 of 6 · Server Hardening"),
+        msgs.contains(&"Component 2 of 7 · Server Hardening"),
         "{msgs:#?}"
     );
-    assert!(msgs.contains(&"Component 3 of 6 · MySQL"), "{msgs:#?}");
+    assert!(msgs.contains(&"Component 3 of 7 · MySQL"), "{msgs:#?}");
     assert!(msgs.contains(&"Managed MySQL"), "{msgs:#?}");
-    assert!(msgs.contains(&"Component 4 of 6 · PostgreSQL"), "{msgs:#?}");
-    assert!(msgs.contains(&"Component 5 of 6 · Redis"), "{msgs:#?}");
+    assert!(msgs.contains(&"Component 4 of 7 · PostgreSQL"), "{msgs:#?}");
+    assert!(msgs.contains(&"Component 5 of 7 · Redis"), "{msgs:#?}");
     assert!(
         msgs.contains(&"none yet; add Redis to a project on the Databases page"),
         "{msgs:#?}"
     );
-    assert!(msgs.contains(&"Component 6 of 6 · Backups"), "{msgs:#?}");
+    assert!(msgs.contains(&"Component 6 of 7 · Backups"), "{msgs:#?}");
     assert!(
         msgs.contains(
             &"BACKUP_LOCAL_ENABLED=false and BACKUP_S3_ENABLED=false: nothing is backed up"
         ),
+        "{msgs:#?}"
+    );
+    // Health checks and alerts: the new webhook gets its test message, never written to the log.
+    assert!(msgs.contains(&"Component 7 of 7 · Monitoring"), "{msgs:#?}");
+    assert!(
+        msgs.contains(&"a test message was sent to the new receiver"),
         "{msgs:#?}"
     );
     assert_eq!(msgs.last(), Some(&"the database host is set up"));

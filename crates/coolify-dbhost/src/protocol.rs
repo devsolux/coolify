@@ -106,6 +106,12 @@ pub enum Action {
     DatabaseImport,
     /// One export file: a JSON line with its size, then its bytes.
     ExportRead,
+    /// The health checks: the open problems, when they ran last, whether the maintenance window runs.
+    Watchdog,
+    /// The maintenance window now: the whole window, the certificates only, or the cleanup only.
+    MaintenanceRun,
+    /// Sends a test message to the alert receiver.
+    AlertTest,
 }
 
 /// How an action answers.
@@ -160,6 +166,9 @@ impl Action {
         Action::DatabaseExport,
         Action::DatabaseImport,
         Action::ExportRead,
+        Action::Watchdog,
+        Action::MaintenanceRun,
+        Action::AlertTest,
     ];
 
     pub fn kind(self) -> Kind {
@@ -176,7 +185,8 @@ impl Action {
             | Action::DatabaseShow
             | Action::Backups
             | Action::BackupShow
-            | Action::Pitr => Kind::Read,
+            | Action::Pitr
+            | Action::Watchdog => Kind::Read,
             Action::JobFollow => Kind::Stream,
             Action::ExportRead => Kind::Download,
             Action::Preflight
@@ -200,7 +210,9 @@ impl Action {
             | Action::KeySaved
             | Action::Restore
             | Action::DatabaseExport
-            | Action::DatabaseImport => Kind::Write,
+            | Action::DatabaseImport
+            | Action::MaintenanceRun
+            | Action::AlertTest => Kind::Write,
         }
     }
 
@@ -243,6 +255,9 @@ impl Action {
             Action::DatabaseExport => "database_export",
             Action::DatabaseImport => "database_import",
             Action::ExportRead => "export_read",
+            Action::Watchdog => "watchdog",
+            Action::MaintenanceRun => "maintenance_run",
+            Action::AlertTest => "alert_test",
         }
     }
 

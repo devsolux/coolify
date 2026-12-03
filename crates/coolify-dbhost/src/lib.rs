@@ -4,6 +4,7 @@
 //! host; coolify-rs (`coolify-dbhost-control`) uses the same types to build requests and read answers.
 
 pub mod access;
+pub mod alert;
 pub mod backup;
 pub mod capacity;
 pub mod config;

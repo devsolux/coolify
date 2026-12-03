@@ -1,0 +1,10 @@
+[Unit]
+Description=Health checks every 5 minutes (coolify-dbhost)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

@@ -192,7 +192,7 @@ pub fn run(c: &Ctx) -> io::Result<bool> {
     }
     create_secrets(c)?;
     let tls_changed = create_tls(c)?;
-    build_image(c)?;
+    build_image(c.host, c.log, c.config)?;
     let conf_changed = write_config(c)?;
     start(c, conf_changed || tls_changed)?;
     provision(c)?;
@@ -358,16 +358,15 @@ fn create_tls(c: &Ctx) -> io::Result<bool> {
 
 /// `pg_build_image`: again when the Dockerfile or the base image changed. The Dockerfile needs no build context, so
 /// nothing of this server is sent to the builder.
-fn build_image(c: &Ctx) -> io::Result<()> {
-    let h = c.host;
-    c.log.step("Image")?;
-    let version = c.config.get("POSTGRES_VERSION");
-    let tag = image(c.config);
+pub fn build_image(h: &dyn Host, log: &dyn Sink, config: &Config) -> io::Result<()> {
+    log.step("Image")?;
+    let version = config.get("POSTGRES_VERSION");
+    let tag = image(config);
     let base = format!("postgres:{version}");
     let dockerfile = format!("{HOME}/build/Dockerfile");
     h.write_if_changed(&dockerfile, 0o644, DOCKERFILE)?;
     if !h.succeeds("docker", &["image", "inspect", &base]) {
-        docker::pull(h, c.log, &base)
+        docker::pull(h, log, &base)
             .map_err(|_| io::Error::other(format!("the image {base} could not be loaded")))?;
     }
     let base_id = h
@@ -386,8 +385,7 @@ fn build_image(c: &Ctx) -> io::Result<()> {
         .map(|s| s.trim().to_owned())
         .unwrap_or_default();
     if before.is_empty() || built != fingerprint {
-        c.log
-            .info(&format!("building {tag} (pgBackRest, pgvector)"))?;
+        log.info(&format!("building {tag} (pgBackRest, pgvector)"))?;
         h.must_with(
             "docker",
             &[
@@ -405,7 +403,7 @@ fn build_image(c: &Ctx) -> io::Result<()> {
         h.create_dir(STATE_DIR, 0o700)?;
         h.write_file(&state, format!("{fingerprint}\n").as_bytes(), 0o600)?;
     }
-    c.log.ok(&tag)?;
+    log.ok(&tag)?;
     Ok(())
 }
 

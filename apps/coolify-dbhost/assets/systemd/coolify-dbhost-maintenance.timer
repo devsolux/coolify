@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly maintenance window (coolify-dbhost)
+
+[Timer]
+OnCalendar=@@MAINTENANCE_ONCALENDAR@@
+# A window that was missed while the server was down waits for the next week: it restarts databases.
+Persistent=false
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

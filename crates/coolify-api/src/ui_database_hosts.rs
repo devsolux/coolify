@@ -27,7 +27,12 @@
 //!   or the last read with its age when the host cannot be reached. Secrets are only "set" or not.
 //! - `POST /ui/database-hosts/{server}/settings/check` `{values, remove, secrets}` and `PATCH .../settings`
 //!   (owners and admins): checks, then saves the settings page's changes. 202 with the task.
-//! - `POST /ui/database-hosts/{server}/modules/{module}` (owners and admins): runs a component again.
+//! - `POST /ui/database-hosts/{server}/modules/{module}` `{apply_now?}` (owners and admins): runs a component again;
+//!   with `apply_now`, a change that needs a restart is applied at once instead of in the maintenance window.
+//! - `GET /ui/database-hosts/{server}/watchdog`: the health checks: the open problems, when the checks ran last, and
+//!   whether the maintenance window runs. Kept like the other reads.
+//! - `POST /ui/database-hosts/{server}/alerts/test` (owners and admins): a test message to the alert receiver. 202
+//!   with the task.
 //! - `GET /ui/database-hosts/{server}/firewall/servers` (owners and admins): the team's other servers and their
 //!   addresses, to allow them.
 //! - `POST` and `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` (owners and admins): opens a
@@ -94,6 +99,8 @@ pub fn routes(state: AppState) -> Router<AppState> {
             post(settings_check),
         )
         .route("/ui/database-hosts/{server}/modules/{module}", post(module))
+        .route("/ui/database-hosts/{server}/watchdog", get(watchdog))
+        .route("/ui/database-hosts/{server}/alerts/test", post(alert_test))
         .route("/ui/database-hosts/{server}/firewall", get(firewall))
         .route(
             "/ui/database-hosts/{server}/firewall/servers",
@@ -790,20 +797,63 @@ async fn settings_save(
     Ok(accepted(json!({ "job": job })))
 }
 
+#[derive(Deserialize, Default)]
+struct ModuleInput {
+    #[serde(default)]
+    apply_now: bool,
+}
+
 async fn module(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
     Path((uuid, name)): Path<(String, String)>,
     meta: Meta,
+    body: axum::body::Bytes,
 ) -> ApiResult {
     let (row, _) = changeable(&state, &ctx, &uuid).await?;
     let module = Module::parse(&name)
         .ok_or_else(|| message(StatusCode::NOT_FOUND, "There is no such component."))?;
+    // No body is a run without Apply Now, as before.
+    let input: ModuleInput = if body.iter().all(u8::is_ascii_whitespace) {
+        ModuleInput::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| {
+            invalid(&[(
+                Some("apply_now".into()),
+                "apply_now must be true or false.".into(),
+            )])
+        })?
+    };
     let mut task = Task::new(Action::Module);
     task.args.insert("module".into(), json!(module));
-    task.summary = json!({ "module": module });
+    if input.apply_now {
+        task.args.insert("apply_now".into(), json!(true));
+    }
+    task.summary = json!({ "module": module, "apply_now": input.apply_now });
     let job = hosts(&state)?
         .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+async fn watchdog(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> ApiResult {
+    observed(&state, &ctx, &uuid, "watchdog", Action::Watchdog).await
+}
+
+async fn alert_test(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+    meta: Meta,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let job = hosts(&state)?
+        .start(&actor(&ctx, meta), row.id, Task::new(Action::AlertTest))
         .await
         .map_err(start_error)?;
     Ok(accepted(json!({ "job": job })))

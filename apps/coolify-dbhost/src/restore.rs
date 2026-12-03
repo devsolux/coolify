@@ -1450,7 +1450,7 @@ impl<'a> Restore<'a> {
             sha.get(..16).unwrap_or(&sha)
         ))?;
         self.log.info(
-            "the export stays on the server until it is removed; download it from the result",
+            "the maintenance window removes exports after 7 days; download it from the result",
         )?;
         Ok(json!({
             "file": name,

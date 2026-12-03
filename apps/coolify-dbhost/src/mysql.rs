@@ -144,7 +144,7 @@ pub fn user_databases(h: &dyn Host) -> io::Result<Vec<String>> {
 }
 
 /// `mysql_compose`: the compose files the settings enable.
-fn compose(h: &dyn Host, c: &Config, args: &[&str]) -> io::Result<()> {
+pub(crate) fn compose(h: &dyn Host, c: &Config, args: &[&str]) -> io::Result<()> {
     // The public file reads the port from the environment of compose; an env file beside it carries it.
     let env = format!("{HOME}/.env");
     h.write_if_changed(
@@ -427,6 +427,34 @@ pub fn tools_dockerfile() -> String {
 }
 
 /// `ensure_mysql_tools [--rebuild]`.
+/// A tool of the MySQL tools image against the running server, through its socket: no network, the root
+/// credentials as a read-only file.
+pub fn tools_argv(tool: &[&str]) -> Vec<String> {
+    let mut argv: Vec<String> = [
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "none",
+        "--log-driver",
+        "none",
+        "--env",
+        "TZ=UTC",
+        "--security-opt",
+        "no-new-privileges",
+        "-v",
+        &format!("{HOME}/run:/var/run/mysqld"),
+        "-v",
+        &format!("{HOME}/secrets/host-root.cnf:/etc/mysql-root.cnf:ro"),
+        TOOLS_IMAGE,
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
+    argv.extend(tool.iter().map(|s| (*s).to_owned()));
+    argv
+}
+
 pub fn ensure_tools(h: &dyn Host, log: &dyn Sink, rebuild: bool) -> io::Result<()> {
     if !rebuild && h.succeeds("docker", &["image", "inspect", TOOLS_IMAGE]) {
         return Ok(());

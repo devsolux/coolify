@@ -1,0 +1,15 @@
+[Unit]
+Description=Health checks of the database host (coolify-dbhost)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost watchdog run
+# A full disk starts a cleanup (up to 15 minutes) and the removal of old backups (up to 30).
+TimeoutStartSec=50min
+Nice=5
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=read-only
+Environment=BUILDX_CONFIG=/var/lib/coolify-dbhost/buildx

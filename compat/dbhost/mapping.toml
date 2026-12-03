@@ -29,8 +29,8 @@ rust = ["crates/coolify-dbhost/src/jobs.rs", "apps/coolify-dbhost/src/job.rs", "
 [[component]]
 id = "common"
 title = "Logging, locks, configuration, defaults, sizing, validation, templates, units, certificates, containers"
-# Alerts (alert_host, send_alert) come with monitoring; the S3 and backup helpers with the backups.
-status = "partial"
+# Run on the lab host, alerts included (to an https receiver inside the lab).
+status = "verified"
 deployer.paths = ["lib/common.sh"]
 deployer.symbols = [
   "log_info", "log_ok", "log_warn", "log_error", "log_step", "die", "require_root", "require_commands",
@@ -48,7 +48,8 @@ deployer.symbols = [
 rust = [
   "crates/coolify-dbhost/src/config.rs", "crates/coolify-dbhost/src/paths.rs", "apps/coolify-dbhost/src/log.rs",
   "apps/coolify-dbhost/src/lock.rs", "apps/coolify-dbhost/src/settings.rs", "apps/coolify-dbhost/src/host.rs",
-  "apps/coolify-dbhost/src/docker.rs", "apps/coolify-dbhost/src/tls.rs",
+  "apps/coolify-dbhost/src/docker.rs", "apps/coolify-dbhost/src/tls.rs", "apps/coolify-dbhost/src/alert.rs",
+  "crates/coolify-dbhost/src/alert.rs",
 ]
 
 [[component]]
@@ -208,7 +209,7 @@ rust = [
 id = "module.backups"
 title = "Module 05, the backup library and db-backup: key, repositories, runs, manifest 3, retention, checks"
 # Run on the lab host with a repository on the server; S3 by table tests only. The alerts of the backup units
-# (OnFailure=db-alert@, BACKUP_NOTIFY_SUCCESS, the free-space alert) come with module 06.
+# (OnFailure=db-alert@, BACKUP_NOTIFY_SUCCESS, the free-space alert) are in, and the lab sends the success one.
 status = "verified"
 deployer.paths = [
   "scripts/05-backups.sh", "lib/backup.sh", "bin/db-backup.sh", "systemd/db-backup.service",
@@ -252,7 +253,9 @@ rust = [
 [[component]]
 id = "module.monitoring"
 title = "Module 06, the watchdog and alerts: checks, thresholds, alert state, payloads"
-status = "planned"
+# Run on the lab host: the units, the journal, the test message to a new receiver only, a stopped Redis raised at the
+# second check and recovered. The console's checks are not ported (coolify-rs is the console).
+status = "verified"
 deployer.paths = [
   "scripts/06-monitoring.sh", "bin/db-watchdog.sh", "bin/db-alert.sh", "systemd/db-watchdog.service",
   "systemd/db-watchdog.timer", "systemd/db-alert@.service", "config/journald-database-deployer.conf",
@@ -262,19 +265,27 @@ deployer.symbols = [
   "check_containers", "check_memory", "check_mysql", "check_postgresql", "check_redis", "check_backup",
   "check_disk", "check_certificates", "check_firewall", "check_timers", "check_reboot", "check_escrow",
 ]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/monitoring.rs", "apps/coolify-dbhost/src/watchdog.rs", "apps/coolify-dbhost/src/alert.rs",
+  "crates/coolify-dbhost/src/alert.rs", "apps/coolify-dbhost/assets/systemd/",
+]
 
 [[component]]
 id = "maintenance"
 title = "db-maintenance: the weekly window, guarded restarts, certificate renewal, cleanup"
-status = "planned"
+# Run on the lab host: a waiting MySQL restart with a fresh backup, the same restart refused without one, and the
+# cleanup. The console's images and certificate are not ported (coolify-rs is the console).
+status = "verified"
 deployer.paths = ["bin/db-maintenance.sh", "systemd/db-maintenance.service", "systemd/db-maintenance.timer"]
 deployer.symbols = [
   "backup_is_fresh", "restart_reason", "may_restart", "mysql_check_tables", "mysql_rotate_logs",
   "mysql_pull_patch", "mysql_restart", "maintain_mysql", "pg_long_transactions", "maintain_postgresql",
   "maintain_redis", "renew_certificates", "check_ca", "cleanup",
 ]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/maintenance.rs", "apps/coolify-dbhost/src/main.rs", "apps/coolify-dbhost/src/job.rs",
+  "apps/coolify-dbhost/src/ops.rs", "apps/coolify-dbhost/assets/systemd/",
+]
 
 [[component]]
 id = "console"

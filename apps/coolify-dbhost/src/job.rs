@@ -135,6 +135,8 @@ fn component(action: Action, request: &Request) -> &'static str {
         Action::Restore | Action::DatabaseExport | Action::DatabaseImport => {
             crate::restore::COMPONENT
         }
+        Action::MaintenanceRun => crate::maintenance::COMPONENT,
+        Action::AlertTest => crate::alert::COMPONENT,
         _ => "setup",
     }
 }
@@ -147,7 +149,7 @@ fn module_component(m: Module) -> &'static str {
         Module::Postgresql => postgresql::COMPONENT,
         Module::Redis => redis::COMPONENT,
         Module::Backups => backups::COMPONENT,
-        Module::Monitoring => "monitoring",
+        Module::Monitoring => crate::monitoring::COMPONENT,
     }
 }
 
@@ -488,6 +490,24 @@ impl Job<'_> {
                 *self.result.borrow_mut() = Some(file);
                 Ok(true)
             }
+            Action::MaintenanceRun => {
+                let options = ops::maintenance_args(self.request).map_err(invalid)?;
+                let (_, config, _) = settings::load(self.host)?;
+                // The order every job takes the two locks in: setup, then data.
+                let _setup = self.setup_lock()?;
+                let _data = if options.mode == crate::maintenance::Mode::Window {
+                    Some(self.data_lock(std::time::Duration::from_secs(3600))?)
+                } else {
+                    None
+                };
+                crate::maintenance::Maintenance::new(self.host, self.log, &config, options)
+                    .run()?;
+                Ok(true)
+            }
+            Action::AlertTest => {
+                let (_, config, _) = settings::load(self.host)?;
+                Ok(crate::alert::test(self.host, self.log, &config)?)
+            }
             Action::DatabaseImport => {
                 let (engine, db, path) =
                     ops::import_args(self.host, self.request).map_err(invalid)?;
@@ -562,12 +582,7 @@ impl Job<'_> {
                 }
                 Module::Redis => redis::run(self.host, &log, config, self.apply_now())?,
                 Module::Backups => backups::run(self.host, &log, config)?,
-                other => {
-                    return Err(io::Error::other(format!(
-                        "this agent cannot set up {}",
-                        other.title()
-                    )));
-                }
+                Module::Monitoring => crate::monitoring::run(self.host, &log, config)?,
             };
             if !passed {
                 return Ok(false);

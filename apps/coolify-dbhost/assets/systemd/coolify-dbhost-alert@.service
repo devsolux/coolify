@@ -1,0 +1,12 @@
+[Unit]
+Description=Alert about the failed unit %i (coolify-dbhost)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost alert unit %i
+TimeoutStartSec=2min
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes

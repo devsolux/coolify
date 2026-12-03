@@ -139,6 +139,7 @@ impl Agent<'_> {
             Action::Backups => crate::ops::read_backups(self.host).map(Answer::data),
             Action::BackupShow => crate::ops::read_backup_show(self.host, r).map(Answer::data),
             Action::Pitr => crate::ops::read_pitr(self.host).map(Answer::data),
+            Action::Watchdog => Ok(Answer::data(crate::watchdog::report(self.host))),
             other => Err(AgentError::failed(format!(
                 "{} is not a read.",
                 other.as_str()
@@ -164,7 +165,7 @@ impl Agent<'_> {
                 Ok((size, reader)) => Ok((file.to_owned(), size, reader)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Err(AgentError::new(
                     ErrorCode::NotFound,
-                    "The export is gone from the server.",
+                    "The export is gone from the server: the maintenance window removes exports after 7 days.",
                 )),
                 Err(e) => Err(io_failed(&e)),
             }
@@ -756,12 +757,25 @@ mod tests {
                     == "ok saved: MYSQL_TRUSTED_SOURCES, BACKUP_LOCAL_ENABLED, ALERT_WEBHOOK_URL"),
             "{text:#?}"
         );
+        // A new receiver gets its test message from the monitoring component, through stdin only.
         assert!(
             text.iter()
-                .any(|l| l.contains("Monitoring is not set up on this server"))
+                .any(|l| l == "step Component 3 of 3 · Monitoring"),
+            "{text:#?}"
+        );
+        assert!(host.stdin_of("curl").unwrap().contains("test message"));
+        assert!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|c| !c.contains("very-secret"))
         );
         // Turning backups on sets them up at once: the key, the repository and a first backup.
-        assert!(text.iter().any(|l| l == "step Component 2 of 2 · Backups"));
+        assert!(
+            text.iter().any(|l| l == "step Component 2 of 3 · Backups"),
+            "{text:#?}"
+        );
         assert!(host.ran("systemctl start coolify-dbhost-backup.service"));
         assert!(text.iter().all(|l| !l.contains("very-secret")));
         // MySQL is off, so its addresses open nothing.

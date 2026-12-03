@@ -17,7 +17,8 @@ use crate::backup::{
 };
 use crate::config::valid_project_name;
 
-/// Where `database_export` writes its files, root only (`DD_EXPORTS`).
+/// Where `database_export` writes its files, root only (`DD_EXPORTS`). The maintenance window removes them after
+/// [`EXPORT_DAYS`].
 pub const EXPORTS_DIR: &str = "/var/lib/coolify-dbhost/exports";
 
 /// Where coolify-rs puts an uploaded dump for `database_import`, root only. The import removes it, however it ends.

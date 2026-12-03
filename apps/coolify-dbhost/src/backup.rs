@@ -185,10 +185,29 @@ impl<'a> Backup<'a> {
             log.ok(&format!("stored: {}", c.backup_targets()))?;
         }
         if !r.free_space()? {
-            log.warn(&format!(
+            let text = format!(
                 "little free disk space: {}% of the disk is free. Old backups were removed as far as possible",
                 r.free_percent()?
-            ))?;
+            );
+            log.warn(&text)?;
+            crate::alert::send(
+                h,
+                log,
+                c,
+                coolify_dbhost::alert::Severity::Warning,
+                "little free disk space",
+                &text,
+            )?;
+        }
+        if complete && synced && c.is_true("BACKUP_NOTIFY_SUCCESS") {
+            crate::alert::send(
+                h,
+                log,
+                c,
+                coolify_dbhost::alert::Severity::Info,
+                "backup completed",
+                &format!("{}: {} items, {}", w.run, w.items.len(), rules::iec(size)),
+            )?;
         }
         if !complete {
             return Err(other(format!("not backed up: {}", w.errors.join(" "))));

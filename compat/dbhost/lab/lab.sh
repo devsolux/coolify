@@ -3,7 +3,8 @@
 # PostgreSQL 18 and Redis 8, inside a Docker-in-Docker container. The scenarios are database-deployer's
 # tests/integration/lab.sh with the agent's names (compat/dbhost/name-map.toml), and contract.sh is the deployer's
 # tenant contract, unchanged. systemctl, ufw and journalctl are stubs, so the parts that need systemd, ufw or a reboot
-# are checked on a real server instead (deploy/zenyx-cloud-8/README.md).
+# are checked on a real server instead (deploy/zenyx-cloud-8/README.md). Alerts go to receiver.py, an https webhook
+# inside the lab.
 #
 #   compat/dbhost/lab/lab.sh [--keep]
 #     --keep   leave the lab container running (docker exec -it NAME sh; the name is printed)
@@ -56,8 +57,13 @@ done
 
 docker exec -i "$LAB" sh -s <<'SETUP'
 set -e
-apk add --quiet --no-progress bash coreutils findutils openssl jq iproute2 util-linux gawk sed grep procps iptables ip6tables >/dev/null
-for tool in systemctl ufw journalctl; do printf '#!/bin/sh\nexit 0\n' >/usr/local/bin/$tool && chmod +x /usr/local/bin/$tool; done
+apk add --quiet --no-progress bash coreutils findutils openssl jq iproute2 util-linux gawk sed grep procps iptables ip6tables \
+  curl python3 ca-certificates >/dev/null
+for tool in systemctl journalctl; do printf '#!/bin/sh\nexit 0\n' >/usr/local/bin/$tool && chmod +x /usr/local/bin/$tool; done
+# ufw is on, as the server hardening leaves it.
+printf '#!/bin/sh\n[ "$1" = status ] && echo "Status: active"\nexit 0\n' >/usr/local/bin/ufw && chmod +x /usr/local/bin/ufw
+# Where the agent is installed on a host: the health checks start its cleanup from there.
+mkdir -p /usr/local/lib/coolify-dbhost && ln -sf /usr/local/sbin/coolify-dbhost /usr/local/lib/coolify-dbhost/coolify-dbhost
 # A job of coolify-rs is a transient systemd unit; here it is a background process with the same command.
 cat >/usr/local/bin/systemd-run <<'RUN'
 #!/bin/sh
@@ -415,5 +421,79 @@ lab 'protocol=$(coolify-dbhost version | sed -E "s/.*\((.*)\)$/\1/")
   jq -cn --arg p "$protocol" --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg job "$(cat /tmp/job)" "{protocol: \$p, id: \$id, action: \"job_status\", args: {id: \$job}}" \
     | base64 -w0 | coolify-dbhost rpc | jq -e ".data.status.result.undo[0].item == \"redis/shop\" and .data.status.result.undo[0].from == \"server\""'
 redis_cli shop GET kept | grep -cx value
+
+step "alerts: deploy monitoring sends a new receiver one test message"
+lab 'mkdir -p /tmp/receiver && cd /tmp/receiver
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=alerts.lab" -addext "subjectAltName=DNS:alerts.lab" \
+    -keyout key.pem -out cert.pem 2>/dev/null
+  cp cert.pem /usr/local/share/ca-certificates/alerts-lab.crt && update-ca-certificates >/dev/null 2>&1
+  grep -q alerts.lab /etc/hosts || echo "127.0.0.1 alerts.lab" >>/etc/hosts
+  setsid python3 /lab/receiver.py </dev/null >/tmp/receiver.log 2>&1 &
+  for _ in $(seq 1 40); do curl -sf -X POST -d "{}" https://alerts.lab:8443/ready >/dev/null && break; sleep 0.5; done
+  : >/tmp/alerts.jsonl
+  printf "ALERT_WEBHOOK_URL=https://alerts.lab:8443/hook\nALERT_HOST_LABEL=lab\nMAINTENANCE_PULL_PATCHES=false\n" >>/etc/coolify-dbhost/host.env'
+lab 'coolify-dbhost deploy monitoring'
+lab 'grep -c "\"severity\":\"info\",\"host\":\"lab\",\"title\":\"test message\"" /tmp/alerts.jsonl | grep -cx 1'
+lab 'grep -c "OnCalendar=Sun \*-\*-\* 03:30:00 UTC" /etc/systemd/system/coolify-dbhost-maintenance.timer
+  grep -c "ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost alert unit %i" /etc/systemd/system/coolify-dbhost-alert@.service
+  grep -c "OnFailure=coolify-dbhost-alert@%n.service" /etc/systemd/system/coolify-dbhost-backup.service
+  grep -c "SystemMaxUse=1G" /etc/systemd/journald.conf.d/coolify-dbhost.conf'
+lab 'coolify-dbhost deploy monitoring >/dev/null && grep -c "test message" /tmp/alerts.jsonl | grep -cx 1'
+
+step "health checks: a stopped Redis alerts on the second check, and its recovery is sent"
+lab 'coolify-dbhost watchdog run && coolify-dbhost watchdog status'
+lab 'docker stop redis-shop >/dev/null
+  coolify-dbhost watchdog run >/dev/null
+  ! grep -q "container redis-shop" /tmp/alerts.jsonl
+  coolify-dbhost watchdog run >/dev/null
+  grep -c "\"severity\":\"critical\",\"host\":\"lab\",\"title\":\"container redis-shop is stopped\"" /tmp/alerts.jsonl
+  coolify-dbhost watchdog status | grep -c "container-redis-shop: container redis-shop is stopped"'
+lab 'protocol=$(coolify-dbhost version | sed -E "s/.*\((.*)\)$/\1/")
+  jq -cn --arg p "$protocol" --arg id "$(cat /proc/sys/kernel/random/uuid)" "{protocol: \$p, id: \$id, action: \"watchdog\"}" \
+    | base64 -w0 | coolify-dbhost rpc | jq -e "[.data.open[] | select(.key == \"container-redis-shop\" and .severity == \"critical\")] | length == 1"'
+lab 'docker start redis-shop >/dev/null
+  for _ in $(seq 1 60); do [ "$(docker inspect -f "{{.State.Health.Status}}" redis-shop)" = healthy ] && break; sleep 1; done
+  coolify-dbhost watchdog run >/dev/null
+  grep -c "\"severity\":\"recovered\",\"host\":\"lab\",\"title\":\"container redis-shop is stopped\"" /tmp/alerts.jsonl
+  ! coolify-dbhost watchdog status | grep -q container-redis-shop'
+redis_cli shop GET kept | grep -cx value
+
+step "maintenance: a waiting restart happens with a fresh backup"
+lab 'touch /var/lib/coolify-dbhost/mysql-restart-required
+  before=$(docker inspect -f "{{.State.StartedAt}}" managed-mysql)
+  coolify-dbhost maintenance 2>&1 | tee /tmp/maint
+  grep -c "tables are healthy" /tmp/maint
+  grep -c "restarting MySQL (changed configuration or new patch image)" /tmp/maint
+  test ! -e /var/lib/coolify-dbhost/mysql-restart-required
+  test "$(docker inspect -f "{{.State.StartedAt}}" managed-mysql)" != "$before"
+  test ! -e /run/coolify-dbhost-maintenance && test -s /var/lib/coolify-dbhost/maintenance-last-run'
+lab 'coolify-dbhost project test shop'
+step "maintenance: without a fresh backup the restart waits, and the window reports it"
+lab 'mv /var/lib/coolify-dbhost/backup-last-success /tmp/last-success
+  touch /var/lib/coolify-dbhost/mysql-restart-required
+  : >/tmp/alerts.jsonl
+  before=$(docker inspect -f "{{.State.StartedAt}}" managed-mysql)
+  if coolify-dbhost maintenance --skip-check >/tmp/maint 2>&1; then cat /tmp/maint; exit 1; fi
+  grep -c "MySQL: restart skipped, no successful backup in the last 26 hours" /tmp/maint
+  test -e /var/lib/coolify-dbhost/mysql-restart-required
+  test "$(docker inspect -f "{{.State.StartedAt}}" managed-mysql)" = "$before"
+  grep -c "\"severity\":\"warning\",\"host\":\"lab\",\"title\":\"maintenance finished with problems\"" /tmp/alerts.jsonl
+  mv /tmp/last-success /var/lib/coolify-dbhost/backup-last-success
+  rm /var/lib/coolify-dbhost/mysql-restart-required'
+
+step "cleanup: old exports, task logs and uploads go; new ones stay"
+lab 'd=/var/lib/coolify-dbhost; mkdir -p $d/exports $d/imports
+  touch -d "8 days ago" $d/exports/old-mysql-20261101T000000Z.sql.gz; touch $d/exports/new-mysql-20261201T000000Z.sql.gz
+  touch -d "2 days ago" $d/imports/old-upload; touch $d/imports/new-upload
+  old=$d/jobs/00000000-0000-4000-8000-000000000000; mkdir -p $old; touch -d "15 days ago" $old
+  coolify-dbhost maintenance --cleanup-only
+  test ! -e $d/exports/old-mysql-20261101T000000Z.sql.gz && test -e $d/exports/new-mysql-20261201T000000Z.sql.gz
+  test ! -e $d/imports/old-upload && test -e $d/imports/new-upload && rm $d/imports/new-upload
+  test ! -e $old'
+
+step "a backup with BACKUP_NOTIFY_SUCCESS says so"
+lab 'echo BACKUP_NOTIFY_SUCCESS=true >>/etc/coolify-dbhost/host.env && : >/tmp/alerts.jsonl
+  coolify-dbhost backup run >/dev/null
+  grep -c "\"severity\":\"info\",\"host\":\"lab\",\"title\":\"backup completed\"" /tmp/alerts.jsonl'
 
 printf '\n\033[32mAll lab checks passed\033[0m\n'

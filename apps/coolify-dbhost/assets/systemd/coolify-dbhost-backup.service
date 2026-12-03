@@ -3,6 +3,7 @@ Description=Backup of every database, every Redis and the configuration (coolify
 After=docker.service network-online.target
 Wants=network-online.target
 Requires=docker.service
+OnFailure=coolify-dbhost-alert@%n.service
 
 [Service]
 Type=oneshot

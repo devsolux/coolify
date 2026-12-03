@@ -21,7 +21,8 @@ const USAGE: &str = "usage: coolify-dbhost <command>
 
   version                          the agent's version and protocol
   preflight                        check this server and its settings, changing nothing
-  deploy <component> [--apply-now] run a setup component again (preflight, harden, mysql, postgresql, redis, backups)
+  deploy <component> [--apply-now] run a setup component again (preflight, harden, mysql, postgresql, redis, backups,
+                                   monitoring)
   project list [--all] [--json]    the projects and their databases; --all: every database
   project create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache]
                                    a database and an account on each engine (mysql by default)
@@ -50,6 +51,13 @@ const USAGE: &str = "usage: coolify-dbhost <command>
   backup verify [RUN]              check the repositories and test-restore one database (the weekly timer runs this)
   backup free-space                remove old backups on this server until enough of the disk is free
   backup unpause                   let go of any Redis a backup froze
+  watchdog [run]                   the health checks once (the timer runs this every 5 minutes)
+  watchdog status [--json]         the open problems and when the checks ran last
+  maintenance [--skip-check] [--restart] [--certificates] [--cleanup-only]
+                                   the maintenance window now (the weekly timer runs this); --certificates: renew the
+                                   server certificates only; --cleanup-only: caches, unused images and old logs only
+  alert test                       send a test message to the alert receiver
+  alert unit NAME                  alert that a unit failed (OnFailure= runs this)
   capacity [--json]                the memory and disk budget of this server
   firewall list                    published container ports and who can reach them
   firewall allow PORT[/udp] SOURCE...  open a published port for these sources
@@ -93,6 +101,9 @@ fn main() -> ExitCode {
         ["firewall", rest @ ..] => firewall(rest),
         ["backup", rest @ ..] => backup(rest),
         ["restore", rest @ ..] => restore(rest),
+        ["watchdog", rest @ ..] => watchdog(rest),
+        ["maintenance", rest @ ..] => maintenance(rest),
+        ["alert", rest @ ..] => alert(rest),
         ["lockout", "rollback"] => {
             let log = Terminal {
                 component: "lockout",
@@ -257,6 +268,12 @@ fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
                 component: coolify_dbhost_agent::backups::COMPONENT,
             };
             coolify_dbhost_agent::backups::run(&System, &log, &config).map(exit)
+        }
+        coolify_dbhost::config::Module::Monitoring => {
+            let log = Terminal {
+                component: coolify_dbhost_agent::monitoring::COMPONENT,
+            };
+            coolify_dbhost_agent::monitoring::run(&System, &log, &config).map(exit)
         }
         _ => {
             let log = Terminal {
@@ -1001,6 +1018,97 @@ fn backup(args: &[&str]) -> io::Result<ExitCode> {
         }
         _ => {
             eprintln!("{BACKUP_USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// `db-watchdog`: one run at a time; a run that finds another one running leaves it alone, as `flock -n` did.
+fn watchdog(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost_agent::watchdog::{self as wd, COMPONENT, LOCK, Watchdog};
+    match args {
+        [] | ["run"] => {
+            let Ok(_held) =
+                coolify_dbhost_agent::lock::acquire(LOCK, std::time::Duration::ZERO, &mut || {})
+            else {
+                eprintln!("the health checks are already running");
+                return Ok(ExitCode::SUCCESS);
+            };
+            let config = config()?;
+            let log = Terminal {
+                component: COMPONENT,
+            };
+            Watchdog::new(&System, &log, &config)
+                .run()
+                .map(|_| ExitCode::SUCCESS)
+        }
+        ["status", "--json"] => print_json(&wd::report(&System)).map(|()| ExitCode::SUCCESS),
+        ["status"] => {
+            print!("{}", wd::status_text(&System));
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => {
+            eprintln!("usage: coolify-dbhost watchdog [run] | status [--json]");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// `db-maintenance`: the window holds the setup and data locks; a cleanup runs once at a time and skips a second one.
+fn maintenance(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost_agent::lock;
+    use coolify_dbhost_agent::maintenance::{
+        CLEANUP_LOCK, COMPONENT, Maintenance, Mode, parse_args,
+    };
+    let options = match parse_args(args) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("coolify-dbhost maintenance: {e}");
+            eprintln!(
+                "usage: coolify-dbhost maintenance [--skip-check] [--restart] [--certificates] [--cleanup-only]"
+            );
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let config = config()?;
+    let log = Terminal {
+        component: COMPONENT,
+    };
+    let wait = |path: &str, seconds: u64| {
+        lock::acquire(path, std::time::Duration::from_secs(seconds), &mut || {})
+    };
+    let _held = match options.mode {
+        Mode::Cleanup => {
+            let Ok(held) = wait(CLEANUP_LOCK, 0) else {
+                log.info("a cleanup is already running")?;
+                return Ok(ExitCode::SUCCESS);
+            };
+            vec![held]
+        }
+        Mode::Certificates => vec![wait(paths::SETUP_LOCK, 3600)?],
+        Mode::Window => vec![
+            wait(paths::SETUP_LOCK, 3600)?,
+            wait(paths::DATA_LOCK, 3600)?,
+            wait(CLEANUP_LOCK, 900)?,
+        ],
+    };
+    Maintenance::new(&System, &log, &config, options)
+        .run()
+        .map(|()| ExitCode::SUCCESS)
+}
+
+/// `db-alert`.
+fn alert(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost_agent::alert::{COMPONENT, test, unit_failed};
+    let config = config()?;
+    let log = Terminal {
+        component: COMPONENT,
+    };
+    match args {
+        ["test"] => test(&System, &log, &config).map(exit),
+        ["unit", name] => unit_failed(&System, &log, &config, name).map(exit),
+        _ => {
+            eprintln!("usage: coolify-dbhost alert test | unit NAME");
             Ok(ExitCode::from(2))
         }
     }

@@ -28,6 +28,7 @@ pub const AVAILABLE: &[Module] = &[
     Module::Postgresql,
     Module::Redis,
     Module::Backups,
+    Module::Monitoring,
 ];
 
 pub fn available(m: Module) -> bool {
@@ -277,6 +278,8 @@ pub fn read_overview(host: &dyn Host) -> Result<Value, AgentError> {
         "guard": if installed { json!(firewall::state(host, &config)) } else { json!([]) },
         "backups": backup_status(host, &config),
         "reboot_required": host.exists("/var/run/reboot-required"),
+        "restarts": waiting_restarts(host),
+        "monitoring": monitoring_status(host, &config),
         "lockout_rollback": lockout::last_rollback(host),
         "available": AVAILABLE,
     }))
@@ -894,6 +897,21 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
             }
             Ok(())
         }
+        Action::MaintenanceRun => {
+            needs_host(host)?;
+            maintenance_args(r).map(|_| ())
+        }
+        Action::AlertTest => {
+            needs_host(host)?;
+            let (_, c, _) = settings::load(host).map_err(failed)?;
+            if c.get("ALERT_WEBHOOK_URL").is_empty() {
+                return Err(AgentError::new(
+                    ErrorCode::Refused,
+                    "Set ALERT_WEBHOOK_URL first: without it, alerts are only written to the journal.",
+                ));
+            }
+            Ok(())
+        }
         Action::KeySaved => {
             needs_host(host)?;
             if !host.exists(coolify_dbhost::backup::BACKUP_KEY) {
@@ -906,6 +924,94 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
         }
         _ => Ok(()),
     }
+}
+
+/// `maintenance_run`: `mode` (window, certificates or cleanup; the window by default), `restart` and `skip_check`.
+pub fn maintenance_args(r: &Request) -> Result<crate::maintenance::Options, AgentError> {
+    use crate::maintenance::{Mode as Window, Options};
+    let mode = match r.args.get("mode") {
+        None | Some(Value::Null) => Window::Window,
+        Some(Value::String(m)) => Window::parse(m).ok_or_else(|| {
+            AgentError::invalid("mode", "mode is window, certificates or cleanup.")
+        })?,
+        Some(_) => {
+            return Err(AgentError::invalid(
+                "mode",
+                "mode is window, certificates or cleanup.",
+            ));
+        }
+    };
+    let force_restart = r.bool_arg("restart")?;
+    let skip_check = r.bool_arg("skip_check")?;
+    if mode != Window::Window && (force_restart || skip_check) {
+        return Err(AgentError::invalid(
+            "mode",
+            "restart and skip_check are options of the whole window.",
+        ));
+    }
+    Ok(Options {
+        mode,
+        skip_check,
+        force_restart,
+    })
+}
+
+/// The restarts that wait for the maintenance window or for "Apply Now": the module to run again with `apply_now`, and
+/// for a Redis its project.
+pub fn waiting_restarts(host: &dyn Host) -> Vec<Value> {
+    let mut out = Vec::new();
+    if host.exists(&mysql::restart_flag()) {
+        out.push(json!({"module": "mysql", "title": "MySQL"}));
+    }
+    if host.exists(&postgresql::restart_flag()) {
+        out.push(json!({"module": "postgresql", "title": "PostgreSQL"}));
+    }
+    // The Redis component applies every waiting restart at once, so they are one entry that names them all.
+    let waiting: Vec<String> = redis::names(host)
+        .into_iter()
+        .filter(|name| {
+            host.exists(&format!(
+                "{}/.restart-required",
+                coolify_dbhost::redis::dir(name)
+            ))
+        })
+        .collect();
+    if !waiting.is_empty() {
+        let title = match waiting.as_slice() {
+            [one] => format!("Redis of {one}"),
+            [rest @ .., last] => format!("Redis of {} and {last}", rest.join(", ")),
+            [] => String::new(),
+        };
+        out.push(json!({"module": "redis", "projects": waiting, "title": title}));
+    }
+    out
+}
+
+/// The health checks and the maintenance window: whether they are set up, when they run next, when the window ran last.
+fn monitoring_status(host: &dyn Host, c: &Config) -> Value {
+    let installed = host.exists(&format!(
+        "/etc/systemd/system/{}.timer",
+        crate::watchdog::UNIT
+    ));
+    let last_window = host
+        .read_file(&format!(
+            "{}/{}",
+            paths::STATE_DIR,
+            crate::maintenance::LAST_RUN_FILE
+        ))
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    json!({
+        "installed": installed,
+        "alerts": !c.get("ALERT_WEBHOOK_URL").is_empty(),
+        "schedule": c.get("MAINTENANCE_ONCALENDAR"),
+        "restart_policy": c.get("MAINTENANCE_RESTART"),
+        "next_window": if installed { next_elapse(host, crate::maintenance::UNIT) } else { 0 },
+        "last_window": last_window,
+        "next_check": if installed { next_elapse(host, crate::watchdog::UNIT) } else { 0 },
+        "open": crate::watchdog::open_problems(host).len(),
+    })
 }
 
 /// A restore's spec, from the request's arguments: every rule between them, and the engine it needs set up here.
@@ -1058,5 +1164,30 @@ mod tests {
             (json!(0), json!(0))
         );
         assert!(!h.ran("systemctl show"));
+    }
+
+    #[test]
+    fn waiting_redis_restarts_are_one_entry_that_names_them_all() {
+        let h = Fake::default();
+        assert!(waiting_restarts(&h).is_empty());
+        h.file(&mysql::restart_flag(), "");
+        h.answer(
+            "find /data/redis",
+            0,
+            "/data/redis/crm\n/data/redis/shop\n/data/redis/blog\n",
+        );
+        for name in ["crm", "shop"] {
+            h.file(
+                &format!("{}/.restart-required", coolify_dbhost::redis::dir(name)),
+                "",
+            );
+        }
+        assert_eq!(
+            waiting_restarts(&h),
+            vec![
+                json!({"module": "mysql", "title": "MySQL"}),
+                json!({"module": "redis", "projects": ["crm", "shop"], "title": "Redis of crm and shop"}),
+            ]
+        );
     }
 }
