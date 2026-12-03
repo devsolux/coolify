@@ -642,6 +642,8 @@ async fn settings_change_the_hosts_env_and_reads_keep_their_last_answer() {
         lab.wait_until_ended(&job.id).await.state,
         JobState::Succeeded
     );
+    // The job's end is saved before the host becomes ready, and a failed read marks only a ready host degraded.
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
 
     let mut task = Task::new(Action::SettingsSet);
     task.args.insert(
@@ -955,7 +957,12 @@ async fn a_removal_keeps_the_timers_and_the_agent_by_default() {
         .start(&actor(), SERVER, enroll_task(engines_off()))
         .await
         .unwrap();
-    lab.wait_until_ended(&job.id).await;
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    // The job's end is saved before the host becomes ready, and only a host that is set up can be removed.
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
     let systemctl = server.host.count("systemctl");
     let job = hosts
         .start(&actor(), SERVER, Task::new(Action::Remove))
