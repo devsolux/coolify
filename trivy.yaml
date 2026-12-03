@@ -1,0 +1,21 @@
+# trivy settings for `make trivy-fs`, `make trivy-image` and the pre-push hook (ADR 0018). trivy reads this file
+# from the repository root. Reviewed exceptions, each with its reason, are in .trivyignore.yaml.
+#
+# Secrets are gitleaks' job (`make secrets`, .gitleaks.toml): its allowlist holds the reviewed test fixtures.
+scan:
+  scanners:
+    - vuln
+    - misconfig
+  skip-dirs:
+    - target
+    - plugins/target
+    - frontend/node_modules
+    - frontend/dist
+    - compat/ui/node_modules
+    - .upstream
+    - .migration-runs
+severity:
+  - HIGH
+  - CRITICAL
+exit-code: 1
+ignorefile: .trivyignore.yaml

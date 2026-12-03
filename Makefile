@@ -1,15 +1,17 @@
 # coolify-rs · checks, commits, pushes and releases, as CONTRIBUTING.md describes them.
 #
 # `main` is the only branch, here and on GitHub. A change is checked here (make check), committed to
-# main and pushed. The GitHub workflows start only by hand: CI with `make github-ci`, a release with
-# `make release VERSION=x.y.z`, the plugin registry with `make registry-publish`. A push or a tag
-# starts nothing.
+# main and pushed. CI runs on this machine, never on GitHub (ADR 0018): `make ci` and `make security`,
+# and the git hooks from `make hooks`. The GitHub workflows release and publish only, and start only
+# by hand: a release with `make release VERSION=x.y.z`, the plugin registry with
+# `make registry-publish`. A push or a tag starts nothing.
 #
 # These targets never force push, never rewrite history and never skip a hook. Works with the GNU
 # Make 3.81 that macOS ships.
 #
 #   make help
 #   make check
+#   make ci && make security
 #   make github-push MSG='Keep backups until the retention date' WHY='Upstream keeps them ...'
 #   make release VERSION=1.0.1
 
@@ -42,9 +44,17 @@ ifneq ($(TOOLCHAIN_BIN),)
 export PATH := $(TOOLCHAIN_BIN):$(PATH)
 endif
 
-# What github-push and release run first. CI does not start on a push, so this is the gate.
+# What github-push and release run first. Nothing checks a push on GitHub, so this is the gate.
 CHECKS = $(MAKE) --no-print-directory check
 RUN_CHECKS = if ! $(CHECKS); then echo "error: the checks failed; nothing was committed, tagged or pushed"; exit 1; fi
+
+# The tree make check last passed on (scripts/worktree-tree.sh), read by scripts/pre-push.sh.
+CHECKED_STAMP := target/.checked-tree
+
+# The image `make image` builds and `make trivy-image` scans. PLATFORM=linux/amd64 builds the other
+# architecture the release publishes (slow on Apple silicon: it is emulated).
+IMAGE_TAG ?= coolify-rs:local
+PLATFORM  ?=
 
 # Paths github-push refuses to commit. Test fixtures are deliberate and excluded.
 SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.key' '*.keystore' '*.jks' \
@@ -52,16 +62,18 @@ SECRET_PATHS := '.env' '*/.env' '.env.*' '*/.env.*' '*.pem' '*.p12' '*.p8' '*.ke
 	':!*.env.example' ':!crates/*/tests/fixtures/*'
 
 .PHONY: help toolchain check check-rust check-plugins check-frontend \
+	ci image fmt-check hooks upstream-analysis \
+	security secrets secrets-staged audit trivy-fs trivy-image lint-workflows \
 	git-check github-check github-auth require-repo require-origin require-clean require-main \
 	require-pushed require-version git-init git-main github-initial-commit github-repo-create \
-	github-remote-ssh github-verify github-bootstrap github-pull github-push github-ci github-runs \
+	github-remote-ssh github-verify github-bootstrap github-pull github-push github-runs \
 	registry-review registry-publish release-check release release-publish dbhost-agent
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 # ---------------------------------------------------------------------------------------------
-# Checks: what CI's rust and frontend jobs run. See AGENTS.md.
+# Checks: the gate before every push (AGENTS.md). The pre-push hook runs it too.
 
 toolchain: ## Check that the pinned Rust toolchain and its wasm32-wasip2 target are in use
 	@$(STRICT); \
@@ -91,7 +103,67 @@ check-plugins: toolchain ## clippy -D warnings for the plugins workspace (wasm32
 check-frontend: ## Type-check and build the web UI from a clean install
 	cd frontend && npm ci && npm run check && npm run build
 
-check: check-rust check-plugins check-frontend ## Every check a change needs before it is pushed
+# Records the tree it passed on, so the pre-push hook right after it (make github-push, make release)
+# does not run it again.
+check: ## Every check a change needs before it is pushed: check-rust, check-plugins, check-frontend
+	@$(STRICT); \
+	tree=$$(scripts/worktree-tree.sh); \
+	$(MAKE) --no-print-directory check-rust check-plugins check-frontend; \
+	mkdir -p $(dir $(CHECKED_STAMP)); \
+	printf '%s\n' "$$tree" > $(CHECKED_STAMP)
+
+fmt-check: toolchain ## rustfmt --check for both Rust workspaces (the pre-commit hook)
+	cargo fmt --all --check
+	cd plugins && cargo fmt --all --check
+
+# ---------------------------------------------------------------------------------------------
+# Local CI (ADR 0018). There is no CI on GitHub: these targets and the git hooks replace it.
+
+ci: toolchain ## The full local CI: make check with the live SSH tests, then the container image
+	./scripts/testing-host-up.sh
+	COOLIFY_RS_TEST_SSH=127.0.0.1:$${COOLIFY_RS_TEST_SSH_PORT:-2223} \
+	COOLIFY_RS_TEST_SSH_KEY="$(CURDIR)/compat/testing-host/secrets/id_ed25519" \
+	  $(MAKE) --no-print-directory check
+	$(MAKE) --no-print-directory image
+
+# --load puts the image in the local image store whichever buildx builder is current. The release build
+# needs about 8 GB in Docker's VM (Docker Desktop: Settings, Resources).
+image: ## Build the container image as IMAGE_TAG (default coolify-rs:local), for PLATFORM if given
+	docker build --load $(if $(PLATFORM),--platform $(PLATFORM)) -t $(IMAGE_TAG) .
+
+security: secrets audit trivy-fs trivy-image lint-workflows ## Every security scan: secrets, dependencies, image, workflows
+
+secrets: ## gitleaks over the whole git history (reviewed findings: .gitleaks.toml); prints findings redacted
+	gitleaks git . --redact --no-banner --verbose --config .gitleaks.toml
+
+secrets-staged: ## gitleaks over the staged changes (the pre-commit hook)
+	gitleaks git . --staged --redact --no-banner --verbose --config .gitleaks.toml
+
+audit: ## Known vulnerabilities in the dependencies: cargo audit (both workspaces; .cargo/audit.toml) and npm audit
+	cargo audit
+	cargo audit --file plugins/Cargo.lock
+	cd frontend && npm audit --audit-level=high
+
+trivy-fs: ## trivy over the repository: lockfiles and Dockerfiles (trivy.yaml; reviewed findings: .trivyignore.yaml)
+	trivy fs --quiet .
+
+trivy-image: image ## trivy over the image IMAGE_TAG (vulnerabilities that have a fix)
+	trivy image --quiet --ignore-unfixed $(IMAGE_TAG)
+
+lint-workflows: ## actionlint and zizmor over .github/workflows (the release workflows)
+	actionlint
+	zizmor --offline --no-progress .github/workflows
+
+hooks: ## Install the git hooks of .pre-commit-config.yaml: pre-commit (fast) and pre-push (make check, trivy)
+	pre-commit install --install-hooks
+
+upstream-analysis: toolchain ## Analyse pending upstream commits (read-only mirror; report in .migration-runs)
+	@$(STRICT); \
+	if [ ! -d .upstream/coolify.git ]; then \
+	  git clone --bare --filter=blob:none --no-single-branch https://github.com/coollabsio/coolify .upstream/coolify.git; \
+	fi
+	cargo run -q --locked -p coolify-port-cli --bin coolify-port -- sync
+	cargo run -q --locked -p coolify-port-cli --bin coolify-port -- run
 
 dbhost-agent: toolchain ## Build the database host agent for x86_64 and aarch64 Linux into target/dbhost-agent
 	./scripts/dbhost-agent.sh
@@ -250,7 +322,8 @@ github-pull: require-main require-origin ## Bring origin/main into main (fast-fo
 # - Refuses to commit files that look like secrets. Hooks run; nothing is skipped.
 # - A rejected push is integrated with a fast-forward or a normal merge, checked again and pushed
 #   again. It is never forced.
-# - The push starts no workflow; make github-ci does, when asked.
+# - The push starts no workflow. The pre-push hook, when installed (make hooks), finds make check
+#   already passed on this tree and runs only trivy.
 github-push: require-main require-origin ## Check, commit and push main: MSG='<imperative subject>' WHY='<why>'
 	@if [ -n "$$(git status --porcelain)" ] && { [ -z "$$MSG" ] || [ -z "$$WHY" ]; }; then \
 	  echo "error: there are changes to commit. Usage: make github-push MSG='<imperative subject>' WHY='<why the change is needed>'"; \
@@ -285,12 +358,7 @@ github-push: require-main require-origin ## Check, commit and push main: MSG='<i
 	$(RUN_CHECKS); \
 	git push -u origin $(MAIN)
 
-github-ci: github-check require-pushed ## Start CI on GitHub for the pushed main (it never starts on its own)
-	@$(STRICT); \
-	gh workflow run ci.yml --ref $(MAIN); \
-	echo "Started CI for $$(git rev-parse --short HEAD). Follow it with: make github-runs, or gh run watch"
-
-github-runs: github-check require-repo ## Show the latest workflow runs on GitHub
+github-runs: github-check require-repo ## Show the latest release and registry workflow runs on GitHub
 	gh run list --limit 10
 
 # ---------------------------------------------------------------------------------------------

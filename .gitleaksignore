@@ -1,0 +1,7 @@
+# gitleaks findings reviewed as not secret, one fingerprint each (commit:file:rule:line). gitleaks reads this file
+# from the repository root. Broader, path-wide exceptions are in .gitleaks.toml.
+#
+# A list of provider API routes (hetzner/..., vultr/ssh-keys, ...) in the servers differential test.
+9d9de594b1fb1184f63fd536ae29a8e0ee1549ca:compat/diff/servers_diff.py:generic-api-key:412
+# A unit test's placeholder token: base64 of `{"iv":"1"` plus `+/=`, to test query escaping.
+9d9de594b1fb1184f63fd536ae29a8e0ee1549ca:crates/coolify-api/src/ui_teams.rs:generic-api-key:1448

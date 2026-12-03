@@ -17,6 +17,9 @@ paths = [
   '''^crates/coolify-remote/tests/fake_ssh\.rs$''',
   # The plugin registry's development signing key: public on purpose, never trusted by default.
   '''^crates/coolify-plugins/tests/fixtures/registry-dev\.key$''',
+  # Upstream's one-click service catalogue, unmodified (NOTICE). gitleaks decodes its base64 compose files and
+  # flags their template placeholders (generated passwords, `curl -u` healthchecks); it holds no coolify-rs secret.
+  '''^templates/service-templates-latest\.json$''',
 ]
 # The UUID of the private key record the differential scripts use (an id, not key material), and
 # sha256("abc"), the published SHA-256 test vector, used as an expected hash in tests.

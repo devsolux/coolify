@@ -9,8 +9,12 @@ Verify claims in those documents against the code and tests before relying on th
 
 - `main` is the only branch, locally and on GitHub. Commit to `main` once `make check` passes, and push it
   (`make github-push`). Never force push or rewrite published history.
-- The GitHub workflows start only by hand, never on a push or a tag: `make github-ci` runs CI on the pushed `main`,
-  `make release` starts the release, and `make registry-publish` publishes the plugin registry
+- CI runs on your machine, not on GitHub ([ADR 0018](docs/decisions/0018-ci-runs-locally.md)): `make check` before
+  every push, `make ci` (with the live SSH tests and the container image) and `make security` (gitleaks,
+  `cargo audit`, `npm audit`, trivy, actionlint, zizmor). Run `make hooks` once per clone: the pre-commit hook runs
+  rustfmt and gitleaks, the pre-push hook `make check` and trivy. Never skip them with `--no-verify`.
+- The GitHub workflows only release and publish, and start only by hand, never on a push or a tag: `make release`
+  starts the release, and `make registry-publish` publishes the plugin registry
   ([`registry/README.md`](registry/README.md)). Because a push starts nothing, `make check` before every push is the
   gate.
 - Versions follow [Semantic Versioning](https://semver.org). The Coolify release a coolify-rs release takes over is

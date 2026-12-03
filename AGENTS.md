@@ -14,7 +14,7 @@ upstream is the product.** Treat every visible difference as a bug unless it is 
 
 Before changing anything substantial, read `docs/PROJECT_STATE.md` (where things stand) and
 `docs/MIGRATION_STRATEGY.md` (how features are ported). Verify their claims against the code and tests.
-Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0017; 0017 is proposed).
+Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0018; 0017 is proposed).
 
 ## Layout
 
@@ -54,7 +54,10 @@ export PATH="$HOME/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH"   
 
 | Task | Command |
 | --- | --- |
-| Everything below that CI's rust and frontend jobs run (needs Docker) | `make check` |
+| The gate before every push: the Rust gate, plugins clippy, web UI (needs Docker) | `make check` |
+| The full local CI: `make check` with the live SSH tests, then the container image | `make ci` |
+| Every security scan: gitleaks, `cargo audit`, `npm audit`, trivy, actionlint, zizmor | `make security` |
+| Install the git hooks (pre-commit: fmt, gitleaks, workflow lint; pre-push: `make check`, trivy) | `make hooks` |
 | Full Rust gate (fmt, clippy `-D warnings`, all tests; starts the dev Postgres) | `./scripts/test.sh` |
 | One crate or test | `cargo test -p coolify-db --all-features <filter>` |
 | Dev database for focused runs | `docker compose up -d --wait postgres`, then `COOLIFY_RS_TEST_DATABASE_URL=postgres://coolify_rs:coolify_rs@127.0.0.1:25432/coolify_rs` |
@@ -65,12 +68,15 @@ export PATH="$HOME/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH"   
 | Regenerate generated inventories | `cargo run -q -p coolify-port-cli --bin coolify-port -- inventory --rev <upstream-rev> --write` |
 
 **The live SSH tests return early, and so pass, when `COOLIFY_RS_TEST_SSH` is not set.** A green local
-run therefore hasn't exercised remote execution. To run them as CI does, start the host with
+run therefore hasn't exercised remote execution. `make ci` runs them. By hand, start the host with
 `./scripts/testing-host-up.sh`, then set `COOLIFY_RS_TEST_SSH=127.0.0.1:2223` and
 `COOLIFY_RS_TEST_SSH_KEY=compat/testing-host/secrets/id_ed25519` (an absolute path is safest).
 
-CI (`.github/workflows/ci.yml`) also runs `npm audit`, `cargo audit`, gitleaks, and the container build. It
-starts only by hand (`make github-ci`), never on a push, so `make check` before a push is the gate.
+**There is no CI on GitHub** (ADR 0018). `make ci` and `make security` are the CI, and the git hooks from
+`make hooks` run on every commit and push. Nothing on GitHub checks a push, so `make check` before a push is the
+gate. `.github/workflows/` holds only the release and registry workflows. Never add a workflow, or a trigger,
+that runs on `push`, `pull_request`, `pull_request_target` or `schedule`, and no Dependabot; pin every action to
+a full commit SHA, and keep `make lint-workflows` (actionlint, zizmor) clean.
 
 ## Rules
 
@@ -123,12 +129,13 @@ Follow the vertical slice in `CONTRIBUTING.md`:
   separate commits.
 - Agents commit and push only when asked, and never force push or rewrite published history.
 - **Workflows and releases start only when the user asks.** A push or a tag starts nothing on GitHub.
-  Never start CI (`make github-ci`), tag a version, or release (`make release`) on your own.
+  Never tag a version, release (`make release`), or publish the registry (`make registry-publish`) on
+  your own.
 - The `Makefile` runs this flow (`make help` lists every target):
   - `make github-push MSG='<subject>' WHY='<why>'` runs `make check`, commits everything, and pushes
     `main`.
   - `make github-pull` brings `origin/main` in, by fast-forward or a normal merge, never a rebase.
-  - `make github-ci` starts CI for the pushed `main`; `make github-runs` lists the latest runs.
+  - `make github-runs` lists the latest release and registry runs.
   - `make release VERSION=x.y.z` checks, tags `main`, pushes the tag, and starts the release
     workflow. `make release-publish VERSION=x.y.z` starts that workflow again.
   - `make registry-review` checks `registry/` locally. `make registry-publish` starts the registry

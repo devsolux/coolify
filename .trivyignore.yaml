@@ -1,0 +1,15 @@
+# trivy findings reviewed and accepted (trivy.yaml). Each needs a statement saying why. Vulnerabilities with a fix
+# are fixed, not listed here.
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - apps/coolify-dbhost/assets/postgresql/Dockerfile
+    statement: >-
+      Extends the official postgres image, whose entrypoint starts as root only to prepare the data directory and
+      then runs the server as the postgres user (gosu). A USER line would break that entrypoint.
+  - id: DS-0002
+    paths:
+      - compat/testing-host/Dockerfile
+    statement: >-
+      The SSH test host for the remote-execution tests. sshd has to start as root, and the image is built and run
+      only on the test machine, on 127.0.0.1.
