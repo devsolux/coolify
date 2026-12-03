@@ -23,53 +23,53 @@ coolify-dbhost = { path = "crates/coolify-dbhost" }
 coolify-dbhost-agent = { path = "apps/coolify-dbhost" }
 coolify-dbhost-control = { path = "crates/coolify-dbhost-control" }
 
-anyhow = "1.0.105"
-axum = { version = "0.8.9", features = ["multipart", "ws"] }
-base64 = "0.23.1"
-chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
-chrono-tz = { version = "0.10.4", default-features = false, features = ["std"] }
-clap = { version = "4.6.10", features = ["derive", "env"] }
-ed25519-dalek = "3.0.0"
-hex = "0.4.3"
-hmac = "0.13.0"
-p256 = { version = "0.14.0", features = ["ecdsa", "pkcs8", "pem"] }
-p384 = { version = "0.14.0", features = ["ecdsa", "pkcs8", "pem"] }
-p521 = { version = "0.14.0", features = ["ecdsa", "pkcs8", "pem"] }
-aes = "0.9.4"
-cbc = { version = "0.2.1", features = ["alloc"] }
-rand = "0.10.4"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["preserve_order"] }
-regex = "1.13.2"
-fancy-regex = "0.20.2"
-argon2 = "0.6.0"
-bcrypt = "0.19.3"
-sha1 = "0.11.0"
-md-5 = "0.11.0"
+anyhow = "1"
+axum = { version = "0.8", features = ["multipart", "ws"] }
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+clap = { version = "4", features = ["derive", "env"] }
+ed25519-dalek = "3"
+hex = "0.4"
+hmac = "0.13"
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+p384 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+p521 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+fancy-regex = "0.20"
+argon2 = "0.6"
+bcrypt = "0.19"
+sha1 = "0.11"
+md-5 = "0.11"
 # Without the `ed25519` feature: it pulls in ed25519-dalek 2 and curve25519-dalek 4 (RUSTSEC-2026-0620).
 # coolify-compat derives Ed25519 public keys with ed25519-dalek 3 instead.
-ssh-key = { version = "0.6.7", features = ["std"] }
-rsa = { version = "0.10.0", features = ["pkcs1v15"] }
-sha2 = "0.11.3"
-subtle = "2.6.1"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "json", "macros", "migrate"] }
-tempfile = "3.27.0"
-thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "process", "fs", "io-util", "sync"] }
-toml = "1.2.3"
-tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["trace", "request-id", "timeout", "cors", "limit", "fs", "set-header"] }
-tracing = "0.1.44"
-zeroize = "1.9.2"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
-http-body-util = "0.1.5"
+ssh-key = { version = "0.6", features = ["std"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+sha2 = "0.11"
+subtle = "2"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "json", "macros", "migrate"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "process", "fs", "io-util", "sync"] }
+toml = "1"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["trace", "request-id", "timeout", "cors", "limit", "fs", "set-header"] }
+tracing = "0.1"
+zeroize = "1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+http-body-util = "0.1"
 # TLS: rustls with aws-lc-rs everywhere (reqwest, sqlx, lettre). One provider only, so rustls picks it without
 # `CryptoProvider::install_default`; enabling `ring` anywhere as well would make that call mandatory.
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "query", "form"] }
-wasmtime = "51.0.0"
-wasmtime-wasi = "51.0.0"
-lettre = { version = "0.11.25", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
-pulldown-cmark = { version = "0.13.6", default-features = false }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "form"] }
+wasmtime = "51"
+wasmtime-wasi = "51"
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
