@@ -20,7 +20,9 @@ RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
 FROM debian:bookworm-slim
 # openssh-client: remote execution runs the system ssh (ADR 0009). curl: the public IP lookup.
 # Uid 9999 owns /data/coolify on the host, as it does for upstream's image.
+# The upgrade takes Debian's security fixes that the base image tag does not have yet (`make trivy-image`).
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates curl openssh-client \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 9999 --no-create-home coolify-rs \
