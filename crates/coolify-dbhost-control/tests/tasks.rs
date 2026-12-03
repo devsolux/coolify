@@ -880,6 +880,8 @@ async fn a_removal_forgets_the_host_and_deletes_the_agent_only_when_asked() {
         lab.wait_until_ended(&job.id).await.state,
         JobState::Succeeded
     );
+    // The job's end is saved before the host becomes ready, and only a host that is set up can be removed.
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
     let read = Request::new(coolify_dbhost_control::service::new_id(), Action::Settings);
     hosts.observe(SERVER, "settings", &read).await.unwrap();
     let remove = |stop_timers: bool, remove_agent: bool| {

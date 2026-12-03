@@ -344,10 +344,19 @@ async fn panels_are_sandboxed_documents_for_teams_that_enabled_them() {
         "deployment.succeeded",
         json!({"application_name": "<b>web</b>", "application_uuid": "app-1"}),
     );
+    // The plugin handles the event after `dispatch` returns. It saves the team's totals, then the application's: wait
+    // for the last write.
+    let app_panel = "/ui/plugins/coolify-rs/deploy-board/panels/application";
     let mut stats = Value::Null;
     for _ in 0..100 {
         stats = bob.get(&h, &format!("{EXT}/stats")).await.json();
-        if stats["succeeded"] == 1 {
+        if stats["succeeded"] == 1
+            && bob
+                .frame(&h, &format!("{app_panel}?resource=app-1"))
+                .await
+                .body
+                .contains("<b>1</b>")
+        {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -406,7 +415,6 @@ async fn panels_are_sandboxed_documents_for_teams_that_enabled_them() {
     assert_eq!(r.status, 403, "{}", r.body);
 
     // The application panel gets the page's resource; anything else is refused.
-    let app_panel = "/ui/plugins/coolify-rs/deploy-board/panels/application";
     let r = bob.frame(&h, &format!("{app_panel}?resource=app-1")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(
