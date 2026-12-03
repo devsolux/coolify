@@ -78,7 +78,7 @@ fn certificate_id(resolver: &str, certificate: &Value) -> String {
     hash.update(resolver.as_bytes());
     hash.update([0u8]);
     hash.update(encode_unescaped_slashes(&php_assoc(certificate)).as_bytes());
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 /// `json_decode($contents, true)`: PHP keeps an empty object as an empty array.
@@ -196,7 +196,7 @@ async fn routing_configuration(srv: &Srv) -> Option<String> {
          OR (a.destination_type = 'App\\Models\\SwarmDocker' AND a.destination_id IN \
          (SELECT id FROM swarm_dockers WHERE server_id = $1)) \
          OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1))";
-    let domains: Vec<Option<String>> = sqlx::query_scalar(&format!(
+    let domains: Vec<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT d FROM ( \
            SELECT a.fqdn::text AS d FROM applications a WHERE a.deleted_at IS NULL AND {on_server} \
            UNION ALL SELECT a.docker_compose_domains::text FROM applications a WHERE a.deleted_at IS NULL AND {on_server} \
@@ -208,7 +208,7 @@ async fn routing_configuration(srv: &Srv) -> Option<String> {
              WHERE s.server_id = $1 AND s.deleted_at IS NULL \
            UNION ALL SELECT i.fqdn::text FROM instance_settings i WHERE i.id = 0 AND $2 \
          ) x"
-    ))
+    )))
     .bind(srv.id())
     .bind(srv.is_localhost())
     .fetch_all(srv.db().pool())

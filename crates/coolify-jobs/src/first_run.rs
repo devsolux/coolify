@@ -10,7 +10,7 @@ use chrono::{NaiveDateTime, Utc};
 use coolify_compat::Encrypter;
 use coolify_compat::sshkey::{format_private_key, inspect};
 use coolify_db::{Db, DbResult};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::json;
 
 use crate::Jobs;
@@ -50,12 +50,14 @@ pub struct Seeded {
 
 async fn exists(db: &Db, table: &'static str) -> DbResult<bool> {
     let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = 0)");
-    Ok(sqlx::query_scalar(&sql).fetch_one(db.pool()).await?)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+        .fetch_one(db.pool())
+        .await?)
 }
 
 /// `InstanceSettings::randomAutoUpdateFrequency`.
 fn random_auto_update_frequency() -> String {
-    format!("{} 0 * * *", rand::thread_rng().gen_range(0..60))
+    format!("{} 0 * * *", rand::rng().random_range(0..60))
 }
 
 /// The installer's key: `id.<user>@host.docker.internal` in the ssh key folder.
@@ -87,9 +89,11 @@ async fn seed_team(db: &Db, now: NaiveDateTime) -> DbResult<()> {
     .execute(db.pool())
     .await?;
     for table in NOTIFICATION_TABLES {
-        sqlx::query(&format!("INSERT INTO {table} (team_id) VALUES (0)"))
-            .execute(db.pool())
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {table} (team_id) VALUES (0)"
+        )))
+        .execute(db.pool())
+        .await?;
     }
     Ok(())
 }

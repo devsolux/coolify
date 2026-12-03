@@ -14,7 +14,7 @@ use axum::{Extension, Json, Router};
 use chrono::NaiveDateTime;
 use coolify_db::access as acc;
 use coolify_domain::grants::{AccessGrants, AccessLevel, AccessScope, Grant};
-use rand::Rng;
+use rand::RngExt;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -86,8 +86,8 @@ fn crc32b(data: &[u8]) -> String {
 
 /// `PersonalAccessToken::generateSecret`: the plain secret and its stored SHA-256.
 fn generate_secret() -> (String, String) {
-    let entropy: String = rand::thread_rng()
-        .sample_iter(&rand::distributions::Alphanumeric)
+    let entropy: String = rand::rng()
+        .sample_iter(&rand::distr::Alphanumeric)
         .take(40)
         .map(char::from)
         .collect();
@@ -184,12 +184,12 @@ fn columns(state: &AppState) -> String {
 
 /// `auth()->user()->tokens()->where('team_id', currentTeam()->id)->latest()`.
 async fn own_tokens(state: &AppState, ctx: &AuthCtx) -> Result<Vec<TokenRow>, coolify_db::DbError> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM personal_access_tokens \
          WHERE tokenable_type = 'App\\Models\\User' AND tokenable_id = $1 AND team_id = $2 \
          ORDER BY created_at DESC, id DESC",
         columns(state)
-    ))
+    )))
     .bind(ctx.user_id)
     .bind(ctx.team_id.to_string())
     .fetch_all(state.db.pool())
@@ -202,11 +202,11 @@ async fn find_own(
     ctx: &AuthCtx,
     id: i64,
 ) -> Result<Option<TokenRow>, coolify_db::DbError> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM personal_access_tokens \
          WHERE tokenable_type = 'App\\Models\\User' AND tokenable_id = $1 AND team_id = $2 AND id = $3",
         columns(state)
-    ))
+    )))
     .bind(ctx.user_id)
     .bind(ctx.team_id.to_string())
     .bind(id)
@@ -299,10 +299,10 @@ async fn scope_options(
     let env_ids: Vec<i64> = environments.iter().map(|e| e.0).collect();
     let mut resources: Vec<ScopeOption> = Vec::new();
     for table in acc::RESOURCE_TABLES {
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT uuid, name, environment_id FROM {table} \
              WHERE deleted_at IS NULL AND environment_id = ANY($1)"
-        ))
+        )))
         .bind(&env_ids)
         .fetch_all(db.pool())
         .await?;
@@ -833,10 +833,10 @@ async fn update(
     } else {
         ", expires_at = $4, api_token_expiration_warning_sent_at = NULL"
     };
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE personal_access_tokens SET name = $2, abilities = $3, updated_at = $6{expiry_sql}{scopes_sql} \
          WHERE id = $1"
-    ))
+    )))
     .bind(token.id)
     .bind(&v.description)
     .bind(php_json(&json!(v.permissions)))

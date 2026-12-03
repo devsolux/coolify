@@ -218,10 +218,10 @@ async fn find_row(
     p: Provider,
     uuid: &str,
 ) -> Result<Record, ApiError> {
-    let row: Option<String> = sqlx::query_scalar(&format!(
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {} s WHERE (team_id = $1 OR is_system_wide = true) AND uuid = $2",
         p.table()
-    ))
+    )))
     .bind(ctx.team_id)
     .bind(uuid)
     .fetch_optional(state.db.pool())
@@ -392,10 +392,10 @@ pub(crate) fn github_account_name(row: &Record) -> Option<String> {
 pub async fn index(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
     let mut out = Vec::new();
     for p in [Provider::Github, Provider::Gitlab, Provider::Gitea] {
-        let rows: Vec<String> = sqlx::query_scalar(&format!(
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT row_to_json(s)::text FROM {} s WHERE (team_id = $1 OR is_system_wide = true) AND is_public = false",
             p.table()
-        ))
+        )))
         .bind(ctx.team_id)
         .fetch_all(state.db.pool())
         .await
@@ -615,11 +615,11 @@ async fn create_oauth(
         Provider::Gitlab => ("group_name", "webhook_token", enc.encrypt_string(&token)),
         _ => ("organization", "webhook_secret", enc.encrypt_string(&token)),
     };
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO {} (uuid, name, api_url, html_url, custom_user, custom_port, is_system_wide, {org_col}, {secret_col}, team_id, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)",
         p.table()
-    ))
+    )))
     .bind(&uuid)
     .bind(&name)
     .bind(&api)
@@ -1158,11 +1158,14 @@ async fn delete_source(state: AppState, ctx: AuthCtx, p: Provider, uuid: String)
             return failure(e);
         }
     } else {
-        sqlx::query(&format!("DELETE FROM {} WHERE id = $1", p.table()))
-            .bind(id_of(&row))
-            .execute(state.db.pool())
-            .await
-            .map_err(db_err)?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {} WHERE id = $1",
+            p.table()
+        )))
+        .bind(id_of(&row))
+        .execute(state.db.pool())
+        .await
+        .map_err(db_err)?;
     }
     Ok(ok(json!({"message": "Deleted."})).into_response())
 }

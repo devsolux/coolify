@@ -1,14 +1,14 @@
 # coolify-rs server image (API + web UI).
 #   docker build -t coolify-rs:dev .
 # Pinned toolchains; the runtime runs as non-root.
-FROM node:24.15.0-alpine AS ui
+FROM node:24.23.0-alpine AS ui
 WORKDIR /ui
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run check && npm run build
 
-FROM rust:1.99.1-slim-bookworm AS build
+FROM rust:1.100.1-slim-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p coolify-rs \

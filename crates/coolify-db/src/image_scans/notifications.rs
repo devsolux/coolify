@@ -115,10 +115,10 @@ pub async fn find_state(
     resource_type: &str,
     resource_id: i64,
 ) -> DbResult<Option<NotificationStateRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {STATE_COLUMNS} FROM image_scan_notification_states \
          WHERE resource_type = $1 AND resource_id = $2 LIMIT 1"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .fetch_optional(db.pool())
@@ -167,10 +167,10 @@ pub struct LockedState {
 pub async fn lock_state(db: &Db, resource_type: &str, resource_id: i64) -> DbResult<LockedState> {
     db.ensure_writable()?;
     let mut tx = db.pool().begin().await?;
-    let row = sqlx::query_as(&format!(
+    let row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {STATE_COLUMNS} FROM image_scan_notification_states \
          WHERE resource_type = $1 AND resource_id = $2 LIMIT 1 FOR UPDATE"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .fetch_optional(&mut *tx)
@@ -270,11 +270,11 @@ pub async fn ending_ignores(
     now: NaiveDateTime,
     until: NaiveDateTime,
 ) -> DbResult<Vec<ImageScanIgnoreRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {IGNORE_COLUMNS} FROM image_scan_ignores \
          WHERE team_id = $1 AND expires_at IS NOT NULL AND expires_at > $2 AND expires_at <= $3 \
          ORDER BY expires_at"
-    ))
+    )))
     .bind(team_id)
     .bind(now)
     .bind(until)

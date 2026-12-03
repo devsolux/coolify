@@ -215,7 +215,7 @@ async fn service_database_row(
     where_sql: &str,
     bind: &str,
 ) -> DbResult<Option<DatabaseRow>> {
-    let text: Option<String> = sqlx::query_scalar(&format!(
+    let text: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT json_build_object('d', row_to_json(d), 's', row_to_json(s), 'e', row_to_json(e), 'p', row_to_json(p), 't', row_to_json(t))::text
          FROM service_databases d
          JOIN services s ON s.id = d.service_id AND s.deleted_at IS NULL
@@ -223,7 +223,7 @@ async fn service_database_row(
          JOIN projects p ON p.id = e.project_id
          JOIN teams t ON t.id = p.team_id
          WHERE d.deleted_at IS NULL AND {where_sql} ORDER BY d.id LIMIT 1"
-    ))
+    )))
     .bind(bind)
     .fetch_optional(db.pool())
     .await?;
@@ -259,9 +259,9 @@ async fn service_database_row(
     } else {
         "standalone_dockers"
     };
-    let destination: Option<String> = sqlx::query_scalar(&format!(
+    let destination: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(x)::text FROM {table} x WHERE x.id = $1"
-    ))
+    )))
     .bind(
         service
             .get("destination_id")
@@ -382,7 +382,7 @@ fn to_row(kind: Kind, j: &Joined) -> DbResult<DatabaseRow> {
 /// `queryDatabaseByUuidWithinTeam`: the first kind with that UUID, if it belongs to the team.
 /// `$model::find($id)` for one kind, in any team.
 pub async fn find_by_id(db: &Db, kind: Kind, id: i64) -> DbResult<Option<DatabaseRow>> {
-    let r: Option<Joined> = sqlx::query_as(&select(kind, "d.id = $1"))
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(kind, "d.id = $1")))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -392,7 +392,7 @@ pub async fn find_by_id(db: &Db, kind: Kind, id: i64) -> DbResult<Option<Databas
 /// `$model::withTrashed()->find($id)`.
 pub async fn find_with_trashed(db: &Db, kind: Kind, id: i64) -> DbResult<Option<DatabaseRow>> {
     let sql = select(kind, "d.id = $1").replace("d.deleted_at IS NULL AND ", "");
-    let r: Option<Joined> = sqlx::query_as(&sql)
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -401,10 +401,13 @@ pub async fn find_with_trashed(db: &Db, kind: Kind, id: i64) -> DbResult<Option<
 
 pub async fn find_in_team(db: &Db, team_id: TeamId, uuid: &str) -> DbResult<Option<DatabaseRow>> {
     for kind in Kind::ALL {
-        let r: Option<Joined> = sqlx::query_as(&select(kind, "d.uuid = $1 ORDER BY d.id LIMIT 1"))
-            .bind(uuid)
-            .fetch_optional(db.pool())
-            .await?;
+        let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
+            kind,
+            "d.uuid = $1 ORDER BY d.id LIMIT 1",
+        )))
+        .bind(uuid)
+        .fetch_optional(db.pool())
+        .await?;
         if let Some(j) = r {
             let row = to_row(kind, &j)?;
             // Upstream checks the first match's team and stops either way.
@@ -426,7 +429,7 @@ pub fn visible(d: &DatabaseRow) -> bool {
 
 /// A database by kind and id, wherever it belongs.
 pub async fn find_of_kind(db: &Db, kind: Kind, id: i64) -> DbResult<Option<DatabaseRow>> {
-    let r: Option<Joined> = sqlx::query_as(&select(kind, "d.id = $1"))
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(kind, "d.id = $1")))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -442,10 +445,11 @@ pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<DatabaseRow
     let mut out = Vec::new();
     for project in projects {
         for kind in Kind::ALL {
-            let rows: Vec<Joined> = sqlx::query_as(&select(kind, "e.project_id = $1"))
-                .bind(project)
-                .fetch_all(db.pool())
-                .await?;
+            let rows: Vec<Joined> =
+                sqlx::query_as(sqlx::AssertSqlSafe(select(kind, "e.project_id = $1")))
+                    .bind(project)
+                    .fetch_all(db.pool())
+                    .await?;
             for j in &rows {
                 let row = to_row(kind, j)?;
                 if visible(&row) {
@@ -461,10 +465,11 @@ pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<DatabaseRow
 pub async fn list_for_environment(db: &Db, environment_id: i64) -> DbResult<Vec<DatabaseRow>> {
     let mut out = Vec::new();
     for kind in Kind::ALL {
-        let rows: Vec<Joined> = sqlx::query_as(&select(kind, "d.environment_id = $1"))
-            .bind(environment_id)
-            .fetch_all(db.pool())
-            .await?;
+        let rows: Vec<Joined> =
+            sqlx::query_as(sqlx::AssertSqlSafe(select(kind, "d.environment_id = $1")))
+                .bind(environment_id)
+                .fetch_all(db.pool())
+                .await?;
         for j in &rows {
             let row = to_row(kind, j)?;
             if visible(&row) {
@@ -479,7 +484,7 @@ pub async fn list_for_environment(db: &Db, environment_id: i64) -> DbResult<Vec<
 pub async fn list_for_server(db: &Db, server_id: i64) -> DbResult<Vec<DatabaseRow>> {
     let mut out = Vec::new();
     for kind in Kind::ALL {
-        let rows: Vec<Joined> = sqlx::query_as(&select(
+        let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
             kind,
             &format!(
                 "((d.destination_type = '{STANDALONE_DOCKER_MORPH}' AND d.destination_id IN \
@@ -487,7 +492,7 @@ pub async fn list_for_server(db: &Db, server_id: i64) -> DbResult<Vec<DatabaseRo
                  OR (d.destination_type = '{SWARM_DOCKER_MORPH}' AND d.destination_id IN \
                  (SELECT id FROM swarm_dockers WHERE server_id = $1)))"
             ),
-        ))
+        )))
         .bind(server_id)
         .fetch_all(db.pool())
         .await?;
@@ -789,7 +794,7 @@ pub async fn create(
         placeholders.join(", ")
     );
     let mut tx = db.pool().begin().await?;
-    let mut q = sqlx::query_as::<_, (i64, String)>(&sql)
+    let mut q = sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(n.environment_id)
         .bind(n.destination_id)
         .bind(n.destination_type.unwrap_or(STANDALONE_DOCKER_MORPH))
@@ -884,19 +889,24 @@ pub async fn update_if_changed(
         kind.table(),
         set_clause(values, 3)
     );
-    let done = bind_all(sqlx::query(&sql).bind(now).bind(id), values)
-        .execute(db.pool())
-        .await?;
+    let done = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
 /// `$database->update(['last_online_at' => now()])`.
 pub async fn touch_online(db: &Db, kind: Kind, id: i64, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET last_online_at = $1, updated_at = $1 WHERE id = $2",
         kind.table()
-    ))
+    )))
     .bind(now)
     .bind(id)
     .execute(db.pool())
@@ -907,10 +917,10 @@ pub async fn touch_online(db: &Db, kind: Kind, id: i64, now: NaiveDateTime) -> D
 /// `$database->delete()` (SoftDeletes).
 pub async fn soft_delete(db: &Db, kind: Kind, id: i64, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET deleted_at = $1, updated_at = $1 WHERE id = $2",
         kind.table()
-    ))
+    )))
     .bind(now)
     .bind(id)
     .execute(db.pool())
@@ -959,9 +969,9 @@ pub async fn unported_parts(db: &Db, kind: Kind, id: i64) -> DbResult<Vec<&'stat
             "scheduled backups",
         ),
     ] {
-        let found: bool = sqlx::query_scalar(&format!(
+        let found: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS (SELECT 1 FROM {table} WHERE {col_type} = $1 AND {col_id} = $2)"
-        ))
+        )))
         .bind(kind.morph())
         .bind(id)
         .fetch_one(db.pool())
@@ -997,18 +1007,21 @@ pub async fn force_delete(db: &Db, kind: Kind, id: i64, delete_volumes: bool) ->
         ),
         ("taggables", "taggable_type", "taggable_id"),
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM {table} WHERE {col_type} = $1 AND {col_id} = $2"
-        ))
+        )))
         .bind(kind.morph())
         .bind(id)
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query(&format!("DELETE FROM {} WHERE id = $1", kind.table()))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {} WHERE id = $1",
+        kind.table()
+    )))
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -1095,20 +1108,20 @@ pub async fn servers_with_databases(db: &Db) -> DbResult<Vec<i64>> {
             )
         })
         .collect();
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT server_id FROM ({}) s",
         parts.join(" UNION ")
-    ))
+    )))
     .fetch_all(db.pool())
     .await?)
 }
 
 /// The UUID of a row, also of a soft-deleted one.
 pub async fn uuid_by_id(db: &Db, kind: Kind, id: i64) -> DbResult<Option<String>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT uuid FROM {} WHERE id = $1 AND deleted_at IS NULL",
         kind.table()
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)

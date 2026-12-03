@@ -45,10 +45,10 @@ pub async fn env_first(
     key: &str,
     is_preview: bool,
 ) -> DbResult<Option<EnvRow>> {
-    let row: Option<EnvTuple> = sqlx::query_as(&format!(
+    let row: Option<EnvTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENV_COLUMNS} FROM environment_variables WHERE resourceable_type = $1 AND resourceable_id = $2 \
          AND is_preview = $3 AND key = $4 LIMIT 1"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .bind(is_preview)
@@ -66,10 +66,10 @@ pub async fn env_list(
     resource_id: i64,
     is_preview: bool,
 ) -> DbResult<Vec<EnvRow>> {
-    let rows: Vec<EnvTuple> = sqlx::query_as(&format!(
+    let rows: Vec<EnvTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENV_COLUMNS} FROM environment_variables WHERE resourceable_type = $1 AND resourceable_id = $2 \
          AND is_preview = $3"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .bind(is_preview)
@@ -473,7 +473,9 @@ pub async fn application_update(
         "UPDATE applications SET {}, updated_at = $2 WHERE id = $1",
         sets.join(", ")
     );
-    let mut q = sqlx::query(&sql).bind(id).bind(now);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(id)
+        .bind(now);
     for b in binds {
         q = q.bind(b);
     }
@@ -495,9 +497,9 @@ pub async fn shared_variable_value(
         "environment" => "environment_id",
         _ => return Ok(None),
     };
-    let row: Option<(Option<String>,)> = sqlx::query_as(&format!(
+    let row: Option<(Option<String>,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT value FROM shared_environment_variables WHERE type = $1 AND key = $2 AND team_id = $3 AND {column} = $4 LIMIT 1"
-    ))
+    )))
     .bind(kind)
     .bind(key)
     .bind(team_id)

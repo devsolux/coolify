@@ -24,31 +24,6 @@ impl Scope {
         }
     }
 
-    /// `findEnvInScope` compares only the scope's own column.
-    fn sql(self) -> String {
-        match self {
-            Self::Team => String::new(),
-            Self::Project(p) => format!(" AND project_id = {p}"),
-            Self::Environment(e) => format!(" AND environment_id = {e}"),
-            Self::Server(s) => format!(" AND server_id = {s}"),
-        }
-    }
-
-    /// `keyExistsInScope` also requires the other owner columns to be NULL.
-    fn exact_sql(self) -> String {
-        let (p, e, s) = self.columns();
-        let col = |c: &str, v: Option<i64>| match v {
-            Some(v) => format!(" AND {c} = {v}"),
-            None => format!(" AND {c} IS NULL"),
-        };
-        format!(
-            "{}{}{}",
-            col("project_id", p),
-            col("environment_id", e),
-            col("server_id", s)
-        )
-    }
-
     /// (project_id, environment_id, server_id) columns.
     pub fn columns(self) -> (Option<i64>, Option<i64>, Option<i64>) {
         match self {
@@ -64,34 +39,52 @@ fn decode(text: &str) -> DbResult<Record> {
     parse_row(text).map_err(|e| DbError::Schema(format!("decoding shared variable: {e}")))
 }
 
+/// `findEnvInScope` compares only the scope's own column: the owner columns of the other scopes
+/// are bound as NULL, which matches any row.
+macro_rules! in_scope {
+    () => {
+        "($3::bigint IS NULL OR project_id = $3) \
+         AND ($4::bigint IS NULL OR environment_id = $4) \
+         AND ($5::bigint IS NULL OR server_id = $5)"
+    };
+}
+
 /// `listEnvs`: `ownedByCurrentTeamAPI`, the type and scope, ordered by id.
 pub async fn list(db: &Db, team_id: i64, scope: Scope) -> DbResult<Vec<Record>> {
-    let sql = format!(
+    let (project, environment, server) = scope.columns();
+    let rows: Vec<String> = sqlx::query_scalar(concat!(
         "SELECT row_to_json(e)::text FROM shared_environment_variables e \
-         WHERE team_id = $1 AND type = $2{} ORDER BY id",
-        scope.sql()
-    );
-    let rows: Vec<String> = sqlx::query_scalar(&sql)
-        .bind(team_id)
-        .bind(scope.kind())
-        .fetch_all(db.pool())
-        .await?;
+         WHERE team_id = $1 AND type = $2 AND ",
+        in_scope!(),
+        " ORDER BY id"
+    ))
+    .bind(team_id)
+    .bind(scope.kind())
+    .bind(project)
+    .bind(environment)
+    .bind(server)
+    .fetch_all(db.pool())
+    .await?;
     rows.iter().map(|t| decode(t)).collect()
 }
 
 /// `findEnvInScope`.
 pub async fn find(db: &Db, team_id: i64, scope: Scope, id: i64) -> DbResult<Option<Record>> {
-    let sql = format!(
+    let (project, environment, server) = scope.columns();
+    let row: Option<String> = sqlx::query_scalar(concat!(
         "SELECT row_to_json(e)::text FROM shared_environment_variables e \
-         WHERE team_id = $1 AND type = $2 AND id = $3{} LIMIT 1",
-        scope.sql()
-    );
-    let row: Option<String> = sqlx::query_scalar(&sql)
-        .bind(team_id)
-        .bind(scope.kind())
-        .bind(id)
-        .fetch_optional(db.pool())
-        .await?;
+         WHERE team_id = $1 AND type = $2 AND ",
+        in_scope!(),
+        " AND id = $6 LIMIT 1"
+    ))
+    .bind(team_id)
+    .bind(scope.kind())
+    .bind(project)
+    .bind(environment)
+    .bind(server)
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?;
     row.as_deref().map(decode).transpose()
 }
 
@@ -103,18 +96,24 @@ pub async fn key_exists(
     key: &str,
     except: Option<i64>,
 ) -> DbResult<bool> {
-    let sql = format!(
-        "SELECT EXISTS (SELECT 1 FROM shared_environment_variables WHERE team_id = $1 AND type = $2 AND key = $3{} \
-         AND ($4::bigint IS NULL OR id <> $4))",
-        scope.exact_sql()
-    );
-    Ok(sqlx::query_scalar(&sql)
-        .bind(team_id)
-        .bind(scope.kind())
-        .bind(key)
-        .bind(except)
-        .fetch_one(db.pool())
-        .await?)
+    // `keyExistsInScope` also requires the owner columns of the other scopes to be NULL.
+    let (project, environment, server) = scope.columns();
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM shared_environment_variables WHERE team_id = $1 AND type = $2 AND key = $3 \
+         AND project_id IS NOT DISTINCT FROM $4::bigint \
+         AND environment_id IS NOT DISTINCT FROM $5::bigint \
+         AND server_id IS NOT DISTINCT FROM $6::bigint \
+         AND ($7::bigint IS NULL OR id <> $7))",
+    )
+    .bind(team_id)
+    .bind(scope.kind())
+    .bind(key)
+    .bind(project)
+    .bind(environment)
+    .bind(server)
+    .bind(except)
+    .fetch_one(db.pool())
+    .await?)
 }
 
 /// `SharedEnvironmentVariable::create`.

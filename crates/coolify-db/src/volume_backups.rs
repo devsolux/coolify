@@ -166,7 +166,7 @@ pub async fn resource_access(db: &Db, morph: &str, id: i64) -> DbResult<Option<R
              WHERE x.id = $1 AND x.deleted_at IS NULL"
         )
     };
-    let row: Option<(TeamId, i64, String)> = sqlx::query_as(&query)
+    let row: Option<(TeamId, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(query.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -190,9 +190,9 @@ pub async fn target_of(db: &Db, backup: &Record) -> DbResult<Option<BackupTarget
         } else {
             (PERSISTENT_MORPH, "local_persistent_volumes")
         };
-    let text: Option<String> = sqlx::query_scalar(&format!(
+    let text: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(v)::text FROM {table} v WHERE v.id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -233,10 +233,11 @@ pub async fn resource_link(
              JOIN environments e ON e.id = x.environment_id JOIN projects p ON p.id = e.project_id WHERE x.id = $1"
         )
     };
-    let row: Option<(Option<String>, String, String, String)> = sqlx::query_as(&query)
-        .bind(id)
-        .fetch_optional(db.pool())
-        .await?;
+    let row: Option<(Option<String>, String, String, String)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(query.as_str()))
+            .bind(id)
+            .fetch_optional(db.pool())
+            .await?;
     Ok(match row {
         Some((name, project, environment, uuid)) => (
             name,
@@ -281,7 +282,7 @@ pub async fn resource_server(db: &Db, morph: &str, id: i64) -> DbResult<Option<i
             )
         }
     };
-    Ok(sqlx::query_scalar(&query)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await?)
@@ -541,7 +542,7 @@ pub async fn create_execution(
     let sql = format!(
         "INSERT INTO scheduled_volume_backup_executions (uuid, scheduled_volume_backup_id, s3_storage_id, created_at, updated_at{column}) VALUES ($1, $2, $3, $4, $4{value}) RETURNING id"
     );
-    let mut query = sqlx::query_scalar(&sql)
+    let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(&uuid)
         .bind(backup_id)
         .bind(s3_storage_id)

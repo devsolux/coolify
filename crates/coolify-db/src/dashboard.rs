@@ -97,10 +97,10 @@ async fn resource_rows(db: &Db, filter: &str, ids: &[i64]) -> DbResult<Vec<(i64,
         .map(|t| format!("SELECT environment_id, uuid FROM {t} WHERE deleted_at IS NULL"))
         .collect::<Vec<_>>()
         .join(" UNION ALL ");
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.project_id, r.environment_id, r.uuid::text FROM ({union}) r \
          JOIN environments e ON e.id = r.environment_id WHERE {filter}"
-    ))
+    )))
     .bind(ids)
     .fetch_all(db.pool())
     .await?)

@@ -33,12 +33,12 @@ pub fn hash_bcrypt(password: &str, cost: u32) -> Option<String> {
 /// `password_hash($password, PASSWORD_ARGON2ID, ['memory_cost' => .., 'time_cost' => ..])`
 /// (one thread, 16 byte salt, 32 byte output: PHP's defaults).
 pub fn hash_argon2id(password: &str, memory_cost: u32, time_cost: u32) -> Option<String> {
-    use argon2::password_hash::{PasswordHasher, SaltString, rand_core::OsRng};
+    use argon2::password_hash::PasswordHasher;
     let params = argon2::Params::new(memory_cost, time_cost, 1, Some(32)).ok()?;
     let hasher = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
-    let salt = SaltString::generate(&mut OsRng);
+    // A 16-byte salt from the operating system's random source, as PHP's `random_bytes`.
     hasher
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .ok()
         .map(|h| h.to_string())
 }

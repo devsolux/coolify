@@ -395,7 +395,7 @@ pub async fn delete(
 /// `generate_random_name()`: upstream uses an alliterative adjective-noun
 /// generator plus a public id; the words differ here but the shape matches.
 pub(crate) fn random_name() -> String {
-    use rand::seq::SliceRandom;
+    use rand::seq::IndexedRandom;
     const PAIRS: &[(&str, &str)] = &[
         ("brave", "badger"),
         ("calm", "cobra"),
@@ -415,7 +415,7 @@ pub(crate) fn random_name() -> String {
         ("witty", "walrus"),
     ];
     let (a, n) = PAIRS
-        .choose(&mut rand::thread_rng())
+        .choose(&mut rand::rng())
         .copied()
         .unwrap_or(("calm", "cobra"));
     format!("{a}-{n}-{}", coolify_domain::new_public_id())

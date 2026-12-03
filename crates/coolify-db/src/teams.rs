@@ -146,12 +146,12 @@ pub async fn member_rows(db: &Db, team_id: TeamId) -> DbResult<Vec<MemberRow>> {
     } else {
         "NULL::text"
     };
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT u.id, u.name, u.email, COALESCE(tu.role, 'member') AS role, \
                 (u.two_factor_confirmed_at IS NOT NULL) AS two_factor, u.avatar_path, u.updated_at, \
                 {access} AS access \
          FROM users u JOIN team_user tu ON tu.user_id = u.id WHERE tu.team_id = $1"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?)

@@ -23,8 +23,17 @@ INSERT INTO environments (id, uuid, name, project_id, created_at, updated_at) VA
 const EXCEEDS: &str = r#"{"message":"This API token has more access than you have in this team. Revoke it and create a new token."}"#;
 const SCOPED: &str = r#"{"message":"This API token is limited to selected projects, environments, or resources, so it cannot use this endpoint."}"#;
 
-async fn exec(h: &Harness, sql: &str) {
+async fn exec(h: &Harness, sql: &'static str) {
     sqlx::query(sql).execute(h.tdb.db.pool()).await.unwrap();
+}
+
+/// `sql` with `$1` bound to `id`.
+async fn exec_id(h: &Harness, sql: &'static str, id: i64) {
+    sqlx::query(sql)
+        .bind(id)
+        .execute(h.tdb.db.pool())
+        .await
+        .unwrap();
 }
 
 /// A token of `user` in the Acme team with these abilities and scopes; returns the bearer value.
@@ -84,19 +93,21 @@ async fn paused_tokens_do_not_authenticate() {
         send(&h, "GET", "/api/v1/projects", &t, None).await.status,
         200
     );
-    let id = t.split('|').next().unwrap();
-    exec(
+    let id: i64 = t.split('|').next().unwrap().parse().unwrap();
+    exec_id(
         &h,
-        &format!("UPDATE personal_access_tokens SET paused_at = now() WHERE id = {id}"),
+        "UPDATE personal_access_tokens SET paused_at = now() WHERE id = $1",
+        id,
     )
     .await;
     send(&h, "GET", "/api/v1/projects", &t, None)
         .await
         .assert(401, r#"{"message":"Unauthenticated."}"#);
     // Resumed: the same secret works again.
-    exec(
+    exec_id(
         &h,
-        &format!("UPDATE personal_access_tokens SET paused_at = NULL WHERE id = {id}"),
+        "UPDATE personal_access_tokens SET paused_at = NULL WHERE id = $1",
+        id,
     )
     .await;
     assert_eq!(

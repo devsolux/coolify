@@ -121,11 +121,11 @@ const EXECUTION_SCOPE: &str = "(server_id = $1 OR ($2::bigint IS NOT NULL AND se
 
 /// `GithubRunnerExecutions::executions`.
 pub async fn executions(db: &Db, server_id: i64, app_id: Option<i64>) -> DbResult<Vec<Value>> {
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(t)::text FROM (SELECT id, uuid, status, server_id, runner_id, repository_full_name, workflow_name, job_name, \
          conclusion, error_message, workflow_job_html_url, created_at, started_at, completed_at FROM github_runner_executions \
          WHERE {EXECUTION_SCOPE} ORDER BY id DESC LIMIT 25) t"
-    ))
+    )))
     .bind(server_id)
     .bind(app_id)
     .fetch_all(db.pool())
@@ -140,9 +140,9 @@ pub async fn execution(
     app_id: Option<i64>,
     id: i64,
 ) -> DbResult<Option<(String, String, Option<i64>)>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT uuid, status, server_id FROM github_runner_executions WHERE {EXECUTION_SCOPE} AND id = $3"
-    ))
+    )))
     .bind(server_id)
     .bind(app_id)
     .bind(id)
@@ -260,9 +260,9 @@ const OCCUPYING: &str = "('provisioning', 'idle', 'running')";
 
 /// `occupiedRunnerCount`.
 pub async fn occupied_count(db: &Db, config_id: i64) -> DbResult<i64> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM github_runner_executions WHERE github_runner_config_id = $1 AND status IN {OCCUPYING}"
-    ))
+    )))
     .bind(config_id)
     .fetch_one(db.pool())
     .await?)
@@ -455,9 +455,9 @@ pub async fn set_runner_id(db: &Db, id: i64, runner_id: i64, now: NaiveDateTime)
 /// The end of `ProvisionGithubRunnerJob::handle`.
 pub async fn mark_ready(db: &Db, id: i64, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE github_runner_executions SET ready_at = $2, updated_at = $2 WHERE id = $1 AND status IN {OCCUPYING}"
-    ))
+    )))
     .bind(id)
     .bind(now)
     .execute(db.pool())
@@ -532,28 +532,28 @@ pub async fn queued_ids(db: &Db, app_id: i64, limit: i64) -> DbResult<Vec<i64>> 
 /// The servers `ReconcileGithubRunnersJob` looks at (`serversToReconcile()`): the server ids come
 /// from one UNION, since an OR of two EXISTS subqueries makes Postgres plan a per-server scan.
 pub async fn reconcile_server_ids(db: &Db) -> DbResult<Vec<i64>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT s.id FROM servers s WHERE s.id IN (SELECT server_id FROM github_runner_configs WHERE is_enabled = true \
          UNION SELECT server_id FROM github_runner_executions WHERE status IN {OCCUPYING}) ORDER BY s.id"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?)
 }
 
 /// `removeRunnersOfDeletedServers`, the runners to deregister: `(github_app_id, runner_id)`.
 pub async fn occupying_without_server(db: &Db) -> DbResult<Vec<(i64, Option<i64>)>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT github_app_id, runner_id FROM github_runner_executions WHERE server_id IS NULL AND status IN {OCCUPYING}"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?)
 }
 
 pub async fn delete_occupying_without_server(db: &Db) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM github_runner_executions WHERE server_id IS NULL AND status IN {OCCUPYING}"
-    ))
+    )))
     .execute(db.pool())
     .await?;
     Ok(())
@@ -592,9 +592,9 @@ pub async fn max_capacity_wait(db: &Db, app_id: i64) -> DbResult<i64> {
 }
 
 pub async fn occupying_on_server(db: &Db, server_id: i64) -> DbResult<Vec<Execution>> {
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(e)::text FROM github_runner_executions e WHERE server_id = $1 AND status IN {OCCUPYING} ORDER BY id"
-    ))
+    )))
     .bind(server_id)
     .fetch_all(db.pool())
     .await?;

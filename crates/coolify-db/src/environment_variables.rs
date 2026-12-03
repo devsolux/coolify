@@ -324,9 +324,9 @@ pub async fn shared(
         "server" => "server_id",
         _ => return Ok(None),
     };
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT value, is_shown_once FROM shared_environment_variables WHERE type = $1 AND key = $2 AND team_id = $3 AND {column} = $4 LIMIT 1"
-    ))
+    )))
     .bind(kind)
     .bind(key)
     .bind(team_id)
@@ -617,9 +617,14 @@ pub async fn save_dirty(
             .collect::<Vec<_>>()
             .join(", ");
         let sql = format!("UPDATE environment_variables SET {set}, updated_at = $1 WHERE id = $2");
-        crate::servers::bind_all(sqlx::query(&sql).bind(now).bind(id), dirty)
-            .execute(db.pool())
-            .await?;
+        crate::servers::bind_all(
+            sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(now)
+                .bind(id),
+            dirty,
+        )
+        .execute(db.pool())
+        .await?;
     }
     let row: String = sqlx::query_scalar(
         "SELECT row_to_json(v)::text FROM environment_variables v WHERE id = $1",

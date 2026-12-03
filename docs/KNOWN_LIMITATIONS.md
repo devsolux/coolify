@@ -274,6 +274,9 @@ These differences are deliberate.
   database with its server and saved proxy configuration, also for tokens without `read:sensitive`. coolify-rs leaves
   that relation out.
 - **Log drain secrets** are not sent to members' browsers; upstream's page state carries them.
+- **RSA keys shorter than 1024 bits** are refused when loaded (rsa 0.10): private keys, GitHub App keys, and the RS256
+  keys of passkeys and OpenID Connect providers. phpseclib loads them. OpenSSH 9.1 and newer refuse them by default
+  (`RequiredRSASize`), so such a key could not log in to a current server anyway.
 
 ## Minor
 

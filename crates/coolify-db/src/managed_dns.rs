@@ -53,9 +53,9 @@ fn zone_of(r: ZoneRow) -> Zone {
 
 /// `zonesForTeam`.
 pub async fn zones_for_team(db: &Db, team_id: i64) -> DbResult<Vec<Zone>> {
-    let rows: Vec<ZoneRow> = sqlx::query_as(&format!(
+    let rows: Vec<ZoneRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{ZONE_SELECT} WHERE t.team_id = $1 AND t.provider = 'cloudflare' ORDER BY z.id"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?;
@@ -64,9 +64,9 @@ pub async fn zones_for_team(db: &Db, team_id: i64) -> DbResult<Vec<Zone>> {
 
 /// `$token->dnsZones`.
 pub async fn zones_of_token(db: &Db, token_id: i64) -> DbResult<Vec<Zone>> {
-    let rows: Vec<ZoneRow> = sqlx::query_as(&format!(
+    let rows: Vec<ZoneRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{ZONE_SELECT} WHERE z.integration_token_id = $1 ORDER BY z.name"
-    ))
+    )))
     .bind(token_id)
     .fetch_all(db.pool())
     .await?;
@@ -75,12 +75,13 @@ pub async fn zones_of_token(db: &Db, token_id: i64) -> DbResult<Vec<Zone>> {
 
 /// `findTeamZone` without a hostname.
 pub async fn zone_in_team(db: &Db, team_id: i64, zone_id: i64) -> DbResult<Option<Zone>> {
-    let row: Option<ZoneRow> =
-        sqlx::query_as(&format!("{ZONE_SELECT} WHERE z.id = $1 AND t.team_id = $2"))
-            .bind(zone_id)
-            .bind(team_id)
-            .fetch_optional(db.pool())
-            .await?;
+    let row: Option<ZoneRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{ZONE_SELECT} WHERE z.id = $1 AND t.team_id = $2"
+    )))
+    .bind(zone_id)
+    .bind(team_id)
+    .fetch_optional(db.pool())
+    .await?;
     Ok(row.map(zone_of))
 }
 
@@ -188,10 +189,10 @@ pub struct NewRecord<'a> {
 
 pub async fn create_record(db: &Db, n: &NewRecord<'_>, now: NaiveDateTime) -> DbResult<Record> {
     db.ensure_writable()?;
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO managed_dns_records (uuid, team_id, integration_token_id, dns_provider_zone_id, provider_record_id, type, name, content, owned, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING {RECORD_COLUMNS}"
-    ))
+    )))
     .bind(n.uuid)
     .bind(n.team_id)
     .bind(n.integration_token_id)
@@ -211,9 +212,9 @@ pub async fn record_by_provider_id(
     zone_id: i64,
     provider_record_id: &str,
 ) -> DbResult<Option<Record>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {RECORD_COLUMNS} FROM managed_dns_records WHERE dns_provider_zone_id = $1 AND provider_record_id = $2"
-    ))
+    )))
     .bind(zone_id)
     .bind(provider_record_id)
     .fetch_optional(db.pool())
@@ -221,9 +222,9 @@ pub async fn record_by_provider_id(
 }
 
 pub async fn record_by_id(db: &Db, id: i64) -> DbResult<Option<Record>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {RECORD_COLUMNS} FROM managed_dns_records WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)
@@ -331,11 +332,11 @@ pub async fn records_referenced(
 ) -> DbResult<Vec<Record>> {
     let mut out: Vec<Record> = Vec::new();
     for (kind, id) in keys {
-        let rows: Vec<Record> = sqlx::query_as(&format!(
+        let rows: Vec<Record> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {RECORD_COLUMNS} FROM managed_dns_records r WHERE ($1::bigint IS NULL OR team_id = $1) \
              AND ($2::text IS NULL OR name = $2) AND ($3::text IS NULL OR name <> $3) \
              AND EXISTS (SELECT 1 FROM managed_dns_record_references x WHERE x.managed_dns_record_id = r.id AND x.resource_type = $4 AND x.resource_id = $5) ORDER BY id"
-        ))
+        )))
         .bind(team_id)
         .bind(name)
         .bind(except_name)
@@ -438,9 +439,9 @@ pub async fn reference_target_exists(db: &Db, resource_type: &str, id: i64) -> D
         "App\\Models\\Server" => "servers",
         _ => return Ok(false),
     };
-    let row: Option<Option<String>> = sqlx::query_scalar(&format!(
+    let row: Option<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT to_jsonb(t)->>'deleted_at' FROM {table} t WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -449,10 +450,10 @@ pub async fn reference_target_exists(db: &Db, resource_type: &str, id: i64) -> D
 
 /// `releaseOrphanedRecords`: records with references, or created before the grace period ended.
 pub async fn orphan_candidates(db: &Db, cutoff: NaiveDateTime) -> DbResult<Vec<Record>> {
-    let rows: Vec<Record> = sqlx::query_as(&format!(
+    let rows: Vec<Record> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {RECORD_COLUMNS} FROM managed_dns_records r WHERE created_at <= $1 \
          OR EXISTS (SELECT 1 FROM managed_dns_record_references x WHERE x.managed_dns_record_id = r.id) ORDER BY id"
-    ))
+    )))
     .bind(cutoff)
     .fetch_all(db.pool())
     .await?;
@@ -476,12 +477,12 @@ pub async fn resource_domains(
     } else {
         "NULL::text"
     };
-    Ok(
-        sqlx::query_as(&format!("SELECT fqdn, {column} FROM {table} WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT fqdn, {column} FROM {table} WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 /// The ids of an application's previews, also the soft-deleted ones (`resourceKeys`).

@@ -1156,7 +1156,7 @@ async fn backups_using(
         "SELECT row_to_json(b)::text FROM {table} b WHERE b.save_s3 = true AND (b.s3_storage_id = $1 \
          OR EXISTS (SELECT 1 FROM {pivot} p WHERE p.{fk} = b.id AND p.s3_storage_id = $1))"
     );
-    let rows: Vec<String> = sqlx::query_scalar(&sql)
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(storage_id)
         .fetch_all(state.db.pool())
         .await
@@ -1225,11 +1225,12 @@ async fn database_of(state: &AppState, r: &Record) -> Result<Value, ApiError> {
         "SELECT d.name, d.uuid, e.uuid, p.uuid FROM {table} d LEFT JOIN environments e ON e.id = d.environment_id \
          LEFT JOIN projects p ON p.id = e.project_id WHERE d.id = $1 AND d.deleted_at IS NULL"
     );
-    let row: Option<(String, String, Option<String>, Option<String>)> = sqlx::query_as(&sql)
-        .bind(id)
-        .fetch_optional(state.db.pool())
-        .await
-        .map_err(|_| ApiError::Internal)?;
+    let row: Option<(String, String, Option<String>, Option<String>)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(id)
+            .fetch_optional(state.db.pool())
+            .await
+            .map_err(|_| ApiError::Internal)?;
     Ok(match row {
         None => json!({"name": "Deleted database"}),
         Some((name, uuid, e, p)) => match (p, e) {
@@ -1255,7 +1256,7 @@ async fn volume_target(state: &AppState, r: &Record) -> Result<Value, ApiError> 
     };
     let sql =
         format!("SELECT {column}, uuid, resource_type, resource_id FROM {table} WHERE id = $1");
-    let row: Option<VolumeRow> = sqlx::query_as(&sql)
+    let row: Option<VolumeRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(state.db.pool())
         .await
@@ -1273,11 +1274,12 @@ async fn volume_target(state: &AppState, r: &Record) -> Result<Value, ApiError> 
             };
             if let Some(table) = table {
                 let sql = format!("SELECT row_to_json(t)::text FROM {table} t WHERE id = $1");
-                let text_row: Option<String> = sqlx::query_scalar(&sql)
-                    .bind(i)
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .map_err(|_| ApiError::Internal)?;
+                let text_row: Option<String> =
+                    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+                        .bind(i)
+                        .fetch_optional(state.db.pool())
+                        .await
+                        .map_err(|_| ApiError::Internal)?;
                 text_row
                     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
                     .map(|v| {
@@ -1377,7 +1379,7 @@ async fn replace_storage(
     let sql = format!(
         "SELECT s.id FROM s3_storages s JOIN {pivot} p ON p.s3_storage_id = s.id WHERE p.{fk} = $1 ORDER BY s.name"
     );
-    let mut ids: Vec<i64> = sqlx::query_scalar(&sql)
+    let mut ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(backup_id)
         .fetch_all(state.db.pool())
         .await
@@ -1415,19 +1417,19 @@ async fn replace_storage(
         .begin()
         .await
         .map_err(|_| ApiError::Internal)?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM {pivot} WHERE {fk} = $1 AND NOT (s3_storage_id = ANY($2))"
-    ))
+    )))
     .bind(backup_id)
     .bind(&next)
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::Internal)?;
     for id in &next {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO {pivot} ({fk}, s3_storage_id, created_at, updated_at) SELECT $1, $2, $3, $3 \
              WHERE NOT EXISTS (SELECT 1 FROM {pivot} WHERE {fk} = $1 AND s3_storage_id = $2)"
-        ))
+        )))
         .bind(backup_id)
         .bind(id)
         .bind(now)
@@ -1438,9 +1440,9 @@ async fn replace_storage(
     let mut changed = vec!["s3_storages"];
     if new_primary != primary {
         changed.push("s3_storage_id");
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET s3_storage_id = $1, updated_at = $2 WHERE id = $3"
-        ))
+        )))
         .bind(new_primary)
         .bind(now)
         .bind(backup_id)
@@ -1455,9 +1457,9 @@ async fn replace_storage(
             .unwrap_or(false)
     {
         changed.push("save_s3");
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET save_s3 = false, updated_at = $1 WHERE id = $2"
-        ))
+        )))
         .bind(now)
         .bind(backup_id)
         .execute(&mut *tx)
@@ -1545,7 +1547,7 @@ async fn resolve_backup(
         "SELECT row_to_json(b)::text FROM {table} b WHERE b.id = $2 AND (b.s3_storage_id = $1 \
          OR EXISTS (SELECT 1 FROM {pivot} p WHERE p.{fk} = b.id AND p.s3_storage_id = $1))"
     );
-    let found: Option<String> = sqlx::query_scalar(&sql)
+    let found: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(storage_id)
         .bind(backup_id)
         .fetch_optional(state.db.pool())

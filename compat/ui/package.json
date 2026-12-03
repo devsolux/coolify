@@ -1,1 +1,11 @@
-{ "name": "coolify-rs-ui-tools", "private": true, "type": "module", "dependencies": { "playwright-core": "1.56.1" } }
+{
+  "name": "coolify-rs-ui-tools",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

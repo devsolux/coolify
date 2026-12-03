@@ -84,15 +84,23 @@ pub async fn replicate_github_app(
     Ok(id)
 }
 
+/// The table of a Git source: `github_apps`, `gitlab_apps` or `gitea_apps`. Any other name is
+/// refused, so a table name never reaches the SQL text unless it is one of these.
+fn source_table(table: &str) -> DbResult<&'static str> {
+    match table {
+        "github_apps" => Ok("github_apps"),
+        "gitlab_apps" => Ok("gitlab_apps"),
+        "gitea_apps" => Ok("gitea_apps"),
+        _ => Err(DbError::Schema("not a Git source table".into())),
+    }
+}
+
 /// A row of `github_apps`, `gitlab_apps` or `gitea_apps` (raw attributes).
 pub async fn source_row(db: &Db, table: &str, id: i64) -> DbResult<Option<Record>> {
-    debug_assert!(matches!(
-        table,
-        "github_apps" | "gitlab_apps" | "gitea_apps"
-    ));
-    let row: Option<String> = sqlx::query_scalar(&format!(
+    let table = source_table(table)?;
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(g)::text FROM {table} g WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -111,9 +119,10 @@ pub async fn store_oauth_tokens(
     expires_at: i64,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    let table = source_table(table)?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET access_token = $1, refresh_token = $2, expires_at = $3, updated_at = NOW() AT TIME ZONE 'UTC' WHERE id = $4"
-    ))
+    )))
     .bind(access_token)
     .bind(refresh_token)
     .bind(expires_at as i32)
@@ -145,7 +154,7 @@ pub async fn variable_ids_ordered(
         "SELECT id FROM environment_variables WHERE resourceable_type = $1 AND resourceable_id = $2 AND is_preview = false ORDER BY {}",
         if by_key { "key" } else { "id" }
     );
-    Ok(sqlx::query_scalar(&sql)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(resource_type)
         .bind(resource_id)
         .fetch_all(db.pool())

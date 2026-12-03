@@ -16,7 +16,7 @@ use coolify_dbhost::VERSION;
 use coolify_dbhost::jobs::{FollowEvent, JobState, Level, LogEntry};
 use coolify_dbhost::protocol::{Action, AgentError, Answer, ErrorCode, Reply, Request, Secrets};
 use coolify_remote::{HostKeyCheck, Target};
-use rand::RngCore as _;
+use rand::Rng as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use tokio::io::AsyncBufReadExt as _;
@@ -208,7 +208,7 @@ impl Drop for Hold {
 /// A lowercase UUID v4: the id of a task, and of each request.
 pub fn new_id() -> String {
     let mut b = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut b);
+    rand::rng().fill_bytes(&mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h = hex::encode(b);

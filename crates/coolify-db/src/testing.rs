@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use rand::Rng;
+use rand::RngExt;
 use sqlx::{Connection, Executor, PgConnection};
 
 use crate::{Db, DbConfig};
@@ -72,12 +72,12 @@ impl TestDb {
 
     async fn create(schema: &str, migrations: &str, upgrade: bool, seed_sql: &str) -> Self {
         let admin_url = admin_url();
-        let name = format!("t_{:016x}", rand::thread_rng().r#gen::<u64>());
+        let name = format!("t_{:016x}", rand::rng().random::<u64>());
         let mut admin = PgConnection::connect(&admin_url)
             .await
             .expect("connect admin database");
         admin
-            .execute(format!("CREATE DATABASE {name}").as_str())
+            .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .await
             .expect("create test database");
         drop(admin);
@@ -87,11 +87,11 @@ impl TestDb {
         let mut conn = PgConnection::connect(&url)
             .await
             .expect("connect test database");
-        sqlx::raw_sql(schema)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(schema))
             .execute(&mut conn)
             .await
             .expect("load baseline schema");
-        sqlx::raw_sql(migrations)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(migrations))
             .execute(&mut conn)
             .await
             .expect("load migrations table");
@@ -104,7 +104,7 @@ impl TestDb {
         let mut conn = PgConnection::connect(&url)
             .await
             .expect("reconnect test database");
-        sqlx::raw_sql(seed_sql)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(seed_sql))
             .execute(&mut conn)
             .await
             .expect("apply seed");
@@ -136,7 +136,9 @@ impl TestDb {
         db.pool().close().await;
         if let Ok(mut admin) = PgConnection::connect(&admin_url).await {
             let _ = admin
-                .execute(format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)").as_str())
+                .execute(sqlx::AssertSqlSafe(format!(
+                    "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+                )))
                 .await;
         }
     }

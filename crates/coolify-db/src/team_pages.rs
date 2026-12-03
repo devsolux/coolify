@@ -248,26 +248,30 @@ async fn delete_team_row(tx: &mut Transaction<'_, Postgres>, team_id: TeamId) ->
         .execute(&mut **tx)
         .await?;
     for table in ["github_apps", "gitlab_apps", "gitea_apps"] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET team_id = 0 WHERE team_id = $1 AND is_system_wide = true"
-        ))
+        )))
         .bind(team_id)
         .execute(&mut **tx)
         .await?;
-        sqlx::query(&format!("DELETE FROM {table} WHERE team_id = $1"))
-            .bind(team_id)
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE team_id = $1"
+        )))
+        .bind(team_id)
+        .execute(&mut **tx)
+        .await?;
     }
     sqlx::query("DELETE FROM taggables WHERE tag_id IN (SELECT id FROM tags WHERE team_id = $1)")
         .bind(team_id)
         .execute(&mut **tx)
         .await?;
     for table in ["tags", "shared_environment_variables", "s3_storages"] {
-        sqlx::query(&format!("DELETE FROM {table} WHERE team_id = $1"))
-            .bind(team_id)
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE team_id = $1"
+        )))
+        .bind(team_id)
+        .execute(&mut **tx)
+        .await?;
     }
     sqlx::query("DELETE FROM teams WHERE id = $1")
         .bind(team_id)
@@ -404,20 +408,20 @@ fn invitation_columns(db: &Db) -> String {
 
 /// `TeamInvitation::ownedByCurrentTeam()->get()`.
 pub async fn invitations(db: &Db, team_id: TeamId) -> DbResult<Vec<Invitation>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM team_invitations WHERE team_id = $1",
         invitation_columns(db)
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?)
 }
 
 pub async fn invitation_in_team(db: &Db, team_id: TeamId, id: i64) -> DbResult<Option<Invitation>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM team_invitations WHERE team_id = $1 AND id = $2",
         invitation_columns(db)
-    ))
+    )))
     .bind(team_id)
     .bind(id)
     .fetch_optional(db.pool())
@@ -429,10 +433,10 @@ pub async fn invitation_by_email(
     team_id: TeamId,
     email: &str,
 ) -> DbResult<Option<Invitation>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM team_invitations WHERE team_id = $1 AND email = $2",
         invitation_columns(db)
-    ))
+    )))
     .bind(team_id)
     .bind(email)
     .fetch_optional(db.pool())
@@ -440,20 +444,20 @@ pub async fn invitation_by_email(
 }
 
 pub async fn invitation_by_uuid(db: &Db, uuid: &str) -> DbResult<Option<Invitation>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM team_invitations WHERE uuid = $1",
         invitation_columns(db)
-    ))
+    )))
     .bind(uuid)
     .fetch_optional(db.pool())
     .await?)
 }
 
 pub async fn invitations_by_email(db: &Db, email: &str) -> DbResult<Vec<Invitation>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM team_invitations WHERE email = $1",
         invitation_columns(db)
-    ))
+    )))
     .bind(email)
     .fetch_all(db.pool())
     .await?)
@@ -673,16 +677,18 @@ pub async fn admin_users(
     };
     let wh = format!("id <> $1{team_clause} AND ($3 = '' OR name LIKE $4 OR email LIKE $4)");
     let like = format!("%{search}%");
-    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM users WHERE {wh}"))
-        .bind(me)
-        .bind(team_id)
-        .bind(search)
-        .bind(&like)
-        .fetch_one(db.pool())
-        .await?;
-    let rows = sqlx::query_as(&format!(
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM users WHERE {wh}"
+    )))
+    .bind(me)
+    .bind(team_id)
+    .bind(search)
+    .bind(&like)
+    .fetch_one(db.pool())
+    .await?;
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, name, email FROM users WHERE {wh} ORDER BY {order} LIMIT $5 OFFSET $6"
-    ))
+    )))
     .bind(me)
     .bind(team_id)
     .bind(search)
@@ -861,10 +867,12 @@ pub async fn delete_account(
                 "scheduled_tasks",
                 "subscriptions",
             ] {
-                sqlx::query(&format!("DELETE FROM {table} WHERE team_id = $1"))
-                    .bind(team.id)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "DELETE FROM {table} WHERE team_id = $1"
+                )))
+                .bind(team.id)
+                .execute(&mut *tx)
+                .await?;
             }
             if let Some(row) = team_row(db, team.id).await? {
                 deleted.push(row);

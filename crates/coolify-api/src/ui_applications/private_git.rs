@@ -82,11 +82,11 @@ async fn source_row(
     p: Provider,
     id: i64,
 ) -> Result<Record, ApiError> {
-    let row: Option<String> = sqlx::query_scalar(&format!(
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {} s WHERE (team_id = $1 OR is_system_wide = true) AND is_public = false AND {} AND id = $2",
         p.table(),
         p.usable()
-    ))
+    )))
     .bind(ctx.team_id)
     .bind(id)
     .fetch_optional(state.db.pool())
@@ -103,11 +103,11 @@ pub async fn sources(
     Path(provider): Path<String>,
 ) -> ApiResult {
     let p = Provider::parse(&provider)?;
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {} s WHERE (team_id = $1 OR is_system_wide = true) AND is_public = false AND {}",
         p.table(),
         p.usable()
-    ))
+    )))
     .bind(ctx.team_id)
     .fetch_all(state.db.pool())
     .await

@@ -71,9 +71,9 @@ pub async fn team_source_by_uuid(
     team_id: i64,
 ) -> Result<Option<Record>, ApiError> {
     debug_assert!(matches!(table, "github_apps" | "gitea_apps"));
-    let row: Option<String> = sqlx::query_scalar(&format!(
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {table} s WHERE uuid = $1 AND (team_id = $2 OR is_system_wide = true) ORDER BY id LIMIT 1"
-    ))
+    )))
     .bind(uuid)
     .bind(team_id)
     .fetch_optional(state.db.pool())

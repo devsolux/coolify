@@ -47,7 +47,7 @@ fn item(
 
 async fn query_rows(state: &AppState, sql: &str, id: i64) -> Result<Vec<Value>, String> {
     let wrapped = format!("SELECT row_to_json(t)::text FROM ({sql}) t");
-    let raw: Vec<String> = sqlx::query_scalar(&wrapped)
+    let raw: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(wrapped.as_str()))
         .bind(id)
         .fetch_all(state.db.pool())
         .await

@@ -73,7 +73,7 @@ pub async fn managed(db: &Db, morph: &str, id: i64, q: &ManagedQuery<'_>) -> DbR
          ORDER BY CASE WHEN id = ANY($5) THEN 0 ELSE 1 END, CASE WHEN {MAGIC} THEN 0 ELSE 1 END, {tail}",
         wheres.join(" AND ")
     );
-    let mut query = sqlx::query_scalar::<_, String>(&sql)
+    let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(morph)
         .bind(id)
         .bind(q.is_preview)
@@ -96,10 +96,10 @@ pub async fn scoped(
     alphabetical: bool,
 ) -> DbResult<Vec<Record>> {
     let tail = if alphabetical { "key" } else { "\"order\"" };
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(v)::text FROM environment_variables v WHERE resourceable_type = $1 AND resourceable_id = $2 AND is_preview = $3 \
          ORDER BY CASE WHEN is_required = true AND (value IS NULL OR value = '') THEN 0 ELSE 1 END, {tail}"
-    ))
+    )))
     .bind(morph)
     .bind(id)
     .bind(is_preview)
@@ -302,7 +302,7 @@ pub async fn shared_keys(
         ),
         None => "SELECT key FROM shared_environment_variables WHERE team_id = $1 AND type = $2 ORDER BY id".to_owned(),
     };
-    let mut q = sqlx::query_scalar::<_, String>(&sql)
+    let mut q = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team_id)
         .bind(kind);
     if let Some((_, id)) = owner {
@@ -337,9 +337,9 @@ pub async fn secret_manager_state(
 
 /// The service of a `service_applications` or `service_databases` row, by uuid.
 pub async fn sub_service_id(db: &Db, table: &str, uuid: &str) -> DbResult<Option<i64>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT service_id FROM {table} WHERE uuid = $1 AND deleted_at IS NULL LIMIT 1"
-    ))
+    )))
     .bind(uuid)
     .fetch_optional(db.pool())
     .await?)

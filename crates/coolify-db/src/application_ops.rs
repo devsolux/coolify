@@ -176,9 +176,14 @@ pub async fn update_preview(
     let sql = format!(
         "UPDATE application_previews SET {set}, updated_at = $1 WHERE id = $2 AND ({changed})"
     );
-    let done = bind_all(sqlx::query(&sql).bind(now).bind(id), values)
-        .execute(db.pool())
-        .await?;
+    let done = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
@@ -301,10 +306,10 @@ pub async fn standalone_docker_in_team(
     team_id: i64,
     uuid: &str,
 ) -> DbResult<Option<DestinationRow>> {
-    Ok(sqlx::query_as(&destination_select(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(destination_select(
         "standalone_dockers",
         "d.uuid = $1 AND s.team_id = $2 AND s.deleted_at IS NULL LIMIT 1",
-    ))
+    )))
     .bind(uuid)
     .bind(team_id)
     .fetch_optional(db.pool())
@@ -317,10 +322,10 @@ pub async fn swarm_docker_in_team(
     team_id: i64,
     uuid: &str,
 ) -> DbResult<Option<DestinationRow>> {
-    Ok(sqlx::query_as(&destination_select(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(destination_select(
         "swarm_dockers",
         "d.uuid = $1 AND s.team_id = $2 AND s.deleted_at IS NULL LIMIT 1",
-    ))
+    )))
     .bind(uuid)
     .bind(team_id)
     .fetch_optional(db.pool())
@@ -338,10 +343,12 @@ pub async fn destination_by_morph(
         crate::databases::STANDALONE_DOCKER_MORPH => "standalone_dockers",
         _ => return Ok(None),
     };
-    Ok(sqlx::query_as(&destination_select(table, "d.id = $1"))
-        .bind(destination_id)
-        .fetch_optional(db.pool())
-        .await?)
+    Ok(
+        sqlx::query_as(sqlx::AssertSqlSafe(destination_select(table, "d.id = $1")))
+            .bind(destination_id)
+            .fetch_optional(db.pool())
+            .await?,
+    )
 }
 
 /// `$server->destinations()`: the standalone Docker networks, then the Swarm ones:
@@ -358,9 +365,9 @@ pub async fn all_destinations(
         ),
         ("swarm_dockers", SWARM_DOCKER_MORPH),
     ] {
-        let rows: Vec<(i64, String)> = sqlx::query_as(&format!(
+        let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, uuid::text FROM {table} WHERE server_id = $1 ORDER BY id"
-        ))
+        )))
         .bind(server_id)
         .fetch_all(db.pool())
         .await?;
@@ -482,7 +489,7 @@ async fn columns_without(
 fn quoted(columns: &[String]) -> String {
     columns
         .iter()
-        .map(|c| format!("\"{c}\""))
+        .map(|c| crate::schema::quote_ident(c))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -524,9 +531,14 @@ pub(crate) async fn replicate(
         "INSERT INTO {table} ({targets}, created_at, updated_at) \
          SELECT {sources}, $2, $2 FROM {table} WHERE id = $1 RETURNING id"
     );
-    let row = bind_all(sqlx::query(&sql).bind(source_id).bind(now), set)
-        .fetch_one(&mut **tx)
-        .await?;
+    let row = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(source_id)
+            .bind(now),
+        set,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
     Ok(sqlx::Row::get(&row, 0))
 }
 
@@ -834,7 +846,7 @@ pub async fn compose_project_of_volume(db: &Db, volume_id: i64) -> DbResult<Opti
             None => return Ok(None),
         },
     };
-    let uuid: Option<String> = sqlx::query_scalar(&sql)
+    let uuid: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;

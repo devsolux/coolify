@@ -41,9 +41,9 @@ async fn source_row(state: &AppState, morph: &str, id: i64) -> Result<Option<Val
         GITEA => "gitea_apps",
         _ => return Ok(None),
     };
-    let row: Option<Value> = sqlx::query_scalar(&format!(
+    let row: Option<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s) FROM {table} s WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(state.db.pool())
     .await
@@ -133,9 +133,9 @@ async fn other_sources(
             "COALESCE(access_token, '') <> '' AND COALESCE(refresh_token, '') <> ''",
         ),
     ] {
-        let rows: Vec<Value> = sqlx::query_scalar(&format!(
+        let rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT row_to_json(s) FROM {table} s WHERE (team_id = $1 OR is_system_wide = true) AND is_public = false AND {usable} ORDER BY id"
-        ))
+        )))
         .bind(ctx.team_id)
         .fetch_all(state.db.pool())
         .await
@@ -507,9 +507,9 @@ pub async fn change(
         GITLAB => "gitlab_apps",
         _ => "gitea_apps",
     };
-    let row: Option<Value> = sqlx::query_scalar(&format!(
+    let row: Option<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s) FROM {table} s WHERE (team_id = $1 OR is_system_wide = true) AND id = $2"
-    ))
+    )))
     .bind(ctx.team_id)
     .bind(id)
     .fetch_optional(state.db.pool())

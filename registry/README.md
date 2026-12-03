@@ -19,8 +19,8 @@ Instances fetch `https://raw.githubusercontent.com/devsolux/coolify-rs/main/regi
 version = "1.0.0"
 source = "https://github.com/acme/deploy-stats"          # the publisher owns this repository
 commit = "0123456789abcdef0123456789abcdef01234567"      # the exact commit that was reviewed
-toolchain = "rust 1.99.1"
-builder = "docker.io/library/rust:1.99.1@sha256:<digest>" # pinned by digest
+toolchain = "rust 1.100.1"
+builder = "docker.io/library/rust:1.100.1@sha256:<digest>" # pinned by digest
 sha256 = "<64 hex digits of the component>"
 url = "https://example.com/deploy_stats.wasm"           # HTTPS, answered without a redirect
 

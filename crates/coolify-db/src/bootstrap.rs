@@ -84,7 +84,9 @@ pub async fn create_schema(url: &str) -> Result<(), BootstrapError> {
         tx.rollback().await?;
         return Err(BootstrapError::NotEmpty { relations });
     }
-    sqlx::raw_sql(&schema_sql()).execute(&mut *tx).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(schema_sql()))
+        .execute(&mut *tx)
+        .await?;
     sqlx::raw_sql(MIGRATIONS_SQL).execute(&mut *tx).await?;
     tx.commit().await?;
     conn.close().await.ok();

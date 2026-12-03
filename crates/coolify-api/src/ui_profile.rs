@@ -16,7 +16,7 @@ use chrono::TimeDelta;
 use coolify_compat::{totp, webauthn};
 use coolify_db::{profile as db, team_pages as tp};
 use coolify_jobs::notifications::{self, Mail};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Map, Value, json};
 
 use crate::audit::Meta;
@@ -418,7 +418,7 @@ async fn own_avatar(
 const SSO_EMAIL: &str = "Email addresses managed by SSO cannot be changed in Coolify.";
 
 fn six_digit_code() -> String {
-    format!("{:06}", rand::thread_rng().gen_range(0..=999_999))
+    format!("{:06}", rand::rng().random_range(0..=999_999))
 }
 
 /// `User::requestEmailChange`: the mail is a queued notification, so a failure is not reported.
@@ -1006,7 +1006,7 @@ fn user_handle(state: &AppState, user_id: i64) -> Option<String> {
     let secret = std::env::var("PASSKEYS_USER_HANDLE_SECRET").ok();
     let hex = match secret {
         Some(s) => {
-            use hmac::{Hmac, Mac};
+            use hmac::{Hmac, KeyInit, Mac};
             use sha2::Sha256;
             let mut mac = Hmac::<Sha256>::new_from_slice(s.as_bytes()).ok()?;
             mac.update(format!("users|{user_id}").as_bytes());
@@ -1046,7 +1046,7 @@ async fn passkey_options(
     }
     passkey_throttle(user.id)?;
     let mut challenge = [0u8; 32];
-    rand::thread_rng().fill(&mut challenge);
+    rand::rng().fill(&mut challenge);
     let challenge = webauthn::b64(&challenge);
     let handle = user_handle(&state, user.id).ok_or(ApiError::Internal)?;
     let exclude: Vec<Value> = db::passkeys(&state.db, user.id)

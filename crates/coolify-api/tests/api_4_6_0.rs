@@ -869,9 +869,9 @@ async fn replaced_avatar_touches_updated_at() {
     let updated = |table: &'static str| {
         let pool = h.tdb.db.pool().clone();
         async move {
-            sqlx::query_scalar::<_, chrono::NaiveDateTime>(&format!(
+            sqlx::query_scalar::<_, chrono::NaiveDateTime>(sqlx::AssertSqlSafe(format!(
                 "SELECT updated_at FROM {table} WHERE id = 1"
-            ))
+            )))
             .fetch_one(&pool)
             .await
             .unwrap()
@@ -1008,12 +1008,15 @@ async fn as_bearer(
 }
 
 async fn set_member_access(h: &Harness, project: &str, levels: &str) {
-    sqlx::query(&format!(
-        r#"UPDATE team_user SET access = '[{{"scope":"project","uuid":"{project}","levels":{levels}}}]' WHERE team_id = 1 AND user_id = 2"#
-    ))
-    .execute(h.tdb.db.pool())
-    .await
-    .unwrap();
+    let access = format!(
+        r#"[{{"scope":"project","uuid":{},"levels":{levels}}}]"#,
+        serde_json::Value::from(project)
+    );
+    sqlx::query("UPDATE team_user SET access = $1::json WHERE team_id = 1 AND user_id = 2")
+        .bind(access)
+        .execute(h.tdb.db.pool())
+        .await
+        .unwrap();
 }
 
 /// The v4.6.0 DNS, secret manager, integration token and zone routes under access grants:

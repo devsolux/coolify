@@ -50,9 +50,9 @@ const SETTINGS: &str =
 
 /// `Server::with(['settings'])->get()` over all teams (`ServerManagerJob`).
 pub async fn all(db: &Db) -> DbResult<Vec<ServerRow>> {
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s WHERE s.deleted_at IS NULL"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?;
     rows.iter().map(|(s, st)| row(s, st.as_deref())).collect()
@@ -69,7 +69,7 @@ fn settings_without_patch_check_result(db: &Db) -> String {
         .map(|cols| {
             cols.iter()
                 .filter(|c| *c != "patch_check_result")
-                .map(|c| format!("ss.\"{}\"", c.replace('"', "\"\"")))
+                .map(|c| format!("ss.{}", crate::schema::quote_ident(c)))
                 .collect()
         })
         .unwrap_or_default();
@@ -85,10 +85,10 @@ fn settings_without_patch_check_result(db: &Db) -> String {
 /// `Server::with(['settings' => withoutPatchCheckResult()])->get()` over all teams
 /// (`ScheduledJobManager::getServersForCleanupQuery()`).
 pub async fn all_without_patch_check_result(db: &Db) -> DbResult<Vec<ServerRow>> {
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {} FROM servers s WHERE s.deleted_at IS NULL",
         settings_without_patch_check_result(db)
-    ))
+    )))
     .fetch_all(db.pool())
     .await?;
     rows.iter().map(|(s, st)| row(s, st.as_deref())).collect()
@@ -106,10 +106,10 @@ pub async fn ids(db: &Db) -> DbResult<Vec<i64>> {
 /// `Server::with(['settings' => withoutPatchCheckResult()])->whereKey($ids)->orderBy('id')->get()`
 /// (`ServerManagerJob`, one batch).
 pub async fn batch_without_patch_check_result(db: &Db, ids: &[i64]) -> DbResult<Vec<ServerRow>> {
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {} FROM servers s WHERE s.id = ANY($1) AND s.deleted_at IS NULL ORDER BY s.id",
         settings_without_patch_check_result(db)
-    ))
+    )))
     .bind(ids)
     .fetch_all(db.pool())
     .await?;
@@ -118,9 +118,9 @@ pub async fn batch_without_patch_check_result(db: &Db, ids: &[i64]) -> DbResult<
 
 /// `Server::where('uuid', $uuid)->first()` without a team scope (`SentinelController`).
 pub async fn find_any_team(db: &Db, uuid: &str) -> DbResult<Option<ServerRow>> {
-    let r: Option<(String, Option<String>)> = sqlx::query_as(&format!(
+    let r: Option<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s WHERE s.uuid = $1 AND s.deleted_at IS NULL LIMIT 1"
-    ))
+    )))
     .bind(uuid)
     .fetch_optional(db.pool())
     .await?;
@@ -129,9 +129,9 @@ pub async fn find_any_team(db: &Db, uuid: &str) -> DbResult<Option<ServerRow>> {
 
 /// `Server::whereTeamId($teamId)->get()` (SoftDeletes scope, table order).
 pub async fn list(db: &Db, team_id: TeamId) -> DbResult<Vec<ServerRow>> {
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s WHERE s.team_id = $1 AND s.deleted_at IS NULL"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?;
@@ -140,9 +140,9 @@ pub async fn list(db: &Db, team_id: TeamId) -> DbResult<Vec<ServerRow>> {
 
 /// `Server::ownedByCurrentTeam()`: the team's servers ordered by name.
 pub async fn list_by_name(db: &Db, team_id: TeamId) -> DbResult<Vec<ServerRow>> {
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s WHERE s.team_id = $1 AND s.deleted_at IS NULL ORDER BY s.name"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?;
@@ -151,9 +151,9 @@ pub async fn list_by_name(db: &Db, team_id: TeamId) -> DbResult<Vec<ServerRow>> 
 
 /// `$destination->server` (belongsTo; soft-deleted servers excluded).
 pub async fn find_by_id(db: &Db, id: i64) -> DbResult<Option<ServerRow>> {
-    let r: Option<(String, Option<String>)> = sqlx::query_as(&format!(
+    let r: Option<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s WHERE s.id = $1 AND s.deleted_at IS NULL LIMIT 1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -162,9 +162,9 @@ pub async fn find_by_id(db: &Db, id: i64) -> DbResult<Option<ServerRow>> {
 
 /// `Server::withTrashed()->find($id)`.
 pub async fn find_by_id_with_trashed(db: &Db, id: i64) -> DbResult<Option<ServerRow>> {
-    let r: Option<(String, Option<String>)> = sqlx::query_as(&format!(
+    let r: Option<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s WHERE s.id = $1 LIMIT 1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -182,10 +182,10 @@ pub async fn live_uuids(db: &Db) -> DbResult<Vec<String>> {
 
 /// `Server::whereTeamId($teamId)->whereUuid($uuid)->first()`.
 pub async fn find(db: &Db, team_id: TeamId, uuid: &str) -> DbResult<Option<ServerRow>> {
-    let r: Option<(String, Option<String>)> = sqlx::query_as(&format!(
+    let r: Option<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text, {SETTINGS} FROM servers s \
          WHERE s.team_id = $1 AND s.uuid = $2 AND s.deleted_at IS NULL LIMIT 1"
-    ))
+    )))
     .bind(team_id)
     .bind(uuid)
     .fetch_optional(db.pool())
@@ -388,7 +388,7 @@ pub async fn resource_count(db: &Db, server_id: i64) -> DbResult<i64> {
             .collect::<Vec<_>>()
             .join(" + ")
     );
-    Ok(sqlx::query_scalar(&sql)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(server_id)
         .fetch_one(db.pool())
         .await?)
@@ -419,7 +419,7 @@ pub async fn primary_resource_names(db: &Db, server_id: i64) -> DbResult<Vec<Str
             .collect::<Vec<_>>()
             .join(" UNION ALL ")
     );
-    Ok(sqlx::query_scalar(&sql)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(server_id)
         .fetch_all(db.pool())
         .await?)
@@ -440,7 +440,7 @@ pub async fn additional_applications(
     db: &Db,
     server_id: i64,
 ) -> DbResult<Vec<AdditionalApplication>> {
-    let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT a.id::bigint, a.name::text, \
          COALESCE((SELECT s.name::text FROM standalone_dockers sd JOIN servers s ON s.id = sd.server_id \
                    WHERE a.destination_type = 'App\\Models\\StandaloneDocker' AND sd.id = a.destination_id), \
@@ -449,7 +449,7 @@ pub async fn additional_applications(
          FROM applications a WHERE a.deleted_at IS NULL \
          AND a.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1) \
          AND a.id NOT IN (SELECT id FROM applications WHERE {DESTINATION_MATCH}) ORDER BY a.id"
-    ))
+    )))
     .bind(server_id)
     .fetch_all(db.pool())
     .await?;
@@ -667,9 +667,14 @@ pub async fn update_columns(
         "UPDATE servers SET {}, updated_at = $1 WHERE id = $2",
         set_clause(changes, 3)
     );
-    bind_all(sqlx::query(&sql).bind(now).bind(server_id), changes)
-        .execute(db.pool())
-        .await?;
+    bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(server_id),
+        changes,
+    )
+    .execute(db.pool())
+    .await?;
     forget_ssh_host_key_if_address_changed(db, server_id, address, now).await?;
     Ok(())
 }
@@ -716,9 +721,14 @@ pub async fn update_if_changed(
         "UPDATE {table} SET {}, updated_at = $1 WHERE {key_col} = $2 AND ({changed})",
         set_clause(values, 3)
     );
-    let done = bind_all(sqlx::query(&sql).bind(now).bind(key), values)
-        .execute(db.pool())
-        .await?;
+    let done = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(key),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     forget_ssh_host_key_if_address_changed(db, key, address, now).await?;
     Ok(done.rows_affected() > 0)
 }
@@ -739,9 +749,14 @@ pub async fn update_settings(
     };
     let address = ssh_address_before(db, server_id, values).await?;
     let sql = format!("UPDATE server_settings SET {sets}updated_at = $1 WHERE server_id = $2");
-    bind_all(sqlx::query(&sql).bind(now).bind(server_id), values)
-        .execute(db.pool())
-        .await?;
+    bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(server_id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     forget_ssh_host_key_if_address_changed(db, server_id, address, now).await?;
     Ok(())
 }

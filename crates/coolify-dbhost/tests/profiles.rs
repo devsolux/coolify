@@ -182,7 +182,7 @@ fn the_built_in_profiles_are_the_files() {
             .iter()
             .find(|p| p.id == id)
             .unwrap_or_else(|| panic!("{id} is not built in"));
-        let v: Value = fs::read_to_string(&path).unwrap().parse().unwrap();
+        let v: Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(p.ram_mb, int(&v, "server.ram_mb"));
         assert_eq!(p.cpus, int(&v, "server.vcpu"));
         assert_eq!(p.disk_gb, int(&v, "server.disk_gb"));

@@ -65,17 +65,17 @@ async fn team_of(state: &AppState, owned: &Owned, uuid: &str) -> Option<TeamId> 
                 } else {
                     ""
                 };
-                sqlx::query_scalar(&format!(
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT team_id FROM {table} WHERE uuid = $1{live} LIMIT 1"
-                ))
+                )))
                 .bind(uuid)
                 .fetch_optional(pool)
                 .await
             }
             Owned::GitSource(table) => {
-                sqlx::query_scalar(&format!(
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT team_id FROM {table} WHERE uuid = $1 AND is_system_wide = false LIMIT 1"
-                ))
+                )))
                 .bind(uuid)
                 .fetch_optional(pool)
                 .await

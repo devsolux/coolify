@@ -41,9 +41,9 @@ const COLUMNS: &str = "id, server_id, error_code, error_context, eol, summary, f
 
 /// `$server->hostScan` (`hasOne`).
 pub async fn find(db: &Db, server_id: i64) -> DbResult<Option<ServerHostScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM server_host_scans WHERE server_id = $1 LIMIT 1"
-    ))
+    )))
     .bind(server_id)
     .fetch_optional(db.pool())
     .await?)
@@ -69,7 +69,7 @@ pub async fn save_completed(
     now: NaiveDateTime,
 ) -> DbResult<ServerHostScanRow> {
     db.ensure_writable()?;
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO server_host_scans (server_id, error_code, error_context, eol, summary, findings, \
          findings_truncated, grype_db_built_at, scanned_at, created_at, updated_at) \
          VALUES ($1, NULL, NULL, $2, $3, $4, $5, $6, $7, $8, $8) \
@@ -77,7 +77,7 @@ pub async fn save_completed(
          summary = EXCLUDED.summary, findings = EXCLUDED.findings, findings_truncated = EXCLUDED.findings_truncated, \
          grype_db_built_at = EXCLUDED.grype_db_built_at, scanned_at = EXCLUDED.scanned_at, updated_at = EXCLUDED.updated_at \
          RETURNING {COLUMNS}"
-    ))
+    )))
     .bind(server_id)
     .bind(v.eol.map(sqlx::types::Json))
     .bind(sqlx::types::Json(v.summary))

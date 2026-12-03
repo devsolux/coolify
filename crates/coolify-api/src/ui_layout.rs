@@ -41,7 +41,7 @@ async fn any_notification_enabled(state: &AppState, team_id: i64) -> Result<bool
                 ch.table
             ),
         };
-        let n: i64 = sqlx::query_scalar(&sql)
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(team_id)
             .fetch_one(state.db.pool())
             .await
@@ -96,7 +96,7 @@ fn deployment_select(state: &AppState) -> String {
 }
 
 async fn queue_rows(state: &AppState, sql: String, team: i64) -> Result<Vec<Value>, ApiError> {
-    let rows: Vec<String> = sqlx::query_scalar(&sql)
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team)
         .fetch_all(state.db.pool())
         .await
@@ -273,7 +273,11 @@ fn lower(s: String) -> String {
     s.to_ascii_lowercase()
 }
 
-async fn rows(state: &AppState, sql: &str, team: i64) -> Result<Vec<Value>, ApiError> {
+async fn rows(
+    state: &AppState,
+    sql: impl sqlx::SqlSafeStr,
+    team: i64,
+) -> Result<Vec<Value>, ApiError> {
     let list: Vec<String> = sqlx::query_scalar(sql)
         .bind(team)
         .fetch_all(state.db.pool())
@@ -411,7 +415,7 @@ async fn resources(state: &AppState, team: i64) -> Result<Vec<Value>, ApiError> 
              FROM {table} d JOIN environments e ON e.id = d.environment_id JOIN projects p ON p.id = e.project_id
              WHERE p.team_id = $1 AND d.deleted_at IS NULL ORDER BY d.name"
         );
-        for d in rows(state, &sql, team).await? {
+        for d in rows(state, sqlx::AssertSqlSafe(sql.as_str()), team).await? {
             items.push(json!({
                 "id": d.get("id"),
                 "name": d.get("name"),

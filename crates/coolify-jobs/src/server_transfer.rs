@@ -204,18 +204,18 @@ const REFERENCE_MATCH: &str = "((resource_type = 'App\\Models\\Server' AND resou
 async fn park_dns(conn: &mut PgConnection, server_id: i64) -> Result<Vec<i64>, String> {
     let mut parked = Vec::new();
     for record_id in dns_reference_ids(conn, server_id).await? {
-        let shared: bool = sqlx::query_scalar(&format!(
+        let shared: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS (SELECT 1 FROM managed_dns_record_references WHERE managed_dns_record_id = $1 AND NOT {REFERENCE_MATCH})"
-        ))
+        )))
         .bind(record_id)
         .bind(server_id)
         .fetch_one(&mut *conn)
         .await
         .map_err(db_error)?;
         if shared {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "DELETE FROM managed_dns_record_references WHERE managed_dns_record_id = $1 AND {REFERENCE_MATCH}"
-            ))
+            )))
             .bind(record_id)
             .bind(server_id)
             .execute(&mut *conn)
@@ -242,9 +242,9 @@ async fn park_dns(conn: &mut PgConnection, server_id: i64) -> Result<Vec<i64>, S
 /// is removed here without a provider call.
 pub async fn forget_dns(conn: &mut PgConnection, server_id: i64) -> Result<(), String> {
     for record_id in dns_reference_ids(conn, server_id).await? {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM managed_dns_record_references WHERE managed_dns_record_id = $1 AND {REFERENCE_MATCH}"
-        ))
+        )))
         .bind(record_id)
         .bind(server_id)
         .execute(&mut *conn)

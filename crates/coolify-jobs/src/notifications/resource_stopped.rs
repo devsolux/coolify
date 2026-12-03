@@ -155,7 +155,7 @@ async fn current_status(db: &Db, table: &str, id: i64) -> Result<Option<String>,
     let sql = format!(
         "SELECT x.status::text FROM {table} x WHERE x.id = $1 AND (to_jsonb(x)->>'deleted_at') IS NULL"
     );
-    let row: Option<Option<String>> = sqlx::query_scalar(&sql)
+    let row: Option<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -188,7 +188,7 @@ async fn load(db: &Db, table: &str, id: i64) -> Result<Option<StoppedRow>, sqlx:
          (to_jsonb(x)->>'pull_request_id')::bigint AS pull_request_id \
          FROM {table} x WHERE x.id = $1 AND (to_jsonb(x)->>'deleted_at') IS NULL"
     );
-    sqlx::query_as(&sql)
+    sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await
@@ -220,7 +220,7 @@ async fn parent(
     let sql = format!(
         "SELECT name::text, uuid::text, environment_id FROM {table} WHERE id = $1 AND deleted_at IS NULL"
     );
-    sqlx::query_as(&sql)
+    sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await

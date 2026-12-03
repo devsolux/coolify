@@ -320,17 +320,17 @@ const OAUTH_COLUMNS: &str = "id, provider, enabled, client_id, client_secret, re
 
 /// `OauthSetting::all()`.
 pub async fn oauth_settings(db: &Db) -> DbResult<Vec<OauthRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {OAUTH_COLUMNS} FROM oauth_settings ORDER BY id"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?)
 }
 
 pub async fn oauth_setting(db: &Db, provider: &str) -> DbResult<Option<OauthRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {OAUTH_COLUMNS} FROM oauth_settings WHERE provider = $1"
-    ))
+    )))
     .bind(provider)
     .fetch_optional(db.pool())
     .await?)

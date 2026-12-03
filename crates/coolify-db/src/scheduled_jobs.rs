@@ -88,10 +88,10 @@ pub async fn record_occurrence(
     let created = match delivery {
         None => None,
         Some(d) => Some(
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO scheduled_job_deliveries (uuid, schedule_key, scheduled_for, job_type, resource_id, payload, status, created_at, updated_at) \
                  VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $7) RETURNING {COLUMNS}"
-            ))
+            )))
             .bind(new_public_id())
             .bind(schedule_key)
             .bind(scheduled_for)
@@ -201,9 +201,9 @@ pub async fn skip(db: &Db, uuid: &str, now: NaiveDateTime) -> DbResult<bool> {
 
 /// The query of `publishPending()`.
 pub async fn pending(db: &Db, job_types: &[&str], limit: i64) -> DbResult<Vec<Delivery>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM scheduled_job_deliveries WHERE status = 'pending' AND job_type = ANY($1) ORDER BY id LIMIT $2"
-    ))
+    )))
     .bind(job_types)
     .bind(limit)
     .fetch_all(db.pool())
@@ -217,10 +217,10 @@ pub async fn stale_enqueued(
     before: DateTime<Utc>,
     limit: i64,
 ) -> DbResult<Vec<Delivery>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM scheduled_job_deliveries WHERE status = 'enqueued' AND job_type = ANY($1) \
          AND enqueued_at < $2 ORDER BY id LIMIT $3"
-    ))
+    )))
     .bind(job_types)
     .bind(before)
     .bind(limit)

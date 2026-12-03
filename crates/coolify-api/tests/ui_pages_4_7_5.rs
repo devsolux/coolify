@@ -73,16 +73,17 @@ async fn acme_key(h: &Harness) -> (String, i64, String) {
 async fn the_key_editor_lists_its_uses_without_the_key() {
     let h = Harness::new().await;
     let (uuid, id, _) = acme_key(&h).await;
-    sqlx::raw_sql(&format!(
-        "INSERT INTO servers (id, uuid, name, ip, port, team_id, private_key_id) VALUES (900, 'srv-a', 'alpha', '10.0.0.1', 22, 1, {id}); \
-         INSERT INTO projects (id, uuid, name, team_id, created_at, updated_at) VALUES (800, 'proj', 'Web', 1, now(), now()); \
-         INSERT INTO environments (id, uuid, name, project_id, created_at, updated_at) VALUES (810, 'env', 'production', 800, now(), now()); \
-         INSERT INTO applications (id, uuid, name, environment_id, build_pack, git_branch, git_repository, private_key_id) VALUES \
-           (820, 'app-a', 'shop', 810, 'dockerfile', 'main', 'r', {id});"
-    ))
-    .execute(h.tdb.db.pool())
-    .await
-    .unwrap();
+    for sql in [
+        "INSERT INTO servers (id, uuid, name, ip, port, team_id, private_key_id) VALUES (900, 'srv-a', 'alpha', '10.0.0.1', 22, 1, $1)",
+        "INSERT INTO projects (id, uuid, name, team_id, created_at, updated_at) VALUES (800, 'proj', 'Web', 1, now(), now())",
+        "INSERT INTO environments (id, uuid, name, project_id, created_at, updated_at) VALUES (810, 'env', 'production', 800, now(), now())",
+        "INSERT INTO applications (id, uuid, name, environment_id, build_pack, git_branch, git_repository, private_key_id) VALUES \
+           (820, 'app-a', 'shop', 810, 'dockerfile', 'main', 'r', $1)",
+    ] {
+        let q = sqlx::query(sql);
+        let q = if sql.contains("$1") { q.bind(id) } else { q };
+        q.execute(h.tdb.db.pool()).await.unwrap();
+    }
     let alice = Ui::login(&h, "alice@example.test").await;
 
     let v = alice.get(&format!("/ui/keys/{uuid}")).await;

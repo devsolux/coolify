@@ -31,9 +31,9 @@ fn decode(t: &str) -> DbResult<Record> {
 /// `$resource->scheduled_tasks`: by name.
 pub async fn list(db: &Db, owner: Owner) -> DbResult<Vec<Record>> {
     let (column, id) = owner.column_and_id();
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(t)::text FROM scheduled_tasks t WHERE {column} = $1 ORDER BY name ASC"
-    ))
+    )))
     .bind(id)
     .fetch_all(db.pool())
     .await?;
@@ -43,10 +43,10 @@ pub async fn list(db: &Db, owner: Owner) -> DbResult<Vec<Record>> {
 /// `$resource->scheduled_tasks()->where('uuid', $uuid)->first()`.
 pub async fn find(db: &Db, owner: Owner, uuid: &str) -> DbResult<Option<Record>> {
     let (column, id) = owner.column_and_id();
-    let row: Option<String> = sqlx::query_scalar(&format!(
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(t)::text FROM scheduled_tasks t WHERE {column} = $1 AND uuid = $2 \
          ORDER BY name ASC LIMIT 1"
-    ))
+    )))
     .bind(id)
     .bind(uuid)
     .fetch_optional(db.pool())
@@ -76,10 +76,10 @@ pub async fn create(
 ) -> DbResult<Record> {
     db.ensure_writable()?;
     let (column, id) = owner.column_and_id();
-    let row: String = sqlx::query_scalar(&format!(
+    let row: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "INSERT INTO scheduled_tasks (uuid, name, command, frequency, container, timeout, enabled, team_id, {column}, created_at, updated_at, use_shell) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11) RETURNING row_to_json(scheduled_tasks)::text"
-    ))
+    )))
     .bind(new_public_id())
     .bind(task.name)
     .bind(task.command)
@@ -365,19 +365,21 @@ const CONTEXT: &str = "SELECT t.id, t.uuid, t.name, t.command, t.frequency, t.co
 
 /// `ScheduledTask::where('enabled', true)->orderBy('id')`, with the relations.
 pub async fn enabled(db: &Db) -> DbResult<Vec<TaskContext>> {
-    Ok(
-        sqlx::query_as(&format!("{CONTEXT} WHERE t.enabled = true ORDER BY t.id"))
-            .fetch_all(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONTEXT} WHERE t.enabled = true ORDER BY t.id"
+    )))
+    .fetch_all(db.pool())
+    .await?)
 }
 
 /// `ScheduledTask::find($id)`, with the relations.
 pub async fn context(db: &Db, id: i64) -> DbResult<Option<TaskContext>> {
-    Ok(sqlx::query_as(&format!("{CONTEXT} WHERE t.id = $1"))
-        .bind(id)
-        .fetch_optional(db.pool())
-        .await?)
+    Ok(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{CONTEXT} WHERE t.id = $1")))
+            .bind(id)
+            .fetch_optional(db.pool())
+            .await?,
+    )
 }
 
 /// `$service->applications()->get()` then `$service->databases()->get()`: `(name, status, exclude_from_status)`.
@@ -444,7 +446,7 @@ pub async fn start_execution(
         "INSERT INTO scheduled_task_executions (uuid, scheduled_task_id, started_at, retry_count, created_at, updated_at{column}) \
          VALUES ($1, $2, $3, $4, $3, $3{value}) RETURNING id"
     );
-    let mut query = sqlx::query_scalar(&sql)
+    let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uuid)
         .bind(task_id)
         .bind(started_at)
@@ -548,7 +550,7 @@ pub async fn record_missed_execution(
         "INSERT INTO scheduled_task_executions (uuid, scheduled_task_id, status, message, retry_count, finished_at, created_at, updated_at{column}) \
          VALUES ($1, $2, 'failed', $3, 0, $4, $4, $4{value})"
     );
-    let mut query = sqlx::query(&sql)
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(new_public_id())
         .bind(task_id)
         .bind(message)

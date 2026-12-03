@@ -579,21 +579,23 @@ pub async fn page_sorted(
          AND ($5 = '' OR event LIKE $4 OR description LIKE $4 OR resource_name LIKE $4 OR actor_name LIKE $4{sens})"
     );
     let like = format!("%{}%", filter.search);
-    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM audit_events WHERE {wh}"))
-        .bind(team_id)
-        .bind(&filter.action)
-        .bind(&filter.source)
-        .bind(&like)
-        .bind(&filter.search)
-        .fetch_one(db.pool())
-        .await?;
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM audit_events WHERE {wh}"
+    )))
+    .bind(team_id)
+    .bind(&filter.action)
+    .bind(&filter.source)
+    .bind(&like)
+    .bind(&filter.search)
+    .fetch_one(db.pool())
+    .await?;
     let order = sort.map_or(String::new(), |(c, d)| format!("{c} {d}, "));
     let sql = format!(
         "SELECT row_to_json(r)::text FROM (SELECT {} FROM audit_events WHERE {wh} \
          ORDER BY {order}created_at DESC, id DESC LIMIT $6 OFFSET $7) r",
         columns.join(", ")
     );
-    let rows: Vec<String> = sqlx::query_scalar(&sql)
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team_id)
         .bind(&filter.action)
         .bind(&filter.source)
@@ -626,9 +628,9 @@ pub async fn distinct_values(
     } else {
         "team_id = $1"
     };
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT {column} FROM audit_events WHERE {team} ORDER BY {column}"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?)

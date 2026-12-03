@@ -93,11 +93,11 @@ pub async fn find_starrable(
             .fetch_optional(db.pool())
             .await?
         } else {
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT r.id, r.environment_id FROM {table} r \
                  JOIN environments e ON e.id = r.environment_id JOIN projects p ON p.id = e.project_id \
                  WHERE r.uuid = $1 AND p.team_id = $2 AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1"
-            ))
+            )))
             .bind(uuid)
             .bind(team_id)
             .fetch_optional(db.pool())
@@ -310,13 +310,13 @@ pub async fn starred(db: &Db, user_id: i64) -> DbResult<Vec<StarredResource>> {
             }));
             continue;
         }
-        let rows: Vec<ResourceStar> = sqlx::query_as(&format!(
+        let rows: Vec<ResourceStar> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT st.id, st.position, st.starrable_id, r.uuid::text, r.name::text, p.team_id, \
                     r.environment_id, e.uuid::text, e.name::text, p.uuid::text, p.name::text \
              FROM stars st JOIN {table} r ON r.id = st.starrable_id \
              JOIN environments e ON e.id = r.environment_id JOIN projects p ON p.id = e.project_id \
              WHERE st.user_id = $1 AND st.starrable_type = $2 AND r.deleted_at IS NULL"
-        ))
+        )))
         .bind(user_id)
         .bind(morph)
         .fetch_all(db.pool())

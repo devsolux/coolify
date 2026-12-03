@@ -54,10 +54,10 @@ pub async fn check(db: &Db) -> Result<Report, PluginError> {
     for (table, column, allowed) in CLOSED_COLUMNS {
         let allowed: Vec<String> = allowed.iter().map(|s| (*s).to_owned()).collect();
         // Names come from the constant above, never from input.
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT id, {column}::text AS value FROM public.{table} \
              WHERE {column} IS NOT NULL AND NOT ({column}::text = ANY($1)) ORDER BY id"
-        ))
+        )))
         .bind(&allowed)
         .fetch_all(db.pool())
         .await?;

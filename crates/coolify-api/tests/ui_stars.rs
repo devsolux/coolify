@@ -95,7 +95,10 @@ INSERT INTO standalone_postgresqls (id, uuid, name, postgres_password, environme
 "#;
 
 async fn exec(h: &Harness, sql: &str) {
-    sqlx::raw_sql(sql).execute(h.tdb.db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(h.tdb.db.pool())
+        .await
+        .unwrap();
 }
 
 async fn star_rows(h: &Harness) -> Vec<(i64, String, i64, i32)> {

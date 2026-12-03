@@ -260,9 +260,9 @@ async fn validate_server(state: &AppState, ctx: &AuthCtx, meta: &Meta, s: Server
         let db = state.db.pool().clone();
         let now = state.now();
         async move {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE server_settings SET {col} = $1, updated_at = $2 WHERE server_id = $3"
-            ))
+            )))
             .bind(on)
             .bind(now)
             .bind(id)

@@ -61,12 +61,12 @@ const CONNECTION_SELECT: &str = "SELECT v.id, v.uuid, v.name, v.mount_path, v.ho
 
 /// `$database->connectedVolumes()->with('resource')->orderBy('id')->get()`.
 pub async fn sqlite_connections(db: &Db, sqlite_id: i64) -> DbResult<Vec<SqliteConnection>> {
-    Ok(
-        sqlx::query_as(&format!("{CONNECTION_SELECT} ORDER BY v.id"))
-            .bind(sqlite_id)
-            .fetch_all(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONNECTION_SELECT} ORDER BY v.id"
+    )))
+    .bind(sqlite_id)
+    .fetch_all(db.pool())
+    .await?)
 }
 
 pub async fn sqlite_connection(
@@ -74,13 +74,13 @@ pub async fn sqlite_connection(
     sqlite_id: i64,
     volume_id: i64,
 ) -> DbResult<Option<SqliteConnection>> {
-    Ok(
-        sqlx::query_as(&format!("{CONNECTION_SELECT} AND v.id = $2"))
-            .bind(sqlite_id)
-            .bind(volume_id)
-            .fetch_optional(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONNECTION_SELECT} AND v.id = $2"
+    )))
+    .bind(sqlite_id)
+    .bind(volume_id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 /// An application a SQLite database can be mounted into.

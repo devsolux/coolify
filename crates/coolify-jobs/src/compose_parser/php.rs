@@ -4,7 +4,7 @@
 //! `Str::password`.
 
 use coolify_compat::yaml::{Key, PhpValue};
-use rand::Rng;
+use rand::RngExt;
 
 /// An ordered PHP array.
 pub type Arr = Vec<(Key, PhpValue)>;
@@ -341,9 +341,9 @@ pub fn html_escape(s: &str) -> String {
 /// `Str::random($length)`.
 pub fn str_random(length: usize) -> String {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..length)
-        .map(|_| char::from(ALPHABET[rng.gen_range(0..ALPHABET.len())]))
+        .map(|_| char::from(ALPHABET[rng.random_range(0..ALPHABET.len())]))
         .collect()
 }
 
@@ -358,11 +358,14 @@ pub fn str_password(length: usize, symbols: bool) -> String {
     if symbols {
         sets.push(&symbol_set);
     }
-    let mut rng = rand::thread_rng();
-    let mut out: Vec<char> = sets.iter().map(|s| s[rng.gen_range(0..s.len())]).collect();
+    let mut rng = rand::rng();
+    let mut out: Vec<char> = sets
+        .iter()
+        .map(|s| s[rng.random_range(0..s.len())])
+        .collect();
     let all: Vec<char> = sets.iter().flat_map(|s| s.iter().copied()).collect();
     for _ in 0..length.saturating_sub(out.len()) {
-        out.push(all[rng.gen_range(0..all.len())]);
+        out.push(all[rng.random_range(0..all.len())]);
     }
     out.shuffle(&mut rng);
     out.into_iter().collect()
@@ -370,17 +373,17 @@ pub fn str_password(length: usize, symbols: bool) -> String {
 
 /// `bin2hex(random_bytes($n))`.
 pub fn random_hex(bytes: usize) -> String {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..bytes)
-        .map(|_| format!("{:02x}", rng.r#gen::<u8>()))
+        .map(|_| format!("{:02x}", rng.random::<u8>()))
         .collect()
 }
 
 /// `base64_encode(random_bytes($n))`.
 pub fn random_base64(bytes: usize) -> String {
     use base64::Engine as _;
-    let mut rng = rand::thread_rng();
-    let data: Vec<u8> = (0..bytes).map(|_| rng.r#gen::<u8>()).collect();
+    let mut rng = rand::rng();
+    let data: Vec<u8> = (0..bytes).map(|_| rng.random::<u8>()).collect();
     base64::engine::general_purpose::STANDARD.encode(data)
 }
 

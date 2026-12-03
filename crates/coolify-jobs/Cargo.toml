@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]
@@ -18,13 +19,13 @@ coolify-dbhost-control.workspace = true
 coolify-domain.workspace = true
 coolify-remote.workspace = true
 fancy-regex.workspace = true
+hex.workspace = true
 hmac.workspace = true
 p256.workspace = true
 p384.workspace = true
 p521.workspace = true
 lettre.workspace = true
 pulldown-cmark.workspace = true
-rand_core.workspace = true
 sha1.workspace = true
 sqlx.workspace = true
 md-5.workspace = true

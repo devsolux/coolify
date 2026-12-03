@@ -17,7 +17,7 @@ use axum::{Extension, Json, Router};
 use coolify_db::access as acc;
 use coolify_domain::TeamId;
 use coolify_domain::grants::{AccessLevel, AccessScope, Grant};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Map, Value, json};
 
 use crate::audit::Meta;
@@ -177,10 +177,10 @@ async fn scope_options(state: &AppState, team_id: TeamId) -> Result<Vec<Value>, 
     let env_ids: Vec<i64> = environments.iter().map(|e| e.0).collect();
     let mut resources: Vec<(String, String)> = Vec::new();
     for table in acc::RESOURCE_TABLES {
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT uuid, name, environment_id FROM {table} \
              WHERE deleted_at IS NULL AND environment_id = ANY($1)"
-        ))
+        )))
         .bind(&env_ids)
         .fetch_all(db.pool())
         .await
@@ -240,8 +240,8 @@ pub(crate) async fn valid_targets(
 }
 
 fn random_key() -> String {
-    rand::thread_rng()
-        .sample_iter(&rand::distributions::Alphanumeric)
+    rand::rng()
+        .sample_iter(&rand::distr::Alphanumeric)
         .take(10)
         .map(char::from)
         .collect()

@@ -118,7 +118,7 @@ pub async fn connectable(db: &Db, team_id: i64, tag_id: i64) -> DbResult<Vec<Con
         union.join(" UNION ALL ")
     );
     type Row = (i64, String, String, String, String, String, bool);
-    let rows: Vec<Row> = sqlx::query_as(&sql)
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team_id)
         .bind(tag_id)
         .fetch_all(db.pool())
@@ -206,7 +206,7 @@ pub async fn resource_variables(db: &Db, team_id: i64) -> DbResult<Vec<ResourceV
          WHERE p.team_id = $1 ORDER BY v.key",
         union.join(" UNION ALL ")
     );
-    Ok(sqlx::query_as(&sql)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team_id)
         .fetch_all(db.pool())
         .await?)

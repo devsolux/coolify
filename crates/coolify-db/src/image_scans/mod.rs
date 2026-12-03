@@ -260,10 +260,10 @@ pub async fn find_owner(db: &Db, morph: &str, id: i64) -> DbResult<Option<ScanOw
     let Some((table, morph)) = resource_table(morph) else {
         return Ok(None);
     };
-    let row: Option<OwnerTuple> = sqlx::query_as(&format!(
+    let row: Option<OwnerTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} WHERE t.id = $1 AND t.deleted_at IS NULL",
         owner_select(table)
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -276,10 +276,10 @@ async fn find_owner_by_uuid_in(
     morph: &'static str,
     uuid: &str,
 ) -> DbResult<Option<ScanOwner>> {
-    let row: Option<OwnerTuple> = sqlx::query_as(&format!(
+    let row: Option<OwnerTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} WHERE t.uuid = $1 AND t.deleted_at IS NULL LIMIT 1",
         owner_select(table)
-    ))
+    )))
     .bind(uuid)
     .fetch_optional(db.pool())
     .await?;
@@ -319,10 +319,10 @@ pub async fn service_owners(db: &Db, service_id: i64) -> DbResult<Vec<ScanOwner>
         ("service_applications", SERVICE_APPLICATION_MORPH),
         ("service_databases", SERVICE_DATABASE_MORPH),
     ] {
-        let rows: Vec<OwnerTuple> = sqlx::query_as(&format!(
+        let rows: Vec<OwnerTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{} WHERE t.service_id = $1 AND t.deleted_at IS NULL",
             owner_select(table)
-        ))
+        )))
         .bind(service_id)
         .fetch_all(db.pool())
         .await?;
@@ -363,10 +363,10 @@ pub async fn owners_on_server(db: &Db, server_id: i64) -> DbResult<Vec<ScanOwner
     let mut out = Vec::new();
     for (table, morph) in tables {
         let select = owner_select(table);
-        let rows: Vec<OwnerTuple> = sqlx::query_as(&format!(
+        let rows: Vec<OwnerTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT * FROM ({select} WHERE t.deleted_at IS NULL) o(record, team_id, server_id, service_id, settings) \
              WHERE o.server_id = $1"
-        ))
+        )))
         .bind(server_id)
         .fetch_all(db.pool())
         .await?;
@@ -636,18 +636,18 @@ fn bind_scan_values<'q>(
 }
 
 pub async fn find_scan(db: &Db, id: i64) -> DbResult<Option<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS} FROM image_scans WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)
 }
 
 pub async fn find_scan_by_uuid(db: &Db, uuid: &str) -> DbResult<Option<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS} FROM image_scans WHERE uuid = $1 LIMIT 1"
-    ))
+    )))
     .bind(uuid)
     .fetch_optional(db.pool())
     .await?)
@@ -660,9 +660,9 @@ pub async fn find_scan_of_image(
     resource_id: i64,
     image_id: &str,
 ) -> DbResult<Option<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS} FROM image_scans WHERE resource_type = $1 AND resource_id = $2 AND image_id = $3 LIMIT 1"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .bind(image_id)
@@ -676,9 +676,9 @@ pub async fn scans_of_resource(
     resource_type: &str,
     resource_id: i64,
 ) -> DbResult<Vec<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS} FROM image_scans WHERE resource_type = $1 AND resource_id = $2"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .fetch_all(db.pool())
@@ -687,9 +687,9 @@ pub async fn scans_of_resource(
 
 /// Every scan row of a server, without `findings` and `candidates`.
 pub async fn scans_on_server(db: &Db, server_id: i64) -> DbResult<Vec<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS_LIGHT} FROM image_scans WHERE server_id = $1"
-    ))
+    )))
     .bind(server_id)
     .fetch_all(db.pool())
     .await?)
@@ -728,7 +728,7 @@ pub async fn first_or_create_scan(
          VALUES ($1, $2, $3, $4, $5, $5{params}) \
          ON CONFLICT (resource_type, resource_id, image_id) DO NOTHING RETURNING {SCAN_COLUMNS}"
     );
-    let query = sqlx::query_as::<_, ImageScanRow>(&sql)
+    let query = sqlx::query_as::<_, ImageScanRow>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(new_public_id())
         .bind(resource_type)
         .bind(resource_id)
@@ -766,7 +766,9 @@ pub async fn update_scan(
     let sql = format!(
         "UPDATE image_scans SET {sets}updated_at = $2 WHERE id = $1 RETURNING {SCAN_COLUMNS}"
     );
-    let query = sqlx::query_as::<_, ImageScanRow>(&sql).bind(id).bind(now);
+    let query = sqlx::query_as::<_, ImageScanRow>(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(id)
+        .bind(now);
     Ok(bind_scan_values(query, values)
         .fetch_optional(db.pool())
         .await?)
@@ -816,9 +818,9 @@ pub async fn current_for(
     resource_id: i64,
 ) -> DbResult<Vec<ImageScanRow>> {
     let columns = prefixed(SCAN_COLUMNS);
-    let latest: Option<ImageScanRow> = sqlx::query_as(&format!(
+    let latest: Option<ImageScanRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {columns} FROM image_scans s WHERE s.resource_type = $1 AND s.resource_id = $2 AND {CURRENT_FILTER} {LATEST_FIRST} LIMIT 1"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .fetch_optional(db.pool())
@@ -829,10 +831,10 @@ pub async fn current_for(
     let Some(deployment_id) = latest.deployment_queue_id else {
         return Ok(vec![latest]);
     };
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {columns} FROM image_scans s WHERE s.resource_type = $1 AND s.resource_id = $2 AND {CURRENT_FILTER} \
          AND s.deployment_queue_id = $3 ORDER BY s.scanned_at DESC, s.id DESC"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .bind(deployment_id)
@@ -848,11 +850,11 @@ pub async fn current_scan_ids(db: &Db, owners: &[(String, i64)]) -> DbResult<Vec
     }
     let types: Vec<String> = owners.iter().map(|(t, _)| t.clone()).collect();
     let ids: Vec<i64> = owners.iter().map(|(_, id)| *id).collect();
-    let rows: Vec<(i64, String, i64, Option<i64>)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String, i64, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.id, s.resource_type, s.resource_id, s.deployment_queue_id FROM image_scans s \
          WHERE {CURRENT_FILTER} AND (s.resource_type, s.resource_id) IN \
          (SELECT * FROM unnest($1::text[], $2::bigint[])) {LATEST_FIRST}"
-    ))
+    )))
     .bind(&types)
     .bind(&ids)
     .fetch_all(db.pool())
@@ -884,9 +886,9 @@ pub async fn scans_by_ids(db: &Db, ids: &[i64], light: bool) -> DbResult<Vec<Ima
     } else {
         SCAN_COLUMNS
     };
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {columns} FROM image_scans WHERE id = ANY($1) ORDER BY scanned_at DESC, id DESC"
-    ))
+    )))
     .bind(ids)
     .fetch_all(db.pool())
     .await?)
@@ -898,9 +900,9 @@ pub async fn deployment_scan_rows(db: &Db, deployment_ids: &[i64]) -> DbResult<V
     if deployment_ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS_LIGHT} FROM image_scans WHERE resource_type = $1 AND deployment_queue_id = ANY($2)"
-    ))
+    )))
     .bind(APPLICATION_MORPH)
     .bind(deployment_ids)
     .fetch_all(db.pool())
@@ -1018,9 +1020,9 @@ const SBOM_COLUMNS: &str =
     "id, server_id, image_id, platform, packages, packages_truncated, last_used_at";
 
 pub async fn find_sbom(db: &Db, server_id: i64, image_id: &str) -> DbResult<Option<ImageSbomRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SBOM_COLUMNS} FROM image_sboms WHERE server_id = $1 AND image_id = $2 LIMIT 1"
-    ))
+    )))
     .bind(server_id)
     .bind(image_id)
     .fetch_optional(db.pool())
@@ -1028,9 +1030,9 @@ pub async fn find_sbom(db: &Db, server_id: i64, image_id: &str) -> DbResult<Opti
 }
 
 pub async fn find_sbom_by_id(db: &Db, id: i64) -> DbResult<Option<ImageSbomRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SBOM_COLUMNS} FROM image_sboms WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)
@@ -1065,13 +1067,13 @@ pub async fn create_sbom(
     v: &SbomValues<'_>,
 ) -> DbResult<ImageSbomRow> {
     db.ensure_writable()?;
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO image_sboms (server_id, image_id, platform, packages, packages_truncated, last_used_at) \
          VALUES ($1, $2, $3, $4, $5, $6) \
          ON CONFLICT (server_id, image_id) DO UPDATE SET platform = EXCLUDED.platform, packages = EXCLUDED.packages, \
          packages_truncated = EXCLUDED.packages_truncated, last_used_at = EXCLUDED.last_used_at \
          RETURNING {SBOM_COLUMNS}"
-    ))
+    )))
     .bind(server_id)
     .bind(image_id)
     .bind(v.platform)
@@ -1085,10 +1087,10 @@ pub async fn create_sbom(
 /// `$sbom->forceFill($values)->save()` after its file was created once more.
 pub async fn update_sbom(db: &Db, id: i64, v: &SbomValues<'_>) -> DbResult<Option<ImageSbomRow>> {
     db.ensure_writable()?;
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE image_sboms SET platform = $2, packages = $3, packages_truncated = $4, last_used_at = $5 \
          WHERE id = $1 RETURNING {SBOM_COLUMNS}"
-    ))
+    )))
     .bind(id)
     .bind(v.platform)
     .bind(sqlx::types::Json(v.packages))
@@ -1146,9 +1148,9 @@ const POLICY_COLUMNS: &str = "id, uuid, scope_type, scope_id, gate_mode, on_scan
 
 /// `ImageScanPolicyResolver::instanceRow()`.
 pub async fn instance_policy(db: &Db) -> DbResult<Option<ImageScanPolicyRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {POLICY_COLUMNS} FROM image_scan_policies WHERE scope_type IS NULL ORDER BY id LIMIT 1"
-    ))
+    )))
     .fetch_optional(db.pool())
     .await?)
 }
@@ -1159,9 +1161,9 @@ pub async fn scope_policy(
     scope_type: &str,
     scope_id: i64,
 ) -> DbResult<Option<ImageScanPolicyRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {POLICY_COLUMNS} FROM image_scan_policies WHERE scope_type = $1 AND scope_id = $2 LIMIT 1"
-    ))
+    )))
     .bind(scope_type)
     .bind(scope_id)
     .fetch_optional(db.pool())
@@ -1178,10 +1180,10 @@ pub async fn scope_policies(
     }
     let types: Vec<String> = scopes.iter().map(|(t, _)| t.clone()).collect();
     let ids: Vec<i64> = scopes.iter().map(|(_, id)| *id).collect();
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {POLICY_COLUMNS} FROM image_scan_policies WHERE (scope_type, scope_id) IN \
          (SELECT * FROM unnest($1::text[], $2::bigint[]))"
-    ))
+    )))
     .bind(&types)
     .bind(&ids)
     .fetch_all(db.pool())
@@ -1205,10 +1207,10 @@ pub async fn save_policy(
     };
     let row = match existing {
         Some(row) => {
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "UPDATE image_scan_policies SET gate_mode = $2, on_scan_error = $3, count_medium = $4, updated_at = $5 \
                  WHERE id = $1 RETURNING {POLICY_COLUMNS}"
-            ))
+            )))
             .bind(row.id)
             .bind(gate_mode)
             .bind(on_scan_error)
@@ -1218,10 +1220,10 @@ pub async fn save_policy(
             .await?
         }
         None => {
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO image_scan_policies (uuid, scope_type, scope_id, gate_mode, on_scan_error, count_medium, created_at, updated_at) \
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING {POLICY_COLUMNS}"
-            ))
+            )))
             .bind(new_public_id())
             .bind(scope.map(|(t, _)| t))
             .bind(scope.map(|(_, id)| id))
@@ -1270,11 +1272,11 @@ pub async fn active_ignores_for(
     resource_id: i64,
     now: NaiveDateTime,
 ) -> DbResult<Vec<ImageScanIgnoreRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {IGNORE_COLUMNS} FROM image_scan_ignores \
          WHERE (expires_at IS NULL OR expires_at > $4) AND team_id = $1 \
          AND (resource_type IS NULL OR (resource_type = $2 AND resource_id = $3))"
-    ))
+    )))
     .bind(team_id)
     .bind(resource_type)
     .bind(resource_id)
@@ -1289,10 +1291,10 @@ pub async fn active_ignores_of_team(
     team_id: i64,
     now: NaiveDateTime,
 ) -> DbResult<Vec<ImageScanIgnoreRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {IGNORE_COLUMNS} FROM image_scan_ignores \
          WHERE (expires_at IS NULL OR expires_at > $2) AND team_id = $1"
-    ))
+    )))
     .bind(team_id)
     .bind(now)
     .fetch_all(db.pool())
@@ -1301,9 +1303,9 @@ pub async fn active_ignores_of_team(
 
 /// Every ignore of a team, also the ended ones, in insertion order.
 pub async fn ignores_of_team(db: &Db, team_id: i64) -> DbResult<Vec<ImageScanIgnoreRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {IGNORE_COLUMNS} FROM image_scan_ignores WHERE team_id = $1 ORDER BY id"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?)
@@ -1314,9 +1316,9 @@ pub async fn find_ignore(
     team_id: i64,
     uuid: &str,
 ) -> DbResult<Option<ImageScanIgnoreRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {IGNORE_COLUMNS} FROM image_scan_ignores WHERE team_id = $1 AND uuid = $2 LIMIT 1"
-    ))
+    )))
     .bind(team_id)
     .bind(uuid)
     .fetch_optional(db.pool())
@@ -1343,11 +1345,11 @@ pub async fn create_ignore(
     now: NaiveDateTime,
 ) -> DbResult<ImageScanIgnoreRow> {
     db.ensure_writable()?;
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO image_scan_ignores (uuid, team_id, resource_type, resource_id, vulnerability_id, package, reason, \
          expires_at, created_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) \
          RETURNING {IGNORE_COLUMNS}"
-    ))
+    )))
     .bind(new_public_id())
     .bind(n.team_id)
     .bind(n.resource.map(|(t, _)| t))

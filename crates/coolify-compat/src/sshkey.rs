@@ -41,12 +41,12 @@ pub enum KeyKind {
 /// `generateSSHKey()`: Ed25519 in OpenSSH format, RSA in PKCS#1 PEM. RSA keys get 4096 bits
 /// (v4.7): GitHub rejects new RSA SSH keys smaller than 3072 bits.
 pub fn generate(kind: KeyKind) -> Option<String> {
-    let mut rng = rand::rngs::OsRng;
+    let mut rng = rand::rngs::SysRng;
     match kind {
         KeyKind::Ed25519 => {
-            use rand::RngCore as _;
+            use rand::TryRng as _;
             let mut seed = Zeroizing::new([0u8; 32]);
-            rng.fill_bytes(&mut *seed);
+            rng.try_fill_bytes(&mut *seed).ok()?;
             let keypair = Ed25519Keypair {
                 public: Ed25519PublicKey(ed25519_public_key(&seed)),
                 private: Ed25519PrivateKey::from_bytes(&seed),
@@ -58,7 +58,7 @@ pub fn generate(kind: KeyKind) -> Option<String> {
         }
         KeyKind::Rsa | KeyKind::Rsa4096 => {
             use rsa::pkcs1::EncodeRsaPrivateKey;
-            rsa::RsaPrivateKey::new(&mut rng, 4096)
+            rsa::PrivateKey::new(&mut rng, 4096)
                 .ok()?
                 .to_pkcs1_pem(rsa::pkcs8::LineEnding::LF)
                 .ok()
@@ -94,9 +94,9 @@ fn key_data(private_key: &str) -> Option<KeyData> {
         }
         Some(parsed.public_key().key_data().clone())
     } else if key.contains("BEGIN RSA PRIVATE KEY") {
-        rsa_key_data(&rsa::RsaPrivateKey::from_pkcs1_pem(key).ok()?)
+        rsa_key_data(&rsa::PrivateKey::from_pkcs1_pem(key).ok()?)
     } else if key.contains("BEGIN PRIVATE KEY") {
-        rsa_key_data(&rsa::RsaPrivateKey::from_pkcs8_pem(key).ok()?)
+        rsa_key_data(&rsa::PrivateKey::from_pkcs8_pem(key).ok()?)
     } else {
         None
     }
@@ -199,10 +199,10 @@ pub fn inspect(private_key: &str) -> Option<KeyInfo> {
     })
 }
 
-fn rsa_key_data(key: &rsa::RsaPrivateKey) -> Option<KeyData> {
+fn rsa_key_data(key: &rsa::PrivateKey) -> Option<KeyData> {
     key.validate().ok()?;
-    let e = Mpint::from_positive_bytes(&key.e().to_bytes_be()).ok()?;
-    let n = Mpint::from_positive_bytes(&key.n().to_bytes_be()).ok()?;
+    let e = Mpint::from_positive_bytes(&key.e_bytes()).ok()?;
+    let n = Mpint::from_positive_bytes(&key.n_bytes()).ok()?;
     Some(KeyData::Rsa(RsaPublicKey { e, n }))
 }
 
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn short_rsa_keys_are_refused_only_in_strict_mode() {
         use rsa::pkcs1::EncodeRsaPrivateKey;
-        let short = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, 1024)
+        let short = rsa::PrivateKey::new(&mut rand::rngs::SysRng, 1024)
             .expect("generate")
             .to_pkcs1_pem(rsa::pkcs8::LineEnding::LF)
             .expect("pem")

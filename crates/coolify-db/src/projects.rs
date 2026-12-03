@@ -176,10 +176,10 @@ pub async fn find_environment(
     name_or_uuid: &str,
 ) -> DbResult<Option<EnvironmentRef>> {
     for column in ["name", "uuid"] {
-        let env: Option<EnvironmentRef> = sqlx::query_as(&format!(
+        let env: Option<EnvironmentRef> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, uuid, project_id, name, description FROM environments \
              WHERE project_id = $1 AND {column} = $2 LIMIT 1"
-        ))
+        )))
         .bind(project_id)
         .bind(name_or_uuid)
         .fetch_optional(db.pool())
@@ -211,9 +211,9 @@ pub async fn environment_name_taken(
 async fn count_resources(db: &Db, scope_sql: &str, id: i64) -> DbResult<i64> {
     let mut total = 0i64;
     for table in RESOURCE_TABLES {
-        let n: i64 = sqlx::query_scalar(&format!(
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM {table} WHERE deleted_at IS NULL AND environment_id IN ({scope_sql})"
-        ))
+        )))
         .bind(id)
         .fetch_one(db.pool())
         .await?;

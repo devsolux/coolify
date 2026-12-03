@@ -52,7 +52,10 @@ impl Ui<'_> {
 }
 
 async fn exec(h: &Harness, sql: &str) {
-    sqlx::raw_sql(sql).execute(h.tdb.db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(h.tdb.db.pool())
+        .await
+        .unwrap();
 }
 
 async fn schema_exists(h: &Harness) -> bool {

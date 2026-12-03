@@ -137,7 +137,7 @@ impl Registry {
                 command: "cargo build --release --locked --target wasm32-wasip2".into(),
                 artifact: "target/wasm32-wasip2/release/deploy_stats.wasm".into(),
             },
-            sha256: format!("{:x}", Sha256::digest(component())),
+            sha256: hex::encode(Sha256::digest(component())),
             url: self.url(&path),
             yanked: false,
             manifest: json!({

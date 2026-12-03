@@ -87,10 +87,10 @@ fn job(row: &PgRow) -> Result<Job, sqlx::Error> {
 }
 
 pub async fn insert(db: &Db, new: &NewJob<'_>) -> Result<Job, sqlx::Error> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO coolify_rs_dbhosts.jobs (id, server_id, team_id, user_id, action, summary, state) \
          VALUES ($1, $2, $3, $4, $5, $6, 'queued') RETURNING {COLUMNS}"
-    ))
+    )))
     .bind(new.id)
     .bind(new.server_id)
     .bind(new.team_id)
@@ -103,9 +103,9 @@ pub async fn insert(db: &Db, new: &NewJob<'_>) -> Result<Job, sqlx::Error> {
 }
 
 pub async fn find(db: &Db, id: &str) -> Result<Option<Job>, sqlx::Error> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM coolify_rs_dbhosts.jobs WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?
@@ -121,10 +121,10 @@ pub async fn list(
     page: i64,
     per_page: i64,
 ) -> Result<(Vec<Job>, i64), sqlx::Error> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM coolify_rs_dbhosts.jobs WHERE server_id = $1 \
          ORDER BY created_at DESC, id LIMIT $2 OFFSET $3"
-    ))
+    )))
     .bind(server_id)
     .bind(per_page)
     .bind(page.saturating_sub(1).saturating_mul(per_page))
@@ -140,10 +140,10 @@ pub async fn list(
 
 /// Every task that has not ended, oldest first.
 pub async fn unfinished(db: &Db) -> Result<Vec<Job>, sqlx::Error> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM coolify_rs_dbhosts.jobs \
          WHERE state NOT IN ('succeeded', 'failed') ORDER BY created_at, id"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?
     .iter()
@@ -355,9 +355,9 @@ fn host(row: &PgRow) -> Result<Host, sqlx::Error> {
 
 /// A team's database hosts, oldest first.
 pub async fn hosts(db: &Db, team_id: i64) -> Result<Vec<Host>, sqlx::Error> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {HOST_COLUMNS} FROM coolify_rs_dbhosts.hosts WHERE team_id = $1 ORDER BY created_at, id"
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?
@@ -368,9 +368,9 @@ pub async fn hosts(db: &Db, team_id: i64) -> Result<Vec<Host>, sqlx::Error> {
 
 /// The database host on a server.
 pub async fn host_for_server(db: &Db, server_id: i64) -> Result<Option<Host>, sqlx::Error> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {HOST_COLUMNS} FROM coolify_rs_dbhosts.hosts WHERE server_id = $1"
-    ))
+    )))
     .bind(server_id)
     .fetch_optional(db.pool())
     .await?
@@ -407,14 +407,14 @@ pub async fn begin_recovery(
     team_id: i64,
     user_id: Option<i64>,
 ) -> Result<Option<Host>, sqlx::Error> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO coolify_rs_dbhosts.hosts (uuid, server_id, team_id, state, engines, enrolled_by) \
          VALUES ($1, $2, $3, 'recovering', '{{}}', $4) \
          ON CONFLICT (server_id) DO UPDATE SET state = 'recovering', enrolled_by = EXCLUDED.enrolled_by, \
          updated_at = now() \
          WHERE coolify_rs_dbhosts.hosts.state = 'error' AND coolify_rs_dbhosts.hosts.team_id = EXCLUDED.team_id \
          RETURNING {HOST_COLUMNS}"
-    ))
+    )))
     .bind(uuid)
     .bind(server_id)
     .bind(team_id)
@@ -451,14 +451,14 @@ pub async fn begin_enrollment(
     user_id: Option<i64>,
     engines: &Value,
 ) -> Result<Option<Host>, sqlx::Error> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO coolify_rs_dbhosts.hosts (uuid, server_id, team_id, state, engines, enrolled_by) \
          VALUES ($1, $2, $3, 'enrolling', $4, $5) \
          ON CONFLICT (server_id) DO UPDATE SET state = 'enrolling', engines = EXCLUDED.engines, \
          enrolled_by = EXCLUDED.enrolled_by, updated_at = now() \
          WHERE coolify_rs_dbhosts.hosts.state = 'error' AND coolify_rs_dbhosts.hosts.team_id = EXCLUDED.team_id \
          RETURNING {HOST_COLUMNS}"
-    ))
+    )))
     .bind(uuid)
     .bind(server_id)
     .bind(team_id)

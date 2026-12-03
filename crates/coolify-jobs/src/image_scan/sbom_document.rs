@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use chrono::NaiveDateTime;
-use rand::RngCore;
+use rand::Rng;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -19,7 +19,7 @@ static PLAIN_LICENSE: LazyLock<Regex> =
 /// `Str::uuid()`: a random (version 4) UUID.
 pub fn uuid_v4() -> String {
     let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

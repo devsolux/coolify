@@ -21,14 +21,14 @@ pub async fn destination_resources(
     destination_id: i64,
     destination_class: &str,
 ) -> DbResult<Vec<DestinationResource>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT r.uuid, r.name, p.name AS project_name, p.uuid AS project_uuid, \
                 e.name AS environment_name, e.uuid AS environment_uuid \
            FROM {table} r \
            LEFT JOIN environments e ON e.id = r.environment_id \
            LEFT JOIN projects p ON p.id = e.project_id \
           WHERE r.destination_id = $1 AND r.destination_type = $2 AND r.deleted_at IS NULL"
-    ))
+    )))
     .bind(destination_id)
     .bind(destination_class)
     .fetch_all(db.pool())
@@ -36,7 +36,7 @@ pub async fn destination_resources(
 }
 
 /// Rows of a `SELECT row_to_json(t)::text ... $1` query, for tables without a model module.
-pub async fn json_rows(db: &Db, sql: &str, bind: i64) -> DbResult<Vec<Record>> {
+pub async fn json_rows(db: &Db, sql: impl sqlx::SqlSafeStr, bind: i64) -> DbResult<Vec<Record>> {
     let rows: Vec<String> = sqlx::query_scalar(sql)
         .bind(bind)
         .fetch_all(db.pool())

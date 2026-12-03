@@ -54,10 +54,10 @@ Besides `pub` items, these are contracts. A refactor leaves them byte-for-byte u
 
 ## Toolchain and commands
 
-- Use the pinned toolchain from `rust-toolchain.toml` (1.99.1 with `wasm32-wasip2`). A Homebrew `cargo`
+- Use the pinned toolchain from `rust-toolchain.toml` (1.100.1 with `wasm32-wasip2`). A Homebrew `cargo`
   earlier on `PATH` ignores that file, and the plugin tests then fail to build their WebAssembly
   fixtures. Check with `cargo --version`. If needed, prefix commands with
-  `PATH="$HOME/.rustup/toolchains/1.99.1-aarch64-apple-darwin/bin:$PATH"` (adjust the host triple).
+  `PATH="$HOME/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH"` (adjust the host triple).
 - Full gate: `./scripts/test.sh` runs fmt, clippy with `-D warnings`, and all tests. It starts the dev
   Postgres with `docker compose`.
 - Focused run: `cargo test -p <crate> --all-features <filter>`, with
@@ -97,6 +97,6 @@ Scope:        what was asked, and what the inventory covered
 Done:         RUST-001, RUST-003, ... (one line each)
 Not done:     RUST-002 (why)
 Behaviour:    unchanged; evidence: ...
-Verification: ./scripts/test.sh: N passed, 0 failed, M ignored (toolchain 1.99.1)
+Verification: ./scripts/test.sh: N passed, 0 failed, M ignored (toolchain 1.100.1)
 Follow-ups:   anything that needs a decision or a separate change
 ```

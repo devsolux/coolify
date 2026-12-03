@@ -56,9 +56,12 @@ pub async fn update(
         "UPDATE instance_settings SET {}, updated_at = $1 WHERE id = 0",
         set_clause(values, 2)
     );
-    bind_all(sqlx::query(&sql).bind(now), values)
-        .execute(db.pool())
-        .await?;
+    bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(now),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 

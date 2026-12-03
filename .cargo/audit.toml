@@ -1,16 +1,13 @@
 # Advisories reviewed and accepted. Each needs a reason, and an advisory that gains a fix should be fixed.
 [advisories]
 ignore = [
-  # rsa 0.9, the Marvin attack: timing side channel in RSA private-key operations, no fixed release.
-  # coolify-rs never decrypts with RSA. It generates keys, derives public keys and signs GitHub App
-  # JWTs locally, so nothing gives an attacker the decryption oracle the attack needs.
+  # rsa 0.9, the Marvin attack. coolify-rs uses rsa 0.10 (constant-time crypto-bigint, implicit rejection).
+  # rsa 0.9 is in Cargo.lock only as an optional dependency of ssh-key 0.6, whose `rsa` feature is off, so it
+  # is never built (`cargo tree -i rsa@0.9.10 --target all --all-features` prints nothing). Drop this with
+  # ssh-key 0.7 (still a release candidate).
   "RUSTSEC-2023-0071",
-  # crypto-bigint 0.5 (through p256, p384 and p521 0.13): timing variability. Fixed in 0.7, which needs
-  # the 0.14 elliptic-curve crates. Here ECDSA verifies passkey signatures, which uses public keys only,
-  # and signs certificates locally, so an attacker has no secret operation to time.
+  # crypto-bigint 0.5: timing variability. coolify-rs uses p256, p384 and p521 0.14 on crypto-bigint 0.7.
+  # crypto-bigint 0.5 is in Cargo.lock only through the 0.13 curves that ssh-key 0.6 lists as optional
+  # dependencies, with their features off, so it is never built. Drop this with ssh-key 0.7.
   "RUSTSEC-2026-0387",
-  # libsqlite3-sys 0.30 (SQLite CVE-2026-119375). It is only in Cargo.lock because sqlx 0.8 lists its SQLite
-  # driver there; coolify-rs enables only the postgres feature, so neither sqlx-sqlite nor libsqlite3-sys is
-  # built (`cargo tree -i libsqlite3-sys --target all` prints nothing). Drop this with the move to sqlx 0.9.
-  "RUSTSEC-2026-0459",
 ]

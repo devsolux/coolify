@@ -69,9 +69,9 @@ pub async fn membership(
     } else {
         "NULL::text"
     };
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT role, {access} FROM team_user WHERE team_id = $1 AND user_id = $2 LIMIT 1"
-    ))
+    )))
     .bind(team_id)
     .bind(user_id)
     .fetch_optional(db.pool())
@@ -188,10 +188,10 @@ pub async fn resolve(db: &Db, team_id: TeamId, grants: &[Grant]) -> DbResult<Acc
         let team_envs = team_environment_projects(db, team_id).await?;
         let env_ids: Vec<i64> = team_envs.keys().copied().collect();
         for table in RESOURCE_TABLES {
-            let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+            let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT uuid, environment_id FROM {table} WHERE deleted_at IS NULL \
                  AND uuid = ANY($1) AND environment_id = ANY($2)"
-            ))
+            )))
             .bind(&uuids)
             .bind(&env_ids)
             .fetch_all(db.pool())
@@ -318,7 +318,7 @@ pub async fn allows_on_server(
         } else {
             ""
         };
-        let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT r.uuid, r.environment_id FROM {table} r WHERE r.deleted_at IS NULL \
              AND r.environment_id = ANY($1) AND (\
                (r.destination_type = 'App\\Models\\StandaloneDocker' AND EXISTS (\
@@ -326,7 +326,7 @@ pub async fn allows_on_server(
                OR (r.destination_type = 'App\\Models\\SwarmDocker' AND EXISTS (\
                  SELECT 1 FROM swarm_dockers d WHERE d.id = r.destination_id AND d.server_id = $2))\
                {additional})"
-        ))
+        )))
         .bind(&env_ids)
         .bind(server_id)
         .fetch_all(db.pool())

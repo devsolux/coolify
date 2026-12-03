@@ -664,10 +664,10 @@ async fn history(
     // A page after the last one shows the last page.
     let last_page = ((total + per_page - 1) / per_page).max(1);
     page = page.min(last_page);
-    let texts: Vec<String> = sqlx::query_scalar(&format!(
+    let texts: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(e)::text FROM scheduled_database_backup_executions e WHERE e.scheduled_database_backup_id = ANY($1) ORDER BY {} LIMIT $2 OFFSET $3",
         history_order(column, direction)
-    ))
+    )))
     .bind(&ids)
     .bind(per_page)
     .bind((page - 1) * per_page)

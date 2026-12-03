@@ -11,6 +11,7 @@ use base64::Engine as _;
 use chrono::{Duration, NaiveDateTime, Utc};
 use coolify_db::server_ops::{self as ops, NewCertificate};
 use p521::ecdsa::{Signature, SigningKey, signature::Signer};
+use p521::elliptic_curve::Generate as _;
 use p521::pkcs8::{EncodePrivateKey, LineEnding};
 use sha2::{Digest, Sha256};
 
@@ -223,9 +224,9 @@ fn public_key_der(key_pem: &str) -> Option<Vec<u8>> {
     ec!(p384);
     ec!(p256);
     use rsa::pkcs1::DecodeRsaPrivateKey;
-    if let Some(secret) = rsa::RsaPrivateKey::from_pkcs8_pem(key_pem)
+    if let Some(secret) = rsa::PrivateKey::from_pkcs8_pem(key_pem)
         .ok()
-        .or_else(|| rsa::RsaPrivateKey::from_pkcs1_pem(key_pem).ok())
+        .or_else(|| rsa::PrivateKey::from_pkcs1_pem(key_pem).ok())
     {
         return secret
             .to_public_key()
@@ -329,8 +330,8 @@ pub fn new_ca_certificate(
     common_name: &str,
     validity_days: i64,
 ) -> Result<(String, String, NaiveDateTime), String> {
-    let mut rng = rand_core_rng();
-    let key = SigningKey::random(&mut rng);
+    let key =
+        SigningKey::try_generate_from_rng(&mut rand::rngs::SysRng).map_err(|e| e.to_string())?;
     let secret = p521::SecretKey::from_bytes(&key.to_bytes()).map_err(|e| e.to_string())?;
     let key_pem = secret
         .to_pkcs8_pem(LineEnding::LF)
@@ -338,8 +339,8 @@ pub fn new_ca_certificate(
         .to_string();
     let public = secret.public_key();
     let point = {
-        use p521::elliptic_curve::sec1::ToEncodedPoint;
-        public.to_encoded_point(false).as_bytes().to_vec()
+        use p521::elliptic_curve::sec1::ToSec1Point;
+        public.to_sec1_point(false).as_bytes().to_vec()
     };
     let now = Utc::now().naive_utc();
     let until = now + Duration::days(validity_days);
@@ -389,10 +390,6 @@ pub fn new_ca_certificate(
         der(0x03, &[&[0u8][..], sig_der.as_bytes()].concat()),
     ]);
     Ok((pem("CERTIFICATE", &cert), key_pem, until))
-}
-
-fn rand_core_rng() -> p521::elliptic_curve::rand_core::OsRng {
-    p521::elliptic_curve::rand_core::OsRng
 }
 
 /// `SslHelper::caCertificateFileCommands` (v4.7.9): the file is rewritten in place: containers

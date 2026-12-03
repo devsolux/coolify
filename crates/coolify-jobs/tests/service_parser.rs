@@ -53,17 +53,17 @@ async fn insert(pool: &sqlx::PgPool, table: &str, row: &Value) {
         .map(|o| o.keys().map(|k| format!("\"{k}\"")).collect())
         .unwrap_or_default();
     let cols = cols.join(", ");
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO {table} ({cols}) SELECT {cols} FROM json_populate_record(NULL::{table}, $1::json)"
-    ))
+    )))
     .bind(row.to_string())
     .execute(pool)
     .await
     .unwrap_or_else(|e| panic!("seeding {table}: {e}"));
     for (c, text) in texts {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET \"{c}\" = $1::json WHERE id = $2"
-        ))
+        )))
         .bind(text)
         .bind(row["id"].as_i64())
         .execute(pool)
@@ -91,9 +91,9 @@ async fn seed(pool: &sqlx::PgPool, ctx: &Value) -> i64 {
 }
 
 async fn parts(pool: &sqlx::PgPool, enc: &Encrypter, table: &str, morph: &str, sid: i64) -> Value {
-    let rows: Vec<(String,)> = sqlx::query_as(&format!(
+    let rows: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(p)::text FROM {table} p WHERE p.service_id = $1 ORDER BY p.id"
-    ))
+    )))
     .bind(sid)
     .fetch_all(pool)
     .await
@@ -176,9 +176,9 @@ async fn state(pool: &sqlx::PgPool, enc: &Encrypter, sid: i64) -> Value {
     .unwrap();
     let mut part_uuids = serde_json::Map::new();
     for table in ["service_applications", "service_databases"] {
-        let rows: Vec<(String, String)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT name, uuid FROM {table} WHERE service_id = $1"
-        ))
+        )))
         .bind(sid)
         .fetch_all(pool)
         .await

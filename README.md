@@ -116,7 +116,8 @@ COOLIFY_RS_LISTEN=127.0.0.1:8080 cargo run -p coolify-rs
 
 ## Development
 
-You need Rust (the toolchain in `rust-toolchain.toml`), Node.js, Docker and OpenSSH 7.6 or newer.
+You need Rust (the toolchain in `rust-toolchain.toml`), Node.js 24 or newer (`.nvmrc`), Docker and
+OpenSSH 7.6 or newer.
 
 ```bash
 docker compose up -d --wait                  # development PostgreSQL on 127.0.0.1:25432

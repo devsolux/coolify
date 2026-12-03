@@ -424,9 +424,9 @@ fn s3_storage_type(value: &str) -> &'static str {
 }
 
 async fn exists(conn: &mut PgConnection, table: &str, uuid: &str) -> R<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(&format!(
+    Ok(sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM {table} WHERE uuid = $1)"
-    ))
+    )))
     .bind(uuid)
     .fetch_one(&mut *conn)
     .await?)
@@ -514,16 +514,18 @@ impl Import<'_> {
         }
         let names = attrs
             .keys()
-            .map(|k| format!("\"{k}\""))
+            .map(|k| coolify_db::schema::quote_ident(k))
             .collect::<Vec<_>>()
             .join(", ");
         let sql = format!(
             "INSERT INTO {table} ({names}) SELECT {names} FROM jsonb_populate_record(NULL::{table}, $1::text::jsonb) RETURNING id"
         );
-        Ok(sqlx::query_scalar::<_, i64>(&sql)
-            .bind(Value::Object(attrs).to_string())
-            .fetch_one(&mut *conn)
-            .await?)
+        Ok(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(Value::Object(attrs).to_string())
+                .fetch_one(&mut *conn)
+                .await?,
+        )
     }
 
     /// `$model->update($attributes)` by id.
@@ -540,13 +542,13 @@ impl Import<'_> {
         }
         let names = attrs
             .keys()
-            .map(|k| format!("\"{k}\""))
+            .map(|k| coolify_db::schema::quote_ident(k))
             .collect::<Vec<_>>()
             .join(", ");
         let sql = format!(
             "UPDATE {table} SET ({names}) = (SELECT {names} FROM jsonb_populate_record(NULL::{table}, $2::text::jsonb)), updated_at = $3 WHERE {id_column} = $1"
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(id)
             .bind(Value::Object(attrs).to_string())
             .bind(self.now)
@@ -902,9 +904,9 @@ impl Import<'_> {
         team_id: i64,
     ) -> R<()> {
         for variable in variables {
-            let found: bool = sqlx::query_scalar(&format!(
+            let found: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT EXISTS (SELECT 1 FROM shared_environment_variables WHERE type = $1 AND {column} = $2 AND key = $3)"
-            ))
+            )))
             .bind(kind)
             .bind(id)
             .bind(str_of(variable, "key"))
@@ -1125,9 +1127,9 @@ impl Import<'_> {
         table: &str,
         uuid: &str,
     ) -> R<Option<i64>> {
-        Ok(sqlx::query_scalar(&format!(
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT id FROM {table} WHERE uuid = $1 AND (is_system_wide = true OR team_id = $2) ORDER BY is_system_wide DESC LIMIT 1"
-        ))
+        )))
         .bind(uuid)
         .bind(self.team_id)
         .fetch_optional(&mut *conn)
@@ -1934,9 +1936,9 @@ impl Import<'_> {
         s3_ids: &[i64],
     ) -> R<()> {
         for s3 in s3_ids {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO {table} ({column}, s3_storage_id, created_at, updated_at) VALUES ($1, $2, $3, $3)"
-            ))
+            )))
             .bind(id)
             .bind(s3)
             .bind(self.now)
@@ -2339,9 +2341,9 @@ impl Import<'_> {
         mut attrs: Map<String, Value>,
     ) -> R<(i64, String)> {
         let uuid = self.preserved_uuid(payload);
-        let existing: Option<i64> = sqlx::query_scalar(&format!(
+        let existing: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT id FROM {table} WHERE uuid = $1 AND team_id = $2"
-        ))
+        )))
         .bind(&uuid)
         .bind(self.team_id)
         .fetch_optional(&mut *conn)
@@ -2576,9 +2578,9 @@ impl Import<'_> {
     }
 
     async fn team_row(&self, conn: &mut PgConnection, table: &str, uuid: &str) -> R<Option<i64>> {
-        Ok(sqlx::query_scalar(&format!(
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT id FROM {table} WHERE uuid = $1 AND team_id = $2"
-        ))
+        )))
         .bind(uuid)
         .bind(self.team_id)
         .fetch_optional(&mut *conn)
@@ -2610,10 +2612,10 @@ impl Import<'_> {
         // encrypted, so it is compared after loading.
         if kind == "s3" {
             let has_type = self.columns(conn, "s3_storages").await?.contains("type");
-            let candidates = sqlx::query(&format!(
+            let candidates = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT id, uuid, key FROM s3_storages WHERE team_id = $1 AND endpoint IS NOT DISTINCT FROM $2 AND bucket IS NOT DISTINCT FROM $3{} ORDER BY id",
                 if has_type { " AND type = 's3'" } else { "" }
-            ))
+            )))
             .bind(self.team_id)
             .bind(dg(p, "endpoint").map(text))
             .bind(dg(p, "bucket").map(text))
@@ -3224,11 +3226,11 @@ fn bump(created: &mut Map<String, Value>, key: &str, by: i64) {
 
 /// `Str::random`.
 fn random_string(len: usize) -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..len)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 
@@ -3939,9 +3941,9 @@ pub async fn delete_archive(conn: &mut PgConnection, server_id: i64) -> R<()> {
         .execute(&mut *conn)
         .await?;
     let mut resources: Vec<(String, i64, &'static str)> = Vec::new();
-    let apps: Vec<i64> = sqlx::query_scalar(&format!(
+    let apps: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT a.id FROM applications a JOIN {destinations} d ON d.t = a.destination_type AND d.id = a.destination_id"
-    ))
+    )))
     .bind(server_id)
     .fetch_all(&mut *conn)
     .await?;
@@ -3957,9 +3959,9 @@ pub async fn delete_archive(conn: &mut PgConnection, server_id: i64) -> R<()> {
         }
     }
     for (type_name, table, _) in DATABASE_MODELS {
-        let ids: Vec<i64> = sqlx::query_scalar(&format!(
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT x.id FROM {table} x JOIN {destinations} d ON d.t = x.destination_type AND d.id = x.destination_id"
-        ))
+        )))
         .bind(server_id)
         .fetch_all(&mut *conn)
         .await?;
@@ -3976,11 +3978,12 @@ pub async fn delete_archive(conn: &mut PgConnection, server_id: i64) -> R<()> {
             ("service_applications", SERVICE_APP_MORPH),
             ("service_databases", SERVICE_DB_MORPH),
         ] {
-            let ids: Vec<i64> =
-                sqlx::query_scalar(&format!("SELECT id FROM {table} WHERE service_id = $1"))
-                    .bind(service)
-                    .fetch_all(&mut *conn)
-                    .await?;
+            let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT id FROM {table} WHERE service_id = $1"
+            )))
+            .bind(service)
+            .fetch_all(&mut *conn)
+            .await?;
             for id in ids {
                 resources.push((table.to_owned(), id, morph));
             }
@@ -4039,10 +4042,12 @@ async fn delete_resource_rows(conn: &mut PgConnection, table: &str, id: i64, mor
             .execute(&mut *conn)
             .await?;
     }
-    sqlx::query(&format!("DELETE FROM {table} WHERE id = $1"))
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {table} WHERE id = $1"
+    )))
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

@@ -5,7 +5,7 @@
 
 use coolify_db::bootstrap::{self, BootstrapError, Migration, Prepared};
 use coolify_db::testing::TestDb;
-use rand::Rng;
+use rand::RngExt;
 use sqlx::{Connection, Executor, PgConnection};
 
 fn admin_url() -> String {
@@ -22,10 +22,10 @@ struct Empty(String);
 
 impl Empty {
     async fn new() -> Self {
-        let name = format!("t_boot_{:016x}", rand::thread_rng().r#gen::<u64>());
+        let name = format!("t_boot_{:016x}", rand::rng().random::<u64>());
         let mut admin = PgConnection::connect(&admin_url()).await.unwrap();
         admin
-            .execute(format!("CREATE DATABASE {name}").as_str())
+            .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .await
             .unwrap();
         Self(name)
@@ -38,14 +38,20 @@ impl Empty {
     async fn drop_db(self) {
         let mut admin = PgConnection::connect(&admin_url()).await.unwrap();
         admin
-            .execute(format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.0).as_str())
+            .execute(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                self.0
+            )))
             .await
             .unwrap();
     }
 
     async fn count(&self, sql: &str) -> i64 {
         let mut conn = PgConnection::connect(&self.url()).await.unwrap();
-        sqlx::query_scalar(sql).fetch_one(&mut conn).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(&mut conn)
+            .await
+            .unwrap()
     }
 }
 

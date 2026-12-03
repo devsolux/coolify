@@ -331,7 +331,7 @@ pub fn rclone_config(source: &RcloneSource<'_>, iv: [u8; 16]) -> Result<String, 
 }
 
 fn aes256_ctr(key: &[u8; 32], iv: [u8; 16], data: &mut [u8]) {
-    use aes::cipher::{BlockEncrypt, KeyInit};
+    use aes::cipher::{BlockCipherEncrypt, KeyInit};
     let cipher = aes::Aes256::new(&(*key).into());
     let mut counter = u128::from_be_bytes(iv);
     for chunk in data.chunks_mut(16) {
@@ -357,8 +357,8 @@ pub fn rclone_obscure(value: &str, iv: [u8; 16]) -> String {
 
 /// A random IV for [`rclone_config`].
 pub fn random_iv() -> [u8; 16] {
-    use rand::Rng as _;
-    rand::thread_rng().r#gen()
+    use rand::RngExt as _;
+    rand::rng().random()
 }
 
 /// `PinnedSftpConnectionProvider::fingerprint()`: the OpenSSH SHA256 fingerprint of a host key, as

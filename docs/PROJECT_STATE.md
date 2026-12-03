@@ -10,7 +10,7 @@ Verify these claims against the repository before relying on them.
 | Takes over | Coolify 4.7.9, tag `v4.7.9` @ `fb4bf6a3671e423e02e93591cd339b80f008d4f3` (`coolify_domain::version::COOLIFY_VERSION`) |
 | Databases `boot` upgrades | Coolify 4.5.3 to 4.7.8; an older database is served read-only |
 | Upstream analysed and integrated up to | `fb4bf6a3…` (`migration/state.json`: `last_analyzed`, `last_integrated`) |
-| Toolchain | Rust 1.99.1 (`rust-toolchain.toml`) |
+| Toolchain | Rust 1.100.1, MSRV 1.100 (`rust-toolchain.toml`); Node.js 24 or newer for the web UI (`.nvmrc`, `engines`) |
 
 ## Where things are documented
 

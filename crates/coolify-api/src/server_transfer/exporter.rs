@@ -215,7 +215,7 @@ impl<'a> Exporter<'a> {
 
     async fn rows(&self, sql: &str, binds: &[Bind<'_>]) -> R<Vec<Value>> {
         let wrapped = format!("SELECT row_to_json(t)::text FROM ({sql}) t");
-        let mut q = sqlx::query_scalar::<_, String>(&wrapped);
+        let mut q = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(wrapped.as_str()));
         for b in binds {
             q = match b {
                 Bind::I(i) => q.bind(*i),

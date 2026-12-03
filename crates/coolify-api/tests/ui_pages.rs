@@ -38,8 +38,17 @@ impl Ui<'_> {
     }
 }
 
-async fn exec(h: &Harness, sql: &str) {
+async fn exec(h: &Harness, sql: &'static str) {
     sqlx::raw_sql(sql).execute(h.tdb.db.pool()).await.unwrap();
+}
+
+/// One statement with `$1` bound to `uuid`.
+async fn exec_with(h: &Harness, sql: &'static str, uuid: &str) {
+    sqlx::query(sql)
+        .bind(uuid)
+        .execute(h.tdb.db.pool())
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -52,20 +61,18 @@ async fn dashboard_and_project_counts() {
     assert_eq!(r.status, 201, "{}", r.body);
     let uuid = r.json()["uuid"].as_str().unwrap().to_string();
     // One live and one trashed service in the production environment.
-    exec(
+    exec_with(
         &h,
-        &format!(
-            "INSERT INTO services (uuid, name, environment_id, docker_compose_raw) \
-             SELECT 's1', 'one', e.id, '' FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.uuid = '{uuid}'"
-        ),
+        "INSERT INTO services (uuid, name, environment_id, docker_compose_raw) \
+         SELECT 's1', 'one', e.id, '' FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.uuid = $1",
+        &uuid,
     )
     .await;
-    exec(
+    exec_with(
         &h,
-        &format!(
-            "INSERT INTO services (uuid, name, environment_id, docker_compose_raw, deleted_at) \
-             SELECT 's2', 'gone', e.id, '', now() FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.uuid = '{uuid}'"
-        ),
+        "INSERT INTO services (uuid, name, environment_id, docker_compose_raw, deleted_at) \
+         SELECT 's2', 'gone', e.id, '', now() FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.uuid = $1",
+        &uuid,
     )
     .await;
 
@@ -185,12 +192,11 @@ async fn keys_generate_list_and_cleanup() {
     assert!(key["public_key"].as_str().unwrap().starts_with("ssh-"));
 
     // A server uses one key; cleanup deletes only the other.
-    exec(
+    exec_with(
         &h,
-        &format!(
-            "INSERT INTO servers (uuid, name, ip, team_id, private_key_id) \
-             SELECT 'srv', 'srv', '10.0.0.9', 1, id FROM private_keys WHERE uuid = '{uuid}'"
-        ),
+        "INSERT INTO servers (uuid, name, ip, team_id, private_key_id) \
+         SELECT 'srv', 'srv', '10.0.0.9', 1, id FROM private_keys WHERE uuid = $1",
+        uuid,
     )
     .await;
     let r = alice
@@ -480,16 +486,15 @@ async fn dashboard_recent_deployments() {
         .await;
     assert_eq!(r.status, 201, "{}", r.body);
     let uuid = r.json()["uuid"].as_str().unwrap().to_string();
-    exec(
+    exec_with(
         &h,
-        &format!(
-            "INSERT INTO applications (id, uuid, name, environment_id, build_pack, git_branch, git_repository, \
-                                       destination_type, destination_id, deleted_at) \
-             SELECT v.id, v.uuid, v.name, e.id, 'dockerfile', 'main', 'r', 'App\\Models\\StandaloneDocker', 0, v.deleted \
-               FROM environments e JOIN projects p ON p.id = e.project_id, \
-                    (VALUES (901, 'app-a', 'a', NULL::timestamp), (902, 'app-b', 'b', now()::timestamp)) v(id, uuid, name, deleted) \
-              WHERE p.uuid = '{uuid}'"
-        ),
+        "INSERT INTO applications (id, uuid, name, environment_id, build_pack, git_branch, git_repository, \
+                                   destination_type, destination_id, deleted_at) \
+         SELECT v.id, v.uuid, v.name, e.id, 'dockerfile', 'main', 'r', 'App\\Models\\StandaloneDocker', 0, v.deleted \
+           FROM environments e JOIN projects p ON p.id = e.project_id, \
+                (VALUES (901, 'app-a', 'a', NULL::timestamp), (902, 'app-b', 'b', now()::timestamp)) v(id, uuid, name, deleted) \
+          WHERE p.uuid = $1",
+        &uuid,
     )
     .await;
     // App a: eight finished (ids 1..8) and one in progress; deleted app b: two finished, newest.

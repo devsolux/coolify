@@ -148,7 +148,7 @@ fn replace_all(re: &Regex, text: &str, rep: &str) -> Result<String, Limit> {
 fn replace_with(
     re: &Regex,
     text: &str,
-    f: impl Fn(&Captures<'_>) -> String,
+    f: impl Fn(&Captures<'_, str>) -> String,
 ) -> Result<String, Limit> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;

@@ -224,9 +224,25 @@ impl SchemaInfo {
     }
 }
 
+/// A column name read from the catalog (`information_schema.columns`), quoted as a PostgreSQL
+/// identifier: `"name"`, with an embedded `"` doubled. Column names come from the schema's DDL, not
+/// from users; the quoting keeps any name an identifier all the same.
+pub fn quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifiers_are_quoted_with_embedded_quotes_doubled() {
+        assert_eq!(quote_ident("fqdn"), r#""fqdn""#);
+        assert_eq!(
+            quote_ident(r#"x" = 1; DROP TABLE servers; --"#),
+            r#""x"" = 1; DROP TABLE servers; --""#
+        );
+    }
 
     fn set(v: &[&str]) -> BTreeSet<String> {
         v.iter().map(|s| s.to_string()).collect()

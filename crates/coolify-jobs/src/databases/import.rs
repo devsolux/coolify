@@ -11,7 +11,7 @@ use coolify_db::databases::{self as dbs, DatabaseRow, Kind};
 use coolify_db::records::Record;
 use coolify_remote::{RunOptions, Stream, Target, shell::quote};
 use fancy_regex::Regex as FancyRegex;
-use rand::Rng as _;
+use rand::RngExt as _;
 use serde_json::{Value, json};
 
 use super::common::{helper_image, hrtime, now};
@@ -178,9 +178,9 @@ fn postgres_single(replace_existing: bool, keep_owners: bool) -> String {
     };
     let sql = if replace_existing {
         let suffix: String = {
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
             (0..16)
-                .map(|_| format!("{:02x}", rng.r#gen::<u8>()))
+                .map(|_| format!("{:02x}", rng.random::<u8>()))
                 .collect()
         };
         format!(
@@ -1225,7 +1225,7 @@ fn file_has_program_execution(path: &Path) -> bool {
 
 /// `Str::uuid()`: version 4.
 pub(super) fn uuid4() -> String {
-    let mut b: [u8; 16] = rand::thread_rng().r#gen();
+    let mut b: [u8; 16] = rand::rng().random();
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: Vec<String> = b.iter().map(|x| format!("{x:02x}")).collect();

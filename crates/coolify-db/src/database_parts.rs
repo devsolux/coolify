@@ -194,9 +194,14 @@ pub async fn update_row(
         .collect::<Vec<_>>()
         .join(" OR ");
     let sql = format!("UPDATE {table} SET {sets}, updated_at = $1 WHERE id = $2 AND ({changed})");
-    crate::servers::bind_all(sqlx::query(&sql).bind(now).bind(id), values)
-        .execute(db.pool())
-        .await?;
+    crate::servers::bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -328,9 +333,9 @@ pub async fn copy_tags(db: &Db, morph: &str, from: i64, to: i64) -> DbResult<()>
 // ---------------------------------------------------------------------------
 
 async fn list_for(db: &Db, table: &str, morph: &str, id: i64) -> DbResult<Vec<Record>> {
-    let texts: Vec<String> = sqlx::query_scalar(&format!(
+    let texts: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(t)::text FROM {table} t WHERE resource_type = $1 AND resource_id = $2 ORDER BY id"
-    ))
+    )))
     .bind(morph)
     .bind(id)
     .fetch_all(db.pool())
@@ -412,9 +417,9 @@ pub async fn create_file_storage(
 }
 
 pub async fn find_row(db: &Db, table: &str, id: i64) -> DbResult<Option<Record>> {
-    let text: Option<String> = sqlx::query_scalar(&format!(
+    let text: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(t)::text FROM {table} t WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -423,10 +428,12 @@ pub async fn find_row(db: &Db, table: &str, id: i64) -> DbResult<Option<Record>>
 
 pub async fn delete_row(db: &Db, table: &str, id: i64) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!("DELETE FROM {table} WHERE id = $1"))
-        .bind(id)
-        .execute(db.pool())
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {table} WHERE id = $1"
+    )))
+    .bind(id)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -758,7 +765,7 @@ pub async fn create_backup(db: &Db, n: &NewBackup, now: NaiveDateTime) -> DbResu
         "INSERT INTO scheduled_database_backups (uuid, team_id, database_type, database_id, created_at, updated_at{extra_names}) \
          VALUES ($1, $2, $3, $4, $5, $5{extra_values}) RETURNING id"
     );
-    let mut q = sqlx::query_scalar::<_, i64>(&sql)
+    let mut q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(&uuid)
         .bind(n.team_id)
         .bind(n.morph)
@@ -789,9 +796,9 @@ pub async fn update_backup(
 ) -> DbResult<()> {
     update_row(db, "scheduled_database_backups", id, values, now).await?;
     for (c, f) in numeric {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE scheduled_database_backups SET \"{c}\" = $1, updated_at = $2 WHERE id = $3 AND \"{c}\" IS DISTINCT FROM $1::float8::numeric"
-        ))
+        )))
         .bind(*f)
         .bind(now)
         .bind(id)
@@ -908,7 +915,7 @@ pub async fn create_execution(
         "INSERT INTO scheduled_database_backup_executions (uuid, scheduled_database_backup_id, database_name, filename, status, message, local_storage_deleted, created_at, updated_at{column}) \
          VALUES ($1, $2, $3, $4, COALESCE($5, 'running'), $6, false, $7, $7{value}) RETURNING id"
     );
-    let mut query = sqlx::query_scalar(&sql)
+    let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uuid)
         .bind(backup_id)
         .bind(database_name)
@@ -1068,10 +1075,10 @@ pub async fn successful_local_executions(
     } else {
         ""
     };
-    let texts: Vec<String> = sqlx::query_scalar(&format!(
+    let texts: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(e)::text FROM scheduled_database_backup_executions e \
          WHERE scheduled_database_backup_id = $1 AND status = 'success' AND NOT local_storage_deleted{filter} ORDER BY created_at DESC, id DESC"
-    ))
+    )))
     .bind(backup_id)
     .fetch_all(db.pool())
     .await?;
@@ -1264,14 +1271,14 @@ pub async fn replicate_database(
     .await?;
     let list = cols
         .iter()
-        .map(|c| format!("\"{c}\""))
+        .map(|c| crate::schema::quote_ident(c))
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
         "INSERT INTO {table} (uuid, name, status, started_at, destination_id, destination_type, created_at, updated_at, last_online_at, {list}) \
          SELECT $1, $2, 'exited:unhealthy', NULL, $3, $4, $5, $5, $5, {list} FROM {table} WHERE id = $6 RETURNING id"
     );
-    Ok(sqlx::query_scalar(&sql)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uuid)
         .bind(name)
         .bind(destination_id)
@@ -1308,13 +1315,13 @@ pub async fn replicate_persistent_volume(
     .await?;
     let list = cols
         .iter()
-        .map(|c| format!("\"{c}\""))
+        .map(|c| crate::schema::quote_ident(c))
         .collect::<Vec<_>>()
         .join(", ");
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO local_persistent_volumes (uuid, name, resource_id, created_at, updated_at, ignores_compose_driver_options, {list}) \
          SELECT $1, $2, $3, $4, $4, false, {list} FROM local_persistent_volumes WHERE id = $5"
-    ))
+    )))
     .bind(new_public_id())
     .bind(name)
     .bind(resource_id)
@@ -1341,13 +1348,13 @@ pub async fn replicate_file_volume(
     .await?;
     let list = cols
         .iter()
-        .map(|c| format!("\"{c}\""))
+        .map(|c| crate::schema::quote_ident(c))
         .collect::<Vec<_>>()
         .join(", ");
-    let text: String = sqlx::query_scalar(&format!(
+    let text: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "INSERT INTO local_file_volumes (resource_id, created_at, updated_at, {list}) \
          SELECT $1, $2, $2, {list} FROM local_file_volumes WHERE id = $3 RETURNING row_to_json(local_file_volumes)::text"
-    ))
+    )))
     .bind(resource_id)
     .bind(now)
     .bind(id)
@@ -1373,7 +1380,7 @@ pub async fn replicate_variables(
     .await?;
     let list = cols
         .iter()
-        .map(|c| format!("\"{c}\""))
+        .map(|c| crate::schema::quote_ident(c))
         .collect::<Vec<_>>()
         .join(", ");
     let rows: Vec<(i64, String, bool)> = sqlx::query_as(
@@ -1388,10 +1395,10 @@ pub async fn replicate_variables(
         let mut tx = db.pool().begin().await?;
         crate::environment_variables::refuse_duplicate_key(&mut tx, morph, to, is_preview, &key)
             .await?;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO environment_variables (resourceable_id, created_at, updated_at, {list}) \
              SELECT $1, $2, $2, {list} FROM environment_variables WHERE id = $3"
-        ))
+        )))
         .bind(to)
         .bind(now)
         .bind(id)

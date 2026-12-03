@@ -157,7 +157,10 @@ fn now() -> chrono::DateTime<Utc> {
 }
 
 async fn count(db: &Db, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(db.pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(db.pool())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -270,10 +273,10 @@ async fn a_lost_occurrence_fails_and_notifies_once_an_hour() {
     .unwrap();
     // Two runs that never started, more than an hour old.
     for (id, minutes) in [(1, 120), (2, 90)] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO scheduled_job_deliveries (id, uuid, schedule_key, scheduled_for, job_type, resource_id, payload, status, created_at, updated_at, enqueued_at) \
              VALUES ({id}, 'u{id}', 'scheduled-task:1', now() - interval '{minutes} minutes', 'scheduled-task', 1, '[]', 'enqueued', now() - interval '{minutes} minutes', now() - interval '{minutes} minutes', now() - interval '{minutes} minutes')"
-        ))
+        )))
         .execute(db.pool())
         .await
         .unwrap();
@@ -309,10 +312,10 @@ async fn api_tokens_about_to_expire_are_warned_about_once() {
         (4, "short", 120, 0),
         (5, "far", 200, 720),
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO personal_access_tokens (id, tokenable_type, tokenable_id, name, token, team_id, expires_at, created_at) \
              VALUES ({id}, 'App\\Models\\User', 1, '{name}', 'x{id}', '1', now() + interval '{hours} hours', now() - interval '{age} hours')"
-        ))
+        )))
         .execute(db.pool())
         .await
         .unwrap();
@@ -904,8 +907,8 @@ async fn pull_request_comments_go_to_the_source_of_the_application() {
         r#"{"token": "fake-token"}"#,
     );
     github.reply("/repos/o/r/issues/7/comments", r#"{"id": 99}"#);
-    let mut rng = rand::thread_rng();
-    let key = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
+    let mut rng = rand::rng();
+    let key = rsa::PrivateKey::new(&mut rng, 2048).unwrap();
     let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
     sqlx::query("INSERT INTO private_keys (id, uuid, name, private_key, team_id) VALUES (2, 'gh', 'gh', $1, 1)")
         .bind(enc.encrypt_string(pem.as_str()))

@@ -85,6 +85,17 @@ The code is runes-only: no `export let`, `$:`, `on:` directives, `createEventDis
 - Don't add a dependency for what a few lines do; every new runtime dependency needs a reason
   in the change description.
 
+## Dependencies
+
+- Versions are exact and the lockfile is committed; install with `npm ci`. Node.js 24 or newer
+  (`.nvmrc`, `engines`, and `engine-strict` in `.npmrc`).
+- Some packages are held back because a newer version would change what upstream's pages show:
+  - `cobe` 2.0.1, upstream's pin. 2.1.0 rewrote the globe shader, which moves some land dots.
+  - `monaco-editor` 0.52.2. The editor loads Monaco's AMD build from
+    `/js/monaco-editor-<version>/min`. 0.53 deprecated that build, and 0.58 removed its worker
+    (`min/vs/base/worker/workerMain.js`).
+- To move one of them, compare the rendered output before and after, in light and dark.
+
 ## Workflow
 
 1. Find the upstream Blade view and Livewire component, and the API or `/ui/*` endpoint it needs.

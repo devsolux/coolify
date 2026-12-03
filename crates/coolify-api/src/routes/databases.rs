@@ -16,7 +16,7 @@ use coolify_db::records::{Record, SERVER_SETTING};
 use coolify_db::servers::{self, ColumnValue, ServerRow};
 use coolify_domain::naming::strip_tags;
 use coolify_jobs::databases::connection as conn;
-use rand::Rng as _;
+use rand::RngExt as _;
 use serde_json::{Map, Value, json};
 
 use crate::auth::AuthCtx;
@@ -576,17 +576,17 @@ pub(crate) fn input_bool(input: &Input, key: &str) -> bool {
 pub(crate) fn random_password() -> String {
     const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
     const DIGITS: &[u8] = b"0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let mut chars: Vec<u8> = vec![
-        LETTERS[rng.gen_range(0..LETTERS.len())],
-        DIGITS[rng.gen_range(0..DIGITS.len())],
+        LETTERS[rng.random_range(0..LETTERS.len())],
+        DIGITS[rng.random_range(0..DIGITS.len())],
     ];
     let all: Vec<u8> = [LETTERS, DIGITS].concat();
     while chars.len() < 64 {
-        chars.push(all[rng.gen_range(0..all.len())]);
+        chars.push(all[rng.random_range(0..all.len())]);
     }
     for i in (1..chars.len()).rev() {
-        let j = rng.gen_range(0..=i);
+        let j = rng.random_range(0..=i);
         chars.swap(i, j);
     }
     String::from_utf8(chars).unwrap_or_default()

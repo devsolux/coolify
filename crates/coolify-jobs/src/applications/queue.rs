@@ -558,7 +558,7 @@ impl Jobs {
         only_with_free_slot: bool,
     ) -> Option<i64> {
         let slots = dq::build_slots(&self.0.db, ids).await.ok()?;
-        pick_least_busy(slots, only_with_free_slot, &mut rand::thread_rng())
+        pick_least_busy(slots, only_with_free_slot, &mut rand::rng())
     }
 
     /// `next_queuable($deployment)`: whether a queued deployment can start now. No build of the
@@ -839,7 +839,7 @@ mod tests {
     /// unless the caller takes any server.
     #[test]
     fn the_least_busy_build_server_with_a_free_slot_is_reserved() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let all = vec![
             slots(1, 2, 2),
             slots(2, 1, 2),

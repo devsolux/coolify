@@ -188,9 +188,11 @@ pub fn generate(
     key_id: &str,
     not_after: NaiveDate,
 ) -> Result<(SecretKeyFile, PublicKeyFile), String> {
-    use rand::RngCore as _;
+    use rand::TryRng as _;
     let mut seed = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut seed);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut seed)
+        .map_err(|e| format!("the operating system's random source failed: {e}"))?;
     let secret = SecretKeyFile {
         key_id: key_id.to_owned(),
         secret_key: hex::encode(seed),

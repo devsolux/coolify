@@ -15,7 +15,7 @@ fn decode(t: &str) -> DbResult<Record> {
     parse_row(t).map_err(|e| DbError::Schema(format!("decoding canvas row: {e}")))
 }
 
-async fn rows(db: &Db, sql: &str, ids: &[i64]) -> DbResult<Vec<Record>> {
+async fn rows(db: &Db, sql: impl sqlx::SqlSafeStr, ids: &[i64]) -> DbResult<Vec<Record>> {
     let texts: Vec<String> = sqlx::query_scalar(sql)
         .bind(ids)
         .fetch_all(db.pool())
@@ -118,7 +118,7 @@ async fn all_resources(db: &Db, environment_ids: &[i64]) -> DbResult<Vec<Resourc
         let sql = format!(
             "SELECT row_to_json(t)::text FROM {table} t WHERE t.environment_id = ANY($1) AND t.deleted_at IS NULL"
         );
-        for row in rows(db, &sql, environment_ids).await? {
+        for row in rows(db, sqlx::AssertSqlSafe(sql), environment_ids).await? {
             out.push(Resource {
                 morph,
                 engine: None,
@@ -130,7 +130,7 @@ async fn all_resources(db: &Db, environment_ids: &[i64]) -> DbResult<Vec<Resourc
         let sql = format!(
             "SELECT row_to_json(t)::text FROM {table} t WHERE t.environment_id = ANY($1) AND t.deleted_at IS NULL"
         );
-        for row in rows(db, &sql, environment_ids).await? {
+        for row in rows(db, sqlx::AssertSqlSafe(sql), environment_ids).await? {
             out.push(Resource {
                 morph,
                 engine: Some(engine),
@@ -230,7 +230,7 @@ pub async fn service_children(
         "SELECT row_to_json(t)::text FROM {table} t WHERE t.service_id = ANY($1) AND t.deleted_at IS NULL"
     );
     let mut out: HashMap<i64, Vec<Record>> = HashMap::new();
-    for row in rows(db, &sql, service_ids).await? {
+    for row in rows(db, sqlx::AssertSqlSafe(sql), service_ids).await? {
         let service = row.get("service_id").and_then(Value::as_i64).unwrap_or(0);
         out.entry(service).or_default().push(row);
     }
@@ -347,7 +347,7 @@ pub async fn find_environment(
         let sql = format!(
             "SELECT row_to_json(t)::text FROM environments t WHERE t.project_id = $1 AND t.{column} = $2 LIMIT 1"
         );
-        let text: Option<String> = sqlx::query_scalar(&sql)
+        let text: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(project_id)
             .bind(name_or_uuid)
             .fetch_optional(db.pool())
@@ -418,7 +418,7 @@ pub async fn save_zone_position(
     db.ensure_writable()?;
     let sql =
         format!("UPDATE {table} SET canvas_position = $1::json, updated_at = $2 WHERE id = $3");
-    sqlx::query(&sql)
+    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(position.to_string())
         .bind(now)
         .bind(id)
@@ -543,7 +543,7 @@ pub async fn shared_of_owner(
     let sql = format!(
         "SELECT (to_jsonb(t) - 'value')::text FROM shared_environment_variables t WHERE {filter} ORDER BY t.key"
     );
-    let texts: Vec<String> = sqlx::query_scalar(&sql)
+    let texts: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_all(db.pool())
         .await?;
@@ -570,7 +570,7 @@ pub async fn resource_variables(
         "SELECT row_to_json(t)::text FROM environment_variables t WHERE {preview}\
          (t.resourceable_type, t.resourceable_id) IN (SELECT * FROM unnest($1::text[], $2::bigint[])) ORDER BY t.key"
     );
-    let texts: Vec<String> = sqlx::query_scalar(&sql)
+    let texts: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(&morphs)
         .bind(&ids)
         .fetch_all(db.pool())
@@ -596,7 +596,7 @@ pub async fn dashboard_deployments(
              WHERE t.server_id = ANY($1) AND t.status NOT IN ('in_progress', 'queued') ORDER BY t.id DESC LIMIT 8) r"
         )
     };
-    rows(db, &sql, server_ids).await
+    rows(db, sqlx::AssertSqlSafe(sql), server_ids).await
 }
 
 /// `Application::whereIn('id', ...)->pluck('uuid', 'id')`.
@@ -678,7 +678,7 @@ pub async fn update_subscription(db: &Db, team_id: i64, values: &[(&str, Value)]
                 _ => "text",
             }
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(value.to_string())
             .bind(team_id)
             .execute(db.pool())

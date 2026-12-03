@@ -130,18 +130,18 @@ const COLUMNS: &str =
     "id, version, manifest, granted, sha256, origin, verified, enabled, disabled_reason";
 
 pub async fn list(db: &Db) -> Result<Vec<Installed>, PluginError> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM coolify_rs_plugins.plugins ORDER BY id"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?;
     rows.iter().map(installed).collect()
 }
 
 pub async fn find(db: &Db, id: &str) -> Result<Option<Installed>, PluginError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM coolify_rs_plugins.plugins WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;

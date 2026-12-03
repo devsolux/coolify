@@ -10,7 +10,7 @@ use chrono::Utc;
 use coolify_compat::encrypter::Encrypter;
 use coolify_db::Db;
 use coolify_db::records::Record;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::DecodePrivateKey;
@@ -92,8 +92,8 @@ pub async fn team_private_key(db: &Db, enc: &Encrypter, source: &Record) -> Opti
 
 /// The RS256 JWT `generateGithubAppJwt()` builds: issued a minute ago, valid for eight minutes.
 pub fn app_jwt(private_key_pem: &str, app_id: &str) -> Result<String, String> {
-    let key = RsaPrivateKey::from_pkcs1_pem(private_key_pem)
-        .or_else(|_| RsaPrivateKey::from_pkcs8_pem(private_key_pem))
+    let key = PrivateKey::from_pkcs1_pem(private_key_pem)
+        .or_else(|_| PrivateKey::from_pkcs8_pem(private_key_pem))
         .map_err(|_| "The GitHub App private key is not a valid RSA key.".to_owned())?;
     let now = Utc::now().timestamp();
     let header = B64URL.encode(r#"{"typ":"JWT","alg":"RS256"}"#);
@@ -1643,7 +1643,7 @@ mod tests {
 
     #[test]
     fn jwt_shape() {
-        let key = RsaPrivateKey::new(&mut rand::rngs::OsRng, 1024).unwrap();
+        let key = PrivateKey::new(&mut rand::rng(), 1024).unwrap();
         let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         let jwt = app_jwt(&pem, "123").unwrap();
         let parts: Vec<&str> = jwt.split('.').collect();

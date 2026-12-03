@@ -261,9 +261,9 @@ pub async fn check(
         async move {
             let mut out = Vec::new();
             for uuid in list {
-                let found: bool = sqlx::query_scalar(&format!(
+                let found: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT EXISTS (SELECT 1 FROM {table} WHERE is_system_wide = true AND uuid = $1)"
-                ))
+                )))
                 .bind(&uuid)
                 .fetch_one(state.db.pool())
                 .await

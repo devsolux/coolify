@@ -224,12 +224,12 @@ pub async fn team_environment(
 
 /// `$resource->destination->uuid`; `table` is one of the code's own resource tables.
 pub async fn destination_uuid(db: &Db, table: &str, id: i64) -> DbResult<Option<String>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(sd.uuid, sw.uuid) FROM {table} r \
          LEFT JOIN standalone_dockers sd ON r.destination_type = 'App\\Models\\StandaloneDocker' AND sd.id = r.destination_id \
          LEFT JOIN swarm_dockers sw ON r.destination_type = 'App\\Models\\SwarmDocker' AND sw.id = r.destination_id \
          WHERE r.id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?
@@ -245,9 +245,9 @@ pub async fn set_environment(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET environment_id = $2, updated_at = $3 WHERE id = $1 AND environment_id <> $2"
-    ))
+    )))
     .bind(id)
     .bind(environment_id)
     .bind(now)
@@ -264,9 +264,9 @@ pub async fn set_environment_only(
     environment_id: i64,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET environment_id = $2 WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .bind(environment_id)
     .execute(db.pool())
@@ -457,9 +457,9 @@ pub async fn set_maintenance(
 ) -> DbResult<()> {
     db.ensure_writable()?;
     if let Some(enabled) = enabled {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET is_maintenance_enabled = $2, updated_at = $3 WHERE id = $1 AND is_maintenance_enabled <> $2"
-        ))
+        )))
         .bind(id)
         .bind(enabled)
         .bind(now)
@@ -467,9 +467,9 @@ pub async fn set_maintenance(
         .await?;
     }
     if let Some(page) = page {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET maintenance_page = $2, updated_at = $3 WHERE id = $1 AND maintenance_page IS DISTINCT FROM $2"
-        ))
+        )))
         .bind(id)
         .bind(page)
         .bind(now)
@@ -485,13 +485,13 @@ pub async fn destination_info(
     table: &str,
     id: i64,
 ) -> DbResult<Option<(i64, String, String, String, i64, String, String)>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT d.id, d.uuid, d.name, d.network, s.id, s.uuid, s.name FROM {table} r \
          JOIN (SELECT id, uuid, name, network, server_id, 'App\\Models\\StandaloneDocker' AS morph FROM standalone_dockers \
                UNION ALL SELECT id, uuid, name, network, server_id, 'App\\Models\\SwarmDocker' FROM swarm_dockers) d \
            ON d.morph = r.destination_type AND d.id = r.destination_id \
          JOIN servers s ON s.id = d.server_id WHERE r.id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)

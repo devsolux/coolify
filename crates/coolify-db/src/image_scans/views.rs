@@ -23,10 +23,10 @@ pub async fn team_resources(db: &Db, team_id: i64) -> DbResult<Vec<ScanOwner>> {
     tables.extend(Kind::ALL.into_iter().map(|k| (k.table(), k.morph())));
     let mut out = Vec::new();
     for (table, morph) in tables {
-        let rows: Vec<OwnerTuple> = sqlx::query_as(&format!(
+        let rows: Vec<OwnerTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{} WHERE t.deleted_at IS NULL AND p.team_id = $1 ORDER BY t.id",
             owner_select(table)
-        ))
+        )))
         .bind(team_id)
         .fetch_all(db.pool())
         .await?;
@@ -51,10 +51,10 @@ pub async fn team_resources_by_ids(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<OwnerTuple> = sqlx::query_as(&format!(
+    let rows: Vec<OwnerTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} WHERE t.deleted_at IS NULL AND t.id = ANY($1) AND p.team_id = $2 ORDER BY t.id",
         owner_select(table)
-    ))
+    )))
     .bind(ids)
     .bind(team_id)
     .fetch_all(db.pool())
@@ -161,10 +161,10 @@ pub async fn deployment_completed_scans(
     application_id: i64,
     deployment_queue_id: i64,
 ) -> DbResult<Vec<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SCAN_COLUMNS} FROM image_scans WHERE resource_type = $1 AND resource_id = $2 \
          AND deployment_queue_id = $3 AND status = 'completed' ORDER BY id"
-    ))
+    )))
     .bind(APPLICATION_MORPH)
     .bind(application_id)
     .bind(deployment_queue_id)

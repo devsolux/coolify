@@ -159,7 +159,7 @@ pub async fn notify_deployment(
 
 async fn source_html_url(db: &Db, table: &str, id: i64) -> Option<String> {
     let sql = format!("SELECT html_url::text FROM {table} WHERE id = $1");
-    sqlx::query_scalar(&sql)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await

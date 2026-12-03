@@ -66,7 +66,7 @@ async fn deployment(
          VALUES ('7', '{uuid}', '{status}', {server_id}, {}, {pull_request_id}{more_values}) RETURNING id",
         build_server_id.map_or("NULL".to_owned(), |id| id.to_string())
     );
-    sqlx::query_scalar(&sql)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .fetch_one(tdb.db.pool())
         .await
         .unwrap()

@@ -268,9 +268,9 @@ pub(crate) async fn s3_rows(
     pivot_key: &str,
 ) -> Result<Vec<Value>, ApiError> {
     // Storages that are not S3 have no bucket (v4.7.0); their tooltip names the type.
-    let rows: Vec<(String, Option<String>, i64, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, Option<String>, i64, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.name::text, s.bucket::text, s.team_id, s.type::text FROM {pivot} p JOIN s3_storages s ON s.id = p.s3_storage_id WHERE p.{pivot_key} = $1 ORDER BY s.name"
-    ))
+    )))
     .bind(parts::id_of(backup))
     .fetch_all(state.db.pool())
     .await
@@ -1490,7 +1490,7 @@ async fn service_executions(
         .and_then(|s| execution_sort(s).map(|_| s.as_str()))
         .unwrap_or("started_desc");
     let (sort_column, sort_direction) = execution_sort(sort_by).unwrap_or(("created_at", "DESC"));
-    let rows: Vec<(i64, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, type FROM (
            SELECT e.id, e.created_at, e.status::text AS status, 'database' AS type,
              CAST(NULLIF(e.size::text, '') AS BIGINT) AS sort_size,
@@ -1506,7 +1506,7 @@ async fn service_executions(
              (SELECT b.frequency::text FROM scheduled_volume_backups b WHERE b.id = e.scheduled_volume_backup_id) AS sort_schedule
            FROM scheduled_volume_backup_executions e WHERE e.scheduled_volume_backup_id = ANY($2)
          ) x ORDER BY {sort_column} {sort_direction}, created_at DESC, id DESC, type ASC LIMIT $3 OFFSET $4"
-    ))
+    )))
     .bind(&database_ids)
     .bind(&volume_ids)
     .bind(per_page)
@@ -1524,9 +1524,9 @@ async fn service_executions(
         } else {
             "scheduled_volume_backup_executions"
         };
-        let text: Option<String> = sqlx::query_scalar(&format!(
+        let text: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT row_to_json(e)::text FROM {table} e WHERE e.id = $1"
-        ))
+        )))
         .bind(id)
         .fetch_optional(db.pool())
         .await
@@ -1568,14 +1568,14 @@ async fn service_executions(
         // The storages that this run was sent to (`$execution->s3Replicas`), not the storages of
         // the schedule now. A run without a replica has no S3 badge.
         let replicas: Vec<ReplicaRow> =
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT s.name::text, s.bucket::text, s.team_id, s.type::text FROM {} r LEFT JOIN s3_storages s ON s.id = r.s3_storage_id WHERE r.execution_id = $1 ORDER BY r.id",
                 if is_database {
                     "database_backup_s3_replicas"
                 } else {
                     "volume_backup_s3_replicas"
                 }
-            ))
+            )))
             .bind(id)
             .fetch_all(db.pool())
             .await

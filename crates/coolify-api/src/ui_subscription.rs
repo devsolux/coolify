@@ -1443,7 +1443,7 @@ pub async fn stripe_events(
 
 /// `Stripe\\Webhook::constructEvent`: `t=...,v1=...` over `{t}.{payload}`, within five minutes.
 fn signature_ok(header: &str, payload: &[u8], secret: &str, now: i64) -> bool {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     let mut timestamp = None;
     let mut signatures = Vec::new();
     for part in header.split(',') {
@@ -1847,7 +1847,7 @@ async fn process_event(state: &AppState, event: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
 
     fn sign(payload: &str, secret: &str, t: i64) -> String {
         let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).expect("key");

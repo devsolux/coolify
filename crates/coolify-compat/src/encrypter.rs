@@ -16,9 +16,9 @@ use aes::Aes256;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use cbc::cipher::block_padding::Pkcs7;
-use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
-use rand::RngCore;
+use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
@@ -160,9 +160,9 @@ impl Encrypter {
 
     fn encrypt_bytes(&self, plaintext: &[u8]) -> String {
         let mut iv = [0u8; IV_LEN];
-        rand::thread_rng().fill_bytes(&mut iv);
+        rand::rng().fill_bytes(&mut iv);
         let ciphertext = Aes256CbcEnc::new(&self.current.0.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(plaintext);
+            .encrypt_padded_vec::<Pkcs7>(plaintext);
         let iv_b64 = B64.encode(iv);
         let value_b64 = B64.encode(ciphertext);
         let mac = hex::encode(compute_mac(&self.current, &iv_b64, &value_b64));
@@ -208,13 +208,13 @@ impl Encrypter {
             .try_into()
             .map_err(|_| DecryptError::InvalidPayload)?;
         Aes256CbcDec::new(&key.0.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(&ciphertext)
+            .decrypt_padded_vec::<Pkcs7>(&ciphertext)
             .map_err(|_| DecryptError::DecryptionFailed)
     }
 }
 
 fn compute_mac(key: &Key, iv_b64: &str, value_b64: &str) -> Vec<u8> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(&key.0).unwrap_or_else(|_| {
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(&key.0).unwrap_or_else(|_| {
         // HMAC accepts keys of any length; this branch is unreachable.
         unreachable!("HMAC-SHA256 accepts any key length")
     });

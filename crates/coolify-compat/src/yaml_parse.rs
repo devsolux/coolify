@@ -261,7 +261,7 @@ fn is_match(r: &fancy_regex::Regex, s: &str) -> bool {
     r.is_match(s).unwrap_or(false)
 }
 
-fn captures<'a>(r: &fancy_regex::Regex, s: &'a str) -> Option<fancy_regex::Captures<'a>> {
+fn captures<'a>(r: &fancy_regex::Regex, s: &'a str) -> Option<fancy_regex::Captures<'a, str>> {
     r.captures(s).ok().flatten()
 }
 

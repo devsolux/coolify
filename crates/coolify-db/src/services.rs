@@ -207,9 +207,9 @@ fn to_row(j: &Joined) -> DbResult<ServiceRow> {
 
 /// `Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($uuid)->first()`.
 pub async fn find_in_team(db: &Db, team_id: TeamId, uuid: &str) -> DbResult<Option<ServiceRow>> {
-    let r: Option<Joined> = sqlx::query_as(&select(
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
         "s.uuid = $1 AND p.team_id = $2 ORDER BY s.id LIMIT 1",
-    ))
+    )))
     .bind(uuid)
     .bind(team_id)
     .fetch_optional(db.pool())
@@ -228,7 +228,7 @@ pub fn visible(s: &ServiceRow) -> bool {
 }
 
 pub async fn find_by_id(db: &Db, id: i64) -> DbResult<Option<ServiceRow>> {
-    let r: Option<Joined> = sqlx::query_as(&select("s.id = $1"))
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select("s.id = $1")))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -243,7 +243,7 @@ pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<ServiceRow>
         .await?;
     let mut out = Vec::new();
     for (project,) in projects {
-        let rows: Vec<Joined> = sqlx::query_as(&select("e.project_id = $1"))
+        let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select("e.project_id = $1")))
             .bind(project)
             .fetch_all(db.pool())
             .await?;
@@ -259,10 +259,12 @@ pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<ServiceRow>
 
 /// `Server::services()`.
 pub async fn list_for_server(db: &Db, server_id: i64) -> DbResult<Vec<ServiceRow>> {
-    let rows: Vec<Joined> = sqlx::query_as(&select("s.server_id = $1 ORDER BY s.id"))
-        .bind(server_id)
-        .fetch_all(db.pool())
-        .await?;
+    let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
+        "s.server_id = $1 ORDER BY s.id",
+    )))
+    .bind(server_id)
+    .fetch_all(db.pool())
+    .await?;
     rows.iter().map(to_row).collect()
 }
 
@@ -369,9 +371,14 @@ async fn update_row(
         "UPDATE {table} SET {}, updated_at = $1 WHERE id = $2 AND ({changed})",
         set_clause(values, 3)
     );
-    let done = bind_all(sqlx::query(&sql).bind(now).bind(id), values)
-        .execute(db.pool())
-        .await?;
+    let done = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
@@ -409,16 +416,17 @@ pub async fn force_delete(db: &Db, id: i64) -> DbResult<()> {
         ("service_applications", APPLICATION_MORPH),
         ("service_databases", DATABASE_MORPH),
     ] {
-        let children: Vec<(i64,)> =
-            sqlx::query_as(&format!("SELECT id FROM {table} WHERE service_id = $1"))
-                .bind(id)
-                .fetch_all(&mut *tx)
-                .await?;
+        let children: Vec<(i64,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id FROM {table} WHERE service_id = $1"
+        )))
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
         for (child,) in children {
             for storage in ["local_persistent_volumes", "local_file_volumes"] {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "DELETE FROM {storage} WHERE resource_type = $1 AND resource_id = $2"
-                ))
+                )))
                 .bind(morph)
                 .bind(child)
                 .execute(&mut *tx)
@@ -434,10 +442,12 @@ pub async fn force_delete(db: &Db, id: i64) -> DbResult<()> {
                 .await?;
             }
         }
-        sqlx::query(&format!("DELETE FROM {table} WHERE service_id = $1"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE service_id = $1"
+        )))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     }
     sqlx::query("DELETE FROM scheduled_tasks WHERE service_id = $1")
         .bind(id)
@@ -549,10 +559,10 @@ fn sub_row(kind: SubKind, text: &str) -> DbResult<SubRow> {
 
 /// `$service->applications()->get()` / `databases()->get()` (table order).
 pub async fn subs(db: &Db, kind: SubKind, service_id: i64) -> DbResult<Vec<SubRow>> {
-    let rows: Vec<(String,)> = sqlx::query_as(&format!(
+    let rows: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(x)::text FROM {} x WHERE x.service_id = $1 AND x.deleted_at IS NULL ORDER BY x.id",
         kind.table()
-    ))
+    )))
     .bind(service_id)
     .fetch_all(db.pool())
     .await?;
@@ -566,11 +576,11 @@ pub async fn sub_by_name(
     service_id: i64,
     name: &str,
 ) -> DbResult<Option<SubRow>> {
-    let row: Option<(String,)> = sqlx::query_as(&format!(
+    let row: Option<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(x)::text FROM {} x WHERE x.service_id = $1 AND x.name = $2 AND x.deleted_at IS NULL \
          LIMIT 1",
         kind.table()
-    ))
+    )))
     .bind(service_id)
     .bind(name)
     .fetch_optional(db.pool())
@@ -585,11 +595,11 @@ pub async fn sub_by_uuid(
     service_id: i64,
     uuid: &str,
 ) -> DbResult<Option<SubRow>> {
-    let row: Option<(String,)> = sqlx::query_as(&format!(
+    let row: Option<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(x)::text FROM {} x WHERE x.service_id = $1 AND x.uuid = $2 AND x.deleted_at IS NULL \
          LIMIT 1",
         kind.table()
-    ))
+    )))
     .bind(service_id)
     .bind(uuid)
     .fetch_optional(db.pool())
@@ -606,11 +616,11 @@ pub async fn sub_create(
     now: NaiveDateTime,
 ) -> DbResult<SubRow> {
     db.ensure_writable()?;
-    let row: (String,) = sqlx::query_as(&format!(
+    let row: (String,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO {t} AS x (name, service_id, uuid, created_at, updated_at) VALUES ($1, $2, $3, $4, $4) \
          RETURNING row_to_json(x)::text",
         t = kind.table()
-    ))
+    )))
     .bind(name)
     .bind(service_id)
     .bind(new_public_id())
@@ -641,10 +651,10 @@ pub async fn sub_write_image(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET image = $2, updated_at = $3 WHERE id = $1",
         kind.table()
-    ))
+    )))
     .bind(id)
     .bind(image)
     .bind(now)
@@ -663,10 +673,10 @@ pub async fn sub_set_json(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET \"{column}\" = $2::json, updated_at = $3 WHERE id = $1",
         kind.table()
-    ))
+    )))
     .bind(id)
     .bind(json)
     .bind(now)
@@ -702,10 +712,10 @@ pub async fn sub_set_status(
     now: NaiveDateTime,
 ) -> DbResult<bool> {
     db.ensure_writable()?;
-    let done = sqlx::query(&format!(
+    let done = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET status = $2, last_online_at = $3, updated_at = $3 WHERE id = $1 AND status IS DISTINCT FROM $2",
         kind.table()
-    ))
+    )))
     .bind(id)
     .bind(status)
     .bind(now)
@@ -717,10 +727,10 @@ pub async fn sub_set_status(
 /// `$sub->last_online_at = now(); $sub->save()` of `GetContainersStatus`.
 pub async fn sub_touch_online(db: &Db, kind: SubKind, id: i64, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET last_online_at = $2, updated_at = $2 WHERE id = $1",
         kind.table()
-    ))
+    )))
     .bind(id)
     .bind(now)
     .execute(db.pool())
@@ -735,11 +745,12 @@ pub async fn destination_network(db: &Db, service: &ServiceRow) -> DbResult<Stri
         Some(t) if t.ends_with("SwarmDocker") => "swarm_dockers",
         _ => "standalone_dockers",
     };
-    let row: Option<(String,)> =
-        sqlx::query_as(&format!("SELECT network FROM {table} WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(db.pool())
-            .await?;
+    let row: Option<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT network FROM {table} WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?;
     Ok(row.map_or_else(|| "coolify".to_owned(), |r| r.0))
 }
 
@@ -754,9 +765,9 @@ pub async fn destination_record(db: &Db, service: &ServiceRow) -> DbResult<Optio
     } else {
         "standalone_dockers"
     };
-    let row: Option<(String,)> = sqlx::query_as(&format!(
+    let row: Option<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(d)::text FROM {table} d WHERE d.id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -806,7 +817,7 @@ pub async fn file_storages(db: &Db, kind: SubKind, id: i64) -> DbResult<Vec<Reco
     .await
 }
 
-async fn rows_of(db: &Db, sql: &str, morph: &str, id: i64) -> DbResult<Vec<Record>> {
+async fn rows_of(db: &Db, sql: &'static str, morph: &str, id: i64) -> DbResult<Vec<Record>> {
     let rows: Vec<(String,)> = sqlx::query_as(sql)
         .bind(morph)
         .bind(id)
@@ -887,9 +898,9 @@ pub async fn storage_update(
     now: NaiveDateTime,
 ) -> DbResult<Option<Record>> {
     update_row(db, table, id, values, now).await?;
-    let row: Option<(String,)> = sqlx::query_as(&format!(
+    let row: Option<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(v)::text FROM {table} v WHERE v.id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -899,10 +910,12 @@ pub async fn storage_update(
 /// `$storage->delete()`.
 pub async fn storage_delete(db: &Db, table: &'static str, id: i64) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!("DELETE FROM {table} WHERE id = $1"))
-        .bind(id)
-        .execute(db.pool())
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {table} WHERE id = $1"
+    )))
+    .bind(id)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -1454,9 +1467,9 @@ pub async fn team_destination_by_uuid(
         ("standalone_dockers", r"App\Models\StandaloneDocker"),
         ("swarm_dockers", r"App\Models\SwarmDocker"),
     ] {
-        let row: Option<(i64, i64)> = sqlx::query_as(&format!(
+        let row: Option<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT d.id, d.server_id FROM {table} d JOIN servers s ON s.id = d.server_id WHERE s.team_id = $1 AND d.uuid = $2 LIMIT 1"
-        ))
+        )))
         .bind(team_id)
         .bind(uuid)
         .fetch_optional(db.pool())
@@ -1490,7 +1503,7 @@ pub async fn public_port_used(
 
 /// `Environment::services()`.
 pub async fn list_for_environment(db: &Db, environment_id: i64) -> DbResult<Vec<ServiceRow>> {
-    let rows: Vec<Joined> = sqlx::query_as(&select("s.environment_id = $1"))
+    let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select("s.environment_id = $1")))
         .bind(environment_id)
         .fetch_all(db.pool())
         .await?;
@@ -1517,18 +1530,18 @@ pub async fn sub_delete(db: &Db, kind: SubKind, id: i64, now: NaiveDateTime) -> 
         .await?;
     }
     for table in ["local_persistent_volumes", "local_file_volumes"] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM {table} WHERE resource_type = $1 AND resource_id = $2"
-        ))
+        )))
         .bind(kind.morph())
         .bind(id)
         .execute(db.pool())
         .await?;
     }
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET deleted_at = $2, updated_at = $2 WHERE id = $1",
         kind.table()
-    ))
+    )))
     .bind(id)
     .bind(now)
     .execute(db.pool())

@@ -934,10 +934,10 @@ fn s3_only_sql(state: &AppState) -> &'static str {
 }
 
 async fn storage_options(state: &AppState) -> Result<Vec<Value>, ApiError> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, name FROM s3_storages WHERE team_id = 0 AND is_usable = true{} ORDER BY name",
         s3_only_sql(state)
-    ))
+    )))
     .fetch_all(state.db.pool())
     .await
     .map_err(|_| ApiError::Internal)?;
@@ -1042,10 +1042,10 @@ async fn avatar_columns(
         .unwrap_or(choice)
         .parse::<i64>()
         .unwrap_or(0);
-    let found: Option<i64> = sqlx::query_scalar(&format!(
+    let found: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM s3_storages WHERE team_id = 0 AND is_usable = true AND id = $1{}",
         s3_only_sql(state)
-    ))
+    )))
     .bind(id)
     .fetch_optional(state.db.pool())
     .await
@@ -1697,8 +1697,8 @@ async fn updates_action(
 
 /// `InstanceSettings::randomAutoUpdateFrequency`.
 fn random_auto_update_frequency() -> String {
-    use rand::Rng as _;
-    format!("{} 0 * * *", rand::thread_rng().gen_range(0..60))
+    use rand::RngExt as _;
+    format!("{} 0 * * *", rand::rng().random_range(0..60))
 }
 
 // ---- SettingsEmail ----

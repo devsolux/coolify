@@ -70,20 +70,20 @@ pub async fn find_token(
 ) -> DbResult<Option<AccessToken>> {
     let row: Option<TokenRow> = match parsed.id {
         Some(id) => {
-            let row: Option<TokenRow> = sqlx::query_as(&format!(
+            let row: Option<TokenRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT {} FROM personal_access_tokens WHERE id = $1",
                 token_columns(db)
-            ))
+            )))
             .bind(id)
             .fetch_optional(db.pool())
             .await?;
             row.filter(|r| verify_token(&r.token, parsed.plaintext))
         }
         None => {
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT {} FROM personal_access_tokens WHERE token = $1",
                 token_columns(db)
-            ))
+            )))
             .bind(hash_token(parsed.plaintext))
             .fetch_optional(db.pool())
             .await?

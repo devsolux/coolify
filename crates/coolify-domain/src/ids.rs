@@ -1,6 +1,6 @@
 //! Identifiers.
 
-use rand::Rng;
+use rand::RngExt;
 
 /// Team ids are `bigint` in `teams`, but `personal_access_tokens.team_id` is
 /// a string column upstream; parsing happens at the persistence boundary.
@@ -13,9 +13,9 @@ pub const ROOT_TEAM_ID: TeamId = 0;
 /// `Str::lower(Str::random(24))`, i.e. 24 lowercase alphanumerics.
 pub fn new_public_id() -> String {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..24)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 

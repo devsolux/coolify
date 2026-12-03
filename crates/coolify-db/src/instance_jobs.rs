@@ -55,7 +55,7 @@ pub async fn record_missed_database_backup(
          (uuid, database_name, scheduled_database_backup_id, status, message, local_storage_deleted, finished_at, created_at, updated_at{column}) \
          VALUES ($1, $2, $3, 'failed', $4, false, $5, $5, $5{value})"
     );
-    let mut query = sqlx::query(&sql)
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(new_public_id())
         .bind(database_name)
         .bind(backup_id)
@@ -83,7 +83,7 @@ pub async fn record_missed_volume_backup(
          (uuid, scheduled_volume_backup_id, status, message, finished_at, created_at, updated_at{column}) \
          VALUES ($1, $2, 'failed', $3, $4, $4, $4{value})"
     );
-    let mut query = sqlx::query(&sql)
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(new_public_id())
         .bind(backup_id)
         .bind(message)
@@ -251,10 +251,10 @@ pub async fn delete_orphaned_notification_throttles(db: &Db) -> DbResult<u64> {
     db.ensure_writable()?;
     let mut deleted = 0;
     for (model, table) in THROTTLE_MODELS {
-        deleted += sqlx::query(&format!(
+        deleted += sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM notification_throttles t WHERE t.notifiable_type = $1 \
              AND NOT EXISTS (SELECT 1 FROM {table} x WHERE x.id = t.notifiable_id)"
-        ))
+        )))
         .bind(model)
         .execute(db.pool())
         .await?
@@ -273,9 +273,9 @@ pub async fn delete_older_in_batches(
 ) -> DbResult<()> {
     db.ensure_writable()?;
     loop {
-        let deleted = sqlx::query(&format!(
+        let deleted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM {table} WHERE ctid IN (SELECT ctid FROM {table} WHERE {column} < $1 LIMIT $2)"
-        ))
+        )))
         .bind(older_than)
         .bind(batch)
         .execute(db.pool())
@@ -555,15 +555,21 @@ pub async fn certificates_to_regenerate(
     .await?)
 }
 
-/// Ids a query of `cleanup:stucked-resources` selects.
+/// Ids a query of `cleanup:stucked-resources` selects. The statements are coolify-jobs' own, built from
+/// fixed table names.
 pub async fn ids(db: &Db, sql: &str) -> DbResult<Vec<i64>> {
-    Ok(sqlx::query_scalar(sql).fetch_all(db.pool()).await?)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_all(db.pool())
+        .await?)
 }
 
 /// The per-row deletes of `cleanup:stucked-resources`: the statement holds its own table name.
 pub async fn delete_by_id(db: &Db, sql: &str, id: i64) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(sql).bind(id).execute(db.pool()).await?;
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .execute(db.pool())
+        .await?;
     Ok(())
 }
 

@@ -193,7 +193,7 @@ async fn query_application_ids(
             next()
         ));
     }
-    let mut q = sqlx::query_scalar::<_, i64>(&sql);
+    let mut q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some((id, morph)) = source {
         q = q.bind(id).bind(morph);
     }

@@ -20,7 +20,7 @@ use chrono::TimeDelta;
 use coolify_compat::{password, totp, webauthn};
 use coolify_db::{auth_pages as db, profile, users};
 use coolify_jobs::notifications::{self, Ctx, Mail};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Map, Value, json};
 
 use crate::audit::Meta;
@@ -405,9 +405,9 @@ fn forgot_limited(email: &str, ip: &str) -> Option<u64> {
 
 fn random_text(len: usize) -> String {
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..len)
-        .map(|_| CHARS[rng.gen_range(0..CHARS.len())] as char)
+        .map(|_| CHARS[rng.random_range(0..CHARS.len())] as char)
         .collect()
 }
 
@@ -875,7 +875,7 @@ fn passkeys_throttle(meta: &Meta) -> Result<(), ApiError> {
 /// `GenerateVerificationOptions`.
 fn verification_options(rp_id: &str, allow: Vec<Value>) -> (String, Value) {
     let mut challenge = [0u8; 32];
-    rand::thread_rng().fill(&mut challenge);
+    rand::rng().fill(&mut challenge);
     let challenge = webauthn::b64(&challenge);
     let options = json!({
         "challenge": challenge,

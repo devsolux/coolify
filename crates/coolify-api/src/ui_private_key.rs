@@ -124,12 +124,15 @@ async fn usages(state: &AppState, key: &KeyRow, search: &str) -> Result<Value, A
     let mut matches: i64 = 0;
     let mut rows: Vec<Value> = Vec::new();
     for t in USAGE_TYPES {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {}", t.from))
-            .bind(key.team_id)
-            .bind(key.id)
-            .fetch_one(pool)
-            .await
-            .map_err(coolify_db::DbError::from)?;
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) FROM {}",
+            t.from
+        )))
+        .bind(key.team_id)
+        .bind(key.id)
+        .fetch_one(pool)
+        .await
+        .map_err(coolify_db::DbError::from)?;
         let filter = if search.is_empty() {
             String::new()
         } else {
@@ -138,13 +141,16 @@ async fn usages(state: &AppState, key: &KeyRow, search: &str) -> Result<Value, A
         let type_matches: i64 = if search.is_empty() {
             count
         } else {
-            sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {}{filter}", t.from))
-                .bind(key.team_id)
-                .bind(key.id)
-                .bind(&pattern)
-                .fetch_one(pool)
-                .await
-                .map_err(coolify_db::DbError::from)?
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT COUNT(*) FROM {}{filter}",
+                t.from
+            )))
+            .bind(key.team_id)
+            .bind(key.id)
+            .bind(&pattern)
+            .fetch_one(pool)
+            .await
+            .map_err(coolify_db::DbError::from)?
         };
         matches += type_matches;
         let missing = USAGE_LIMIT - rows.len() as i64;
@@ -155,9 +161,10 @@ async fn usages(state: &AppState, key: &KeyRow, search: &str) -> Result<Value, A
                 url = t.url,
                 from = t.from,
             );
-            let mut query = sqlx::query_as::<_, (String, Option<String>)>(&sql)
-                .bind(key.team_id)
-                .bind(key.id);
+            let mut query =
+                sqlx::query_as::<_, (String, Option<String>)>(sqlx::AssertSqlSafe(sql.as_str()))
+                    .bind(key.team_id)
+                    .bind(key.id);
             if !search.is_empty() {
                 query = query.bind(&pattern);
             }

@@ -26,8 +26,25 @@ async fn key_uuid(h: &Harness) -> String {
     r.json()["uuid"].as_str().unwrap().to_string()
 }
 
-async fn scalar_i64(h: &Harness, sql: &str) -> i64 {
+async fn scalar_i64(h: &Harness, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql)
+        .fetch_one(h.tdb.db.pool())
+        .await
+        .unwrap()
+}
+
+/// `sql` with `$1` bound to `id`.
+async fn scalar_i64_of(h: &Harness, sql: impl sqlx::SqlSafeStr, id: i64) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_one(h.tdb.db.pool())
+        .await
+        .unwrap()
+}
+
+async fn server_id(h: &Harness, uuid: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM servers WHERE uuid = $1")
+        .bind(uuid)
         .fetch_one(h.tdb.db.pool())
         .await
         .unwrap()
@@ -96,14 +113,22 @@ async fn create_writes_upstream_rows_and_reads_back() {
     );
     // `HasSafeStringAttribute` (4.7.5): a missing description stays NULL.
     assert_eq!((name.as_str(), description.as_deref()), ("web 1", None));
-    let sid = scalar_i64(&h, &format!("SELECT id FROM servers WHERE uuid = '{uuid}'")).await;
-    assert_eq!(scalar_i64(&h, &format!("SELECT count(*) FROM standalone_dockers WHERE server_id = {sid} AND network = 'coolify'")).await, 1);
-    let token: String = sqlx::query_scalar(&format!(
-        "SELECT sentinel_token FROM server_settings WHERE server_id = {sid}"
-    ))
-    .fetch_one(h.tdb.db.pool())
-    .await
-    .unwrap();
+    let sid = server_id(&h, &uuid).await;
+    assert_eq!(
+        scalar_i64_of(
+            &h,
+            "SELECT count(*) FROM standalone_dockers WHERE server_id = $1 AND network = 'coolify'",
+            sid
+        )
+        .await,
+        1
+    );
+    let token: String =
+        sqlx::query_scalar("SELECT sentinel_token FROM server_settings WHERE server_id = $1")
+            .bind(sid)
+            .fetch_one(h.tdb.db.pool())
+            .await
+            .unwrap();
     // `encrypt(json_encode(['server_uuid' => ...]))`, encrypted again by the cast.
     let enc = Encrypter::new(APP_KEY).unwrap();
     let inner = enc.decrypt_string(&token).unwrap();
@@ -111,9 +136,10 @@ async fn create_writes_upstream_rows_and_reads_back() {
         enc.decrypt_maybe_serialized(&inner).unwrap(),
         format!(r#"{{"server_uuid":"{uuid}"}}"#)
     );
-    let vars: Vec<(String, String)> = sqlx::query_as(&format!(
-        "SELECT key, value FROM shared_environment_variables WHERE server_id = {sid} ORDER BY id"
-    ))
+    let vars: Vec<(String, String)> = sqlx::query_as(
+        "SELECT key, value FROM shared_environment_variables WHERE server_id = $1 ORDER BY id",
+    )
+    .bind(sid)
     .fetch_all(h.tdb.db.pool())
     .await
     .unwrap();
@@ -366,7 +392,7 @@ async fn update_and_delete() {
     );
 
     // Delete: the row and its settings, destinations and variables go away.
-    let sid = scalar_i64(&h, &format!("SELECT id FROM servers WHERE uuid = '{uuid}'")).await;
+    let sid = server_id(&h, &uuid).await;
     // `api.ability:delete` since v4.6.0.
     h.call("DELETE", &path, Some("acme_owner_delete"), None)
         .await
@@ -378,7 +404,12 @@ async fn update_and_delete() {
         "shared_environment_variables WHERE server_id",
     ] {
         assert_eq!(
-            scalar_i64(&h, &format!("SELECT count(*) FROM {table} = {sid}")).await,
+            scalar_i64_of(
+                &h,
+                sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table} = $1")),
+                sid
+            )
+            .await,
             0,
             "{table}"
         );

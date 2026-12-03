@@ -15,7 +15,7 @@ use axum::{Extension, Json, Router};
 use coolify_db::team_pages as tp;
 use coolify_domain::Role;
 use coolify_jobs::notifications::{self, Mail};
-use rand::Rng;
+use rand::RngExt;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -538,9 +538,9 @@ async fn invitation_url(state: &AppState, path: &str) -> Result<String, ApiError
 /// `new_public_id(32)`.
 fn public_id(len: usize) -> String {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..len)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 
@@ -548,9 +548,9 @@ fn public_id(len: usize) -> String {
 fn random_password() -> String {
     const ALPHABET: &[u8] =
         b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789~!#$%^&*()-_.,<>?/\\{}[]|:;";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..32)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 

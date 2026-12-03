@@ -249,7 +249,7 @@ pub async fn find(db: &Db, ch: &Channel, team_id: i64) -> DbResult<Option<Record
         "SELECT row_to_json(t)::text FROM {} t WHERE team_id = $1 LIMIT 1",
         ch.table
     );
-    let row: Option<String> = sqlx::query_scalar(&sql)
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team_id)
         .fetch_optional(db.pool())
         .await?;
@@ -266,7 +266,10 @@ pub async fn first_or_create(db: &Db, ch: &Channel, team_id: i64) -> DbResult<(R
         "INSERT INTO {} (team_id) VALUES ($1) ON CONFLICT (team_id) DO NOTHING",
         ch.table
     );
-    sqlx::query(&sql).bind(team_id).execute(db.pool()).await?;
+    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(team_id)
+        .execute(db.pool())
+        .await?;
     let r = find(db, ch, team_id)
         .await?
         .ok_or_else(|| DbError::Schema("notification settings row vanished".into()))?;
@@ -303,9 +306,12 @@ pub async fn update(
         ch.table,
         set_clause(values, 2)
     );
-    bind_all(sqlx::query(&sql).bind(team_id), values)
-        .execute(db.pool())
-        .await?;
+    bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(team_id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -343,7 +349,7 @@ pub async fn record_delivery_failure(
         "UPDATE {} SET failure_count = failure_count + 1 WHERE team_id = $1 RETURNING failure_count, {enabled}",
         ch.table
     );
-    let row: Option<(i32, bool)> = sqlx::query_as(&sql)
+    let row: Option<(i32, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(team_id)
         .fetch_optional(db.pool())
         .await?;
@@ -363,7 +369,10 @@ pub async fn record_delivery_failure(
         "UPDATE {} SET {off}, failure_count = 0 WHERE team_id = $1",
         ch.table
     );
-    sqlx::query(&sql).bind(team_id).execute(db.pool()).await?;
+    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(team_id)
+        .execute(db.pool())
+        .await?;
     Ok(DeliveryFailure {
         failure_count,
         disabled: true,
@@ -377,6 +386,9 @@ pub async fn reset_delivery_failures(db: &Db, ch: &Channel, team_id: i64) -> DbR
         "UPDATE {} SET failure_count = 0 WHERE team_id = $1 AND failure_count <> 0",
         ch.table
     );
-    sqlx::query(&sql).bind(team_id).execute(db.pool()).await?;
+    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(team_id)
+        .execute(db.pool())
+        .await?;
     Ok(())
 }

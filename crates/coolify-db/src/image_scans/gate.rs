@@ -89,10 +89,10 @@ pub async fn running_scan(
     resource_type: &str,
     resource_id: i64,
 ) -> DbResult<Option<ImageScanRow>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} LIMIT 1",
         running_scans_sql(&prefixed(SCAN_COLUMNS))
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .fetch_optional(db.pool())
@@ -106,13 +106,13 @@ pub async fn running_scan_refs(
     resource_type: &str,
     resource_id: i64,
 ) -> DbResult<Vec<(i64, String)>> {
-    Ok(
-        sqlx::query_as(&running_scans_sql("s.id, s.image_ref::text"))
-            .bind(resource_type)
-            .bind(resource_id)
-            .fetch_all(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(running_scans_sql(
+        "s.id, s.image_ref::text",
+    )))
+    .bind(resource_type)
+    .bind(resource_id)
+    .fetch_all(db.pool())
+    .await?)
 }
 
 /// `hasEarlierFinishedDeployment()`: a finished deployment of the application that is not a
@@ -144,7 +144,7 @@ pub async fn earlier_scans(
     excluded_image_ids: &[String],
 ) -> DbResult<Vec<ImageScanRow>> {
     let columns = prefixed(SCAN_COLUMNS);
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {columns} FROM image_scans s \
          WHERE s.resource_type = $1 AND s.resource_id = $2 AND s.status = '{STATUS_COMPLETED}' \
          AND (s.deployment_queue_id IS NULL OR EXISTS (SELECT 1 FROM application_deployment_queues q \
@@ -153,7 +153,7 @@ pub async fn earlier_scans(
          WHERE q.id = s.deployment_queue_id AND {BLOCKED}) \
          AND s.image_id != ALL($4) \
          ORDER BY s.scanned_at DESC, s.id DESC LIMIT 50"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .bind(deployment_queue_id)
@@ -172,22 +172,22 @@ pub async fn blocked_image_ids(
     application_id: i64,
     deployment_queue_id: i64,
 ) -> DbResult<Vec<String>> {
-    let stored: Vec<Option<String>> = sqlx::query_scalar(&format!(
+    let stored: Vec<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT CASE WHEN jsonb_typeof(q.scan_gate_result->'image_id') = 'string' \
          THEN q.scan_gate_result->>'image_id' END \
          FROM application_deployment_queues q \
          WHERE q.application_id = $1 AND q.pull_request_id = 0 AND q.id != $2 AND {BLOCKED} ORDER BY q.id"
-    ))
+    )))
     .bind(application_id.to_string())
     .bind(deployment_queue_id)
     .fetch_all(db.pool())
     .await?;
-    let scanned: Vec<Option<String>> = sqlx::query_scalar(&format!(
+    let scanned: Vec<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT s.image_id::text FROM image_scans s \
          WHERE s.resource_type = $1 AND s.resource_id = $2 AND s.image_id IS NOT NULL \
          AND EXISTS (SELECT 1 FROM application_deployment_queues q WHERE q.id = s.deployment_queue_id \
          AND q.pull_request_id = 0 AND q.id != $3 AND {BLOCKED}) ORDER BY s.id"
-    ))
+    )))
     .bind(resource_type)
     .bind(application_id)
     .bind(deployment_queue_id)
@@ -229,12 +229,12 @@ pub async fn image_ran_before(
     resource_id: i64,
     image_id: &str,
 ) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM image_scans s \
          WHERE s.resource_type = $1 AND s.resource_id = $2 AND s.image_id = $3 \
          AND EXISTS (SELECT 1 FROM application_deployment_queues q \
          WHERE q.id = s.deployment_queue_id AND q.status = '{DEPLOYMENT_FINISHED}'))"
-    ))
+    )))
     .bind(resource_type)
     .bind(resource_id)
     .bind(image_id)

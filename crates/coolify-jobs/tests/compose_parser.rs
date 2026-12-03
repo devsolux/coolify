@@ -71,15 +71,15 @@ async fn seed(db: &coolify_db::Db, enc: &Encrypter, ctx: &Value, before: &Value)
         if let Some(o) = row.as_object_mut() {
             o.retain(|k, _| table_columns.contains(k));
         }
-        sqlx::query(&insert_row(table, &row))
+        sqlx::query(sqlx::AssertSqlSafe(insert_row(table, &row)))
             .bind(row.to_string())
             .execute(pool)
             .await
             .unwrap_or_else(|e| panic!("seeding {table}: {e}"));
         for (c, text) in json_texts {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE {table} SET \"{c}\" = $1::json WHERE id = $2"
-            ))
+            )))
             .bind(text)
             .bind(row["id"].as_i64())
             .execute(pool)

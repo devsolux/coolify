@@ -5,8 +5,8 @@
 //! `findToken` accepts both the `id|plaintext` form (lookup by id, then a
 //! constant-time hash comparison) and a bare plaintext (lookup by hash).
 
-use rand::Rng;
-use rand::distributions::Alphanumeric;
+use rand::RngExt;
+use rand::distr::Alphanumeric;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
@@ -64,7 +64,7 @@ pub fn verify_token(stored_hash: &str, plaintext: &str) -> bool {
 /// alphanumerics followed by the CRC32B checksum of those characters
 /// (8 lowercase hex chars), optionally prefixed by `sanctum.token_prefix`.
 pub fn generate_plaintext(prefix: &str) -> String {
-    let entropy: String = rand::thread_rng()
+    let entropy: String = rand::rng()
         .sample_iter(&Alphanumeric)
         .take(40)
         .map(char::from)

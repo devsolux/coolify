@@ -42,14 +42,14 @@ server.
 
 ## Commands
 
-**Toolchain.** `rust-toolchain.toml` pins Rust 1.99.1 with the `wasm32-wasip2` target. A `cargo` from
+**Toolchain.** `rust-toolchain.toml` pins Rust 1.100.1 (MSRV 1.100) with the `wasm32-wasip2` target. A `cargo` from
 Homebrew or a distribution, earlier on `PATH`, ignores that file. Plugin tests then fail with "building
 plugins/ failed" because the target is missing. The `Makefile` puts rustup's copy of the pinned
 toolchain first on its own, and `make toolchain` checks it. Outside `make`, check `cargo --version`;
 if needed, put rustup's toolchain first:
 
 ```bash
-export PATH="$HOME/.rustup/toolchains/1.99.1-aarch64-apple-darwin/bin:$PATH"   # adjust the host triple
+export PATH="$HOME/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH"   # adjust the host triple
 ```
 
 | Task | Command |

@@ -152,7 +152,7 @@ async fn rewrite_domains(
     );
     let mut last_id = i64::MIN;
     loop {
-        let rows = sqlx::query(&select)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(select.as_str()))
             .bind(last_id)
             .fetch_all(&mut *conn)
             .await?;
@@ -173,9 +173,9 @@ async fn rewrite_domains(
                     rewrite_urls(&value)
                 };
                 if rewritten != value {
-                    sqlx::query(&format!(
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
                         "UPDATE public.{table} SET {column} = $1 WHERE id = $2"
-                    ))
+                    )))
                     .bind(rewritten)
                     .bind(id)
                     .execute(&mut *conn)

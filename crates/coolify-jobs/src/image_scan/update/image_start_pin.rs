@@ -187,10 +187,7 @@ fn from_value(value: &Value) -> Pins {
 /// Upstream's `md5(serialize($pins))`. It only names the set of pins in the cache key of
 /// `take()` with a server, so any stable hash of the pins does: here the MD5 of their JSON.
 fn fingerprint(pins: &[(String, Pin)]) -> String {
-    format!(
-        "{:x}",
-        md5::Md5::digest(to_value(pins).to_string().as_bytes())
-    )
+    hex::encode(md5::Md5::digest(to_value(pins).to_string().as_bytes()))
 }
 
 #[cfg(test)]

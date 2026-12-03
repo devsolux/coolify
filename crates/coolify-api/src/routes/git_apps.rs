@@ -154,9 +154,9 @@ pub(super) async fn list_rows(
     table: &str,
     team: i64,
 ) -> Result<Vec<Record>, ApiError> {
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {table} s WHERE team_id = $1 OR is_system_wide = true"
-    ))
+    )))
     .bind(team)
     .fetch_all(state.db.pool())
     .await
@@ -180,9 +180,9 @@ async fn team_row(
             "Server Error",
         ));
     };
-    let row: Option<String> = sqlx::query_scalar(&format!(
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {table} s WHERE id = $1 AND team_id = $2"
-    ))
+    )))
     .bind(id)
     .bind(team)
     .fetch_optional(state.db.pool())
@@ -926,11 +926,11 @@ pub async fn gitlab_index(
 
 /// `Str::random(32)`.
 pub fn random_token(n: usize) -> String {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..n)
-        .map(|_| char::from(CHARS[rng.gen_range(0..CHARS.len())]))
+        .map(|_| char::from(CHARS[rng.random_range(0..CHARS.len())]))
         .collect()
 }
 

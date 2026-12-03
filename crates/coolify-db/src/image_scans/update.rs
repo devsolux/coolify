@@ -68,9 +68,9 @@ pub async fn write_service_images(
     .execute(&mut *tx)
     .await?;
     for (image, table) in images.iter().zip(tables) {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET image = $2, updated_at = $3 WHERE id = $1 AND image IS DISTINCT FROM $2"
-        ))
+        )))
         .bind(image.id)
         .bind(image.image)
         .bind(now)

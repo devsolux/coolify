@@ -10,7 +10,7 @@ use coolify_compat::Encrypter;
 use coolify_db::Db;
 use coolify_db::database_parts as parts;
 use coolify_db::records::Record;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 use crate::Jobs;
@@ -1142,7 +1142,7 @@ fn uri_encode(s: &str) -> String {
 }
 
 fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let Ok(mut m) = <Hmac<Sha256> as Mac>::new_from_slice(key) else {
+    let Ok(mut m) = <Hmac<Sha256> as KeyInit>::new_from_slice(key) else {
         return Vec::new();
     };
     m.update(data);

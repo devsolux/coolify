@@ -53,21 +53,21 @@ const COLUMNS: &str = "id, name, email, password, two_factor_secret, two_factor_
 
 /// Upstream lowercases emails on write (`User` mutator) and on login.
 pub async fn find_by_email(db: &Db, email: &str) -> DbResult<Option<LoginUser>> {
-    Ok(
-        sqlx::query_as(&format!("SELECT {COLUMNS} FROM users WHERE email = $1"))
-            .bind(email.trim().to_lowercase())
-            .fetch_optional(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM users WHERE email = $1"
+    )))
+    .bind(email.trim().to_lowercase())
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 pub async fn get(db: &Db, id: i64) -> DbResult<Option<LoginUser>> {
-    Ok(
-        sqlx::query_as(&format!("SELECT {COLUMNS} FROM users WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM users WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 /// `$user->updated_at = now(); $user->save()` on login.
@@ -137,10 +137,10 @@ pub async fn memberships(db: &Db, user_id: i64) -> DbResult<Vec<Membership>> {
         "NULL::text"
     };
     #[allow(clippy::type_complexity)]
-    let rows: Vec<(i64, String, String, bool, bool, Option<String>, Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String, String, bool, bool, Option<String>, Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.id, t.name, tu.role, {flag}, {boarding}, {avatar}, t.updated_at, {access} FROM team_user tu JOIN teams t ON t.id = tu.team_id \
          WHERE tu.user_id = $1 ORDER BY tu.id"
-    ))
+    )))
     .bind(user_id)
     .fetch_all(db.pool())
     .await?;

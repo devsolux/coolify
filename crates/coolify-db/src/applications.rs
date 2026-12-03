@@ -132,9 +132,9 @@ pub async fn find_in_team(
     team_id: TeamId,
     uuid: &str,
 ) -> DbResult<Option<ApplicationRow>> {
-    let r: Option<Joined> = sqlx::query_as(&select(
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
         "a.uuid = $1 AND p.team_id = $2 ORDER BY a.id LIMIT 1",
-    ))
+    )))
     .bind(uuid)
     .bind(team_id)
     .fetch_optional(db.pool())
@@ -150,7 +150,7 @@ pub fn visible(a: &ApplicationRow) -> bool {
 /// `Application::withTrashed()->find($id)`.
 pub async fn find_with_trashed(db: &Db, id: i64) -> DbResult<Option<ApplicationRow>> {
     let sql = select("a.id = $1").replace("a.deleted_at IS NULL AND ", "");
-    let r: Option<Joined> = sqlx::query_as(&sql)
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -158,7 +158,7 @@ pub async fn find_with_trashed(db: &Db, id: i64) -> DbResult<Option<ApplicationR
 }
 
 pub async fn find_by_id(db: &Db, id: i64) -> DbResult<Option<ApplicationRow>> {
-    let r: Option<Joined> = sqlx::query_as(&select("a.id = $1"))
+    let r: Option<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select("a.id = $1")))
         .bind(id)
         .fetch_optional(db.pool())
         .await?;
@@ -215,10 +215,12 @@ pub fn shared_image_name_message(other_name: Option<&str>, image_name: &str) -> 
 
 /// `Application::ownedByCurrentTeamAPI($team)->get()`: ordered by name.
 pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<ApplicationRow>> {
-    let rows: Vec<Joined> = sqlx::query_as(&select("p.team_id = $1 ORDER BY a.name"))
-        .bind(team_id)
-        .fetch_all(db.pool())
-        .await?;
+    let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
+        "p.team_id = $1 ORDER BY a.name",
+    )))
+    .bind(team_id)
+    .fetch_all(db.pool())
+    .await?;
     let rows: Vec<ApplicationRow> = rows.iter().map(to_row).collect::<DbResult<_>>()?;
     Ok(rows.into_iter().filter(visible).collect())
 }
@@ -242,23 +244,25 @@ pub async fn ids_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<i64>> {
 
 /// `Environment::applications()` (table order).
 pub async fn list_for_environment(db: &Db, environment_id: i64) -> DbResult<Vec<ApplicationRow>> {
-    let rows: Vec<Joined> = sqlx::query_as(&select("a.environment_id = $1 ORDER BY a.id"))
-        .bind(environment_id)
-        .fetch_all(db.pool())
-        .await?;
+    let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(
+        "a.environment_id = $1 ORDER BY a.id",
+    )))
+    .bind(environment_id)
+    .fetch_all(db.pool())
+    .await?;
     let rows: Vec<ApplicationRow> = rows.iter().map(to_row).collect::<DbResult<_>>()?;
     Ok(rows.into_iter().filter(visible).collect())
 }
 
 /// `Server::applications()`: applications on the server's standalone Docker destinations.
 pub async fn list_for_server(db: &Db, server_id: i64) -> DbResult<Vec<ApplicationRow>> {
-    let rows: Vec<Joined> = sqlx::query_as(&select(&format!(
+    let rows: Vec<Joined> = sqlx::query_as(sqlx::AssertSqlSafe(select(&format!(
         "((a.destination_type = '{STANDALONE_DOCKER_MORPH}' AND a.destination_id IN \
          (SELECT id FROM standalone_dockers WHERE server_id = $1)) \
          OR (a.destination_type = '{SWARM_DOCKER_MORPH}' AND a.destination_id IN \
          (SELECT id FROM swarm_dockers WHERE server_id = $1)) \
          OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1)) ORDER BY a.id"
-    )))
+    ))))
     .bind(server_id)
     .fetch_all(db.pool())
     .await?;
@@ -339,7 +343,7 @@ pub async fn create(db: &Db, n: NewApplication, now: NaiveDateTime) -> DbResult<
     );
     let mut tx = db.pool().begin().await?;
     let id: i64 = bind_all(
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(n.environment_id)
             .bind(n.destination_id)
             .bind(n.destination_type)
@@ -370,9 +374,12 @@ pub async fn create(db: &Db, n: NewApplication, now: NaiveDateTime) -> DbResult<
         names.join(", "),
         placeholders.join(", ")
     );
-    bind_all(sqlx::query(&sql).bind(now), &settings)
-        .execute(&mut *tx)
-        .await?;
+    bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(now),
+        &settings,
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -409,9 +416,14 @@ pub async fn update_if_changed(
         "UPDATE applications SET {}{status_touch}, updated_at = $1 WHERE id = $2 AND ({changed})",
         set_clause(values, 3)
     );
-    let done = bind_all(sqlx::query(&sql).bind(now).bind(id), values)
-        .execute(db.pool())
-        .await?;
+    let done = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
@@ -440,9 +452,14 @@ pub async fn update_settings(
         "UPDATE application_settings SET {}, updated_at = $1 WHERE application_id = $2 AND ({changed})",
         set_clause(values, 3)
     );
-    let done = bind_all(sqlx::query(&sql).bind(now).bind(application_id), values)
-        .execute(db.pool())
-        .await?;
+    let done = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(application_id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
@@ -493,9 +510,9 @@ pub async fn force_delete(db: &Db, id: i64, now: NaiveDateTime) -> DbResult<()> 
             "resourceable_id",
         ),
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM {table} WHERE {col_type} = $1 AND {col_id} = $2"
-        ))
+        )))
         .bind(MORPH)
         .bind(id)
         .execute(&mut *tx)
@@ -550,10 +567,10 @@ pub async fn server_has_active_deployment(db: &Db, server_id: i64) -> DbResult<b
 
 /// `$app->docker_registry_image_name ?? $app->uuid` of a server's applications.
 pub async fn server_image_repositories(db: &Db, server_id: i64) -> DbResult<Vec<String>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT COALESCE(a.docker_registry_image_name, a.uuid) FROM applications a JOIN standalone_dockers sd ON sd.id = a.destination_id \
          WHERE a.destination_type = '{STANDALONE_DOCKER_MORPH}' AND a.deleted_at IS NULL AND sd.server_id = $1"
-    ))
+    )))
     .bind(server_id)
     .fetch_all(db.pool())
     .await?)
@@ -572,10 +589,10 @@ pub async fn preview_suffix_volumes(db: &Db, id: i64) -> DbResult<Vec<(String, b
 
 /// Servers with at least one application on a standalone Docker destination.
 pub async fn servers_with_applications(db: &Db) -> DbResult<Vec<i64>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT sd.server_id FROM applications a JOIN standalone_dockers sd ON sd.id = a.destination_id \
          WHERE a.destination_type = '{STANDALONE_DOCKER_MORPH}' AND a.deleted_at IS NULL"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?)
 }
@@ -635,9 +652,9 @@ pub async fn source_exists(db: &Db, source_type: &str, source_id: i64) -> DbResu
         r"App\Models\GiteaApp" => "gitea_apps",
         _ => return Ok(false),
     };
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1)"
-    ))
+    )))
     .bind(source_id)
     .fetch_one(db.pool())
     .await?)
@@ -963,13 +980,13 @@ pub async fn deployment_history(db: &Db, application_id: i64) -> DbResult<Vec<De
     } else {
         ""
     };
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(q)::text FROM (\
            SELECT id, application_id, deployment_uuid, pull_request_id, status, commit, commit_message, \
                   is_webhook, is_api, is_mcp, rollback, server_id, server_name, created_at, updated_at, finished_at{gate} \
              FROM application_deployment_queues WHERE application_id = $1 \
             ORDER BY created_at DESC, id DESC) q",
-    ))
+    )))
     .bind(application_id.to_string())
     .fetch_all(db.pool())
     .await?;
@@ -1109,7 +1126,12 @@ pub async fn update_deployment(
         "UPDATE application_deployment_queues SET {}{hook}, updated_at = $1 WHERE id = $2",
         set_clause(values, 3)
     );
-    let mut q = bind_all(sqlx::query(&sql).bind(now).bind(id), values);
+    let mut q = bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    );
     if !hook.is_empty() {
         q = q.bind(new_status);
     }
@@ -1141,10 +1163,10 @@ pub async fn transition_status(
         tx.commit().await?;
         return Ok(current);
     }
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE application_deployment_queues SET status = $1, {}, updated_at = $2 WHERE id = $3",
         finished_at_on_final_status("$1", "$2")
-    ))
+    )))
     .bind(status)
     .bind(now)
     .bind(id)

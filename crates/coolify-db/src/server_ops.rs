@@ -34,9 +34,9 @@ pub async fn save_json_column(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE servers SET \"{column}\" = $1::json, updated_at = $2 WHERE id = $3"
-    ))
+    )))
     .bind(value)
     .bind(now)
     .bind(server_id)
@@ -54,9 +54,9 @@ pub async fn save_settings_json(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE server_settings SET \"{column}\" = $1::json, updated_at = $2 WHERE server_id = $3"
-    ))
+    )))
     .bind(value)
     .bind(now)
     .bind(server_id)
@@ -450,9 +450,14 @@ pub async fn update_shared_env(
         "UPDATE shared_environment_variables SET {}, updated_at = $1 WHERE id = $2",
         crate::servers::set_clause(values, 3)
     );
-    crate::servers::bind_all(sqlx::query(&sql).bind(now).bind(id), values)
-        .execute(db.pool())
-        .await?;
+    crate::servers::bind_all(
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(now)
+            .bind(id),
+        values,
+    )
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 

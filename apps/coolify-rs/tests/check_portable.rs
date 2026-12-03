@@ -48,9 +48,9 @@ async fn check_portable_reports_and_exits() {
 
     // A provider plugin's build pack, marked, and one nobody marked.
     coolify_plugins::store::migrate(&tdb.db).await.unwrap();
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "{APP} (2, 'a2', 'go', 'r', 'main', 'acme-go', 1), (3, 'a3', 'rb', 'r', 'main', 'acme-ruby', 1)"
-    ))
+    )))
     .execute(tdb.db.pool())
     .await
     .unwrap();

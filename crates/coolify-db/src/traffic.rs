@@ -111,7 +111,7 @@ pub async fn container_resources(db: &Db, uuids: &[String]) -> DbResult<Vec<Cont
          FROM ({}) r ORDER BY uuid, rank",
         parts.join(" UNION ALL ")
     );
-    Ok(sqlx::query_as(&query)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query.as_str()))
         .bind(uuids)
         .fetch_all(db.pool())
         .await?)
@@ -120,22 +120,22 @@ pub async fn container_resources(db: &Db, uuids: &[String]) -> DbResult<Vec<Cont
 /// `Application::ownedByCurrentTeam()` then `Service::ownedByCurrentTeam()`, each ordered by name,
 /// with the relations `TrafficResource` reads.
 pub async fn team_resources(db: &Db, team_id: TeamId) -> DbResult<Vec<TrafficResourceRow>> {
-    let applications: Vec<Row> = sqlx::query_as(&format!(
+    let applications: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT a.id, a.uuid, a.name, {server}, e.uuid, p.uuid, p.name, a.fqdn, a.docker_compose_domains \
          FROM applications a JOIN environments e ON e.id = a.environment_id JOIN projects p ON p.id = e.project_id \
          WHERE a.deleted_at IS NULL AND p.team_id = $1 ORDER BY a.name",
         server = server_of_destination("a"),
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?;
-    let services: Vec<Row> = sqlx::query_as(&format!(
+    let services: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.id, s.uuid, s.name, COALESCE((SELECT sv.uuid FROM servers sv WHERE sv.deleted_at IS NULL AND sv.id = s.server_id), {server}), \
          e.uuid, p.uuid, p.name, NULL::text, NULL::text \
          FROM services s JOIN environments e ON e.id = s.environment_id JOIN projects p ON p.id = e.project_id \
          WHERE s.deleted_at IS NULL AND p.team_id = $1 ORDER BY s.name",
         server = server_of_destination("s"),
-    ))
+    )))
     .bind(team_id)
     .fetch_all(db.pool())
     .await?;

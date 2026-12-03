@@ -393,10 +393,10 @@ async fn queue_checks(
                 origin.as_ref(),
             )
             .await;
-            let stored: Option<String> = sqlx::query_scalar(&format!(
+            let stored: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT domain_dns_statuses::jsonb -> $2 ->> 'check_id' FROM {} WHERE id = $1",
                 row.table
-            ))
+            )))
             .bind(row.id)
             .bind(&row.key)
             .fetch_optional(st.db.pool())
@@ -706,10 +706,10 @@ async fn finished(
 
 /// `$resource->domain_dns_statuses[$key] = $status`. The column is plain JSON text upstream.
 async fn set_status(state: &AppState, row: &DomainRow, status: &Value) -> Result<(), ApiError> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET domain_dns_statuses = (COALESCE(domain_dns_statuses::jsonb, '{{}}'::jsonb) || jsonb_build_object($2::text, $3::jsonb))::json, updated_at = $4 WHERE id = $1",
         row.table
-    ))
+    )))
     .bind(row.id)
     .bind(&row.key)
     .bind(status.to_string())

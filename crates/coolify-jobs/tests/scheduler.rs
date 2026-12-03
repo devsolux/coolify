@@ -62,7 +62,7 @@ async fn task(db: &Db, id: i64, application_id: Option<i64>, frequency: &str, en
 }
 
 async fn scalar(db: &Db, query: &str) -> i64 {
-    sqlx::query_scalar(query)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .fetch_one(db.pool())
         .await
         .unwrap()

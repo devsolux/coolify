@@ -245,13 +245,16 @@ pub struct AssertionExpected<'a> {
 
 /// `RSASSA-PKCS1-v1_5` with SHA-256 for a public key given as big-endian modulus and exponent.
 pub fn rs256_verify(n: &[u8], e: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    use rsa::{BigUint, Pkcs1v15Sign, RsaPublicKey};
+    use rsa::{BoxedUint, Pkcs1v15Sign, PublicKey};
     /// `DigestInfo` of SHA-256.
     const PREFIX: [u8; 19] = [
         0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
         0x05, 0x00, 0x04, 0x20,
     ];
-    let Ok(key) = RsaPublicKey::new(BigUint::from_bytes_be(n), BigUint::from_bytes_be(e)) else {
+    let Ok(key) = PublicKey::new(
+        BoxedUint::from_be_slice_vartime(n),
+        BoxedUint::from_be_slice_vartime(e),
+    ) else {
         return false;
     };
     let scheme = Pkcs1v15Sign {

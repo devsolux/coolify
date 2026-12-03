@@ -4,7 +4,7 @@
 //! 6-digit, 30-second, HMAC-SHA1 codes with a window of one step on either
 //! side (`verifyKeyNewer`), refusing a code whose step was already used.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 use subtle::ConstantTimeEq;
 
@@ -36,7 +36,7 @@ pub fn base32_decode(s: &str) -> Option<Vec<u8>> {
 
 /// The code for a time step.
 pub fn code_at(secret: &[u8], step: u64) -> String {
-    let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(secret)
+    let mut mac = <Hmac<Sha1> as KeyInit>::new_from_slice(secret)
         .unwrap_or_else(|_| unreachable!("HMAC accepts any key length"));
     mac.update(&step.to_be_bytes());
     let h = mac.finalize().into_bytes();
@@ -80,22 +80,22 @@ pub fn verify(
 
 /// `generateSecretKey`: a random base32 secret.
 pub fn generate_secret(length: usize) -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     (0..length)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 
 /// `RecoveryCode::generate`: `Str::random(10).'-'.Str::random(10)`.
 pub fn recovery_code() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let mut part = || -> String {
         (0..10)
-            .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+            .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
             .collect()
     };
     format!("{}-{}", part(), part())

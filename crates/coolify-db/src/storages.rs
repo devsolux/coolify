@@ -36,9 +36,9 @@ pub async fn list(
     resource_id: i64,
 ) -> DbResult<Vec<Record>> {
     let table = kind.table();
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {table} s WHERE resource_type = $1 AND resource_id = $2 ORDER BY id"
-    ))
+    )))
     .bind(morph)
     .bind(resource_id)
     .fetch_all(db.pool())
@@ -127,13 +127,18 @@ pub async fn save_dirty(
             .collect::<Vec<_>>()
             .join(", ");
         let sql = format!("UPDATE {table} SET {set}, updated_at = $1 WHERE id = $2");
-        bind_all(sqlx::query(&sql).bind(now).bind(id), dirty)
-            .execute(db.pool())
-            .await?;
+        bind_all(
+            sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(now)
+                .bind(id),
+            dirty,
+        )
+        .execute(db.pool())
+        .await?;
     }
-    let row: String = sqlx::query_scalar(&format!(
+    let row: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT row_to_json(s)::text FROM {table} s WHERE id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_one(db.pool())
     .await?;
@@ -144,10 +149,12 @@ pub async fn save_dirty(
 pub async fn delete(db: &Db, kind: StorageKind, id: i64) -> DbResult<()> {
     db.ensure_writable()?;
     let table = kind.table();
-    sqlx::query(&format!("DELETE FROM {table} WHERE id = $1"))
-        .bind(id)
-        .execute(db.pool())
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {table} WHERE id = $1"
+    )))
+    .bind(id)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 

@@ -89,7 +89,8 @@ async fn owners_where(
         "{} WHERE t.deleted_at IS NULL AND {condition}",
         owner_select(table)
     );
-    let mut query = sqlx::query_as::<_, OwnerTuple>(&sql).bind(server_id);
+    let mut query =
+        sqlx::query_as::<_, OwnerTuple>(sqlx::AssertSqlSafe(sql.as_str())).bind(server_id);
     if with_destination_classes {
         query = query.bind(STANDALONE_DOCKER_MORPH).bind(SWARM_DOCKER_MORPH);
     }
@@ -200,11 +201,11 @@ pub async fn ended_ignores(
     signal_limit: NaiveDateTime,
 ) -> DbResult<Vec<ImageScanIgnoreRow>> {
     let two_days = chrono::Duration::days(2);
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {IGNORE_COLUMNS} FROM image_scan_ignores WHERE team_id = $1 AND (\
          (expires_at IS NOT NULL AND expires_at <= $2 AND expires_at > $3) \
          OR (created_at <= $4 AND created_at > $5 AND (expires_at IS NULL OR expires_at > $3)))"
-    ))
+    )))
     .bind(team_id)
     .bind(now)
     .bind(now - two_days)

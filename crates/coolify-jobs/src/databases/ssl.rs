@@ -6,10 +6,11 @@ use base64::Engine as _;
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDateTime, Timelike, Utc};
 use coolify_db::database_parts::{self as parts, NewCertificate, NewFileVolume, SslCertificate};
 use coolify_db::databases::{DatabaseRow, Kind};
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::Generate as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 use p256::pkcs8::{EncodePrivateKey as _, LineEnding};
 use p521::ecdsa::signature::Signer as _;
-use rand::Rng as _;
+use rand::RngExt as _;
 use sha1::Digest as _;
 
 use super::common::CONFIGURATION_DIR;
@@ -227,7 +228,7 @@ struct Generated {
 
 fn serial() -> Vec<u8> {
     // `random_int(1, PHP_INT_MAX)`.
-    let n: i64 = rand::thread_rng().gen_range(1..=i64::MAX);
+    let n: i64 = rand::rng().random_range(1..=i64::MAX);
     n.to_be_bytes().to_vec()
 }
 
@@ -298,8 +299,9 @@ fn sign(tbs: Vec<u8>, key: &p521::ecdsa::SigningKey) -> Vec<u8> {
 
 /// `generateSslCertificate(isCaCertificate: true)`.
 fn generate_ca(common_name: &str, days: i64) -> Result<Generated, String> {
-    let secret = p521::SecretKey::random(&mut rand_core::OsRng);
-    let point = secret.public_key().to_encoded_point(false);
+    let secret = p521::SecretKey::try_generate_from_rng(&mut rand::rngs::SysRng)
+        .map_err(|e| e.to_string())?;
+    let point = secret.public_key().to_sec1_point(false);
     let spki = seq(&[
         seq(&[oid(OID_EC_PUBLIC_KEY), oid(OID_P521)]),
         bit_string(point.as_bytes()),
@@ -337,8 +339,9 @@ fn generate_leaf(
     ca_key: &str,
     days: i64,
 ) -> Result<Generated, String> {
-    let secret = p256::SecretKey::random(&mut rand_core::OsRng);
-    let point = secret.public_key().to_encoded_point(false);
+    let secret = p256::SecretKey::try_generate_from_rng(&mut rand::rngs::SysRng)
+        .map_err(|e| e.to_string())?;
+    let point = secret.public_key().to_sec1_point(false);
     let spki = seq(&[
         seq(&[oid(OID_EC_PUBLIC_KEY), oid(OID_P256)]),
         bit_string(point.as_bytes()),

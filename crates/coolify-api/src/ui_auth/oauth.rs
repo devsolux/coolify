@@ -887,7 +887,7 @@ pub(super) async fn redirect(
         let mut extra = vec![("nonce", nonce.clone())];
         let verifier = r.use_pkce.then(|| {
             let mut bytes = [0u8; 64];
-            rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+            rand::Rng::fill_bytes(&mut rand::rng(), &mut bytes);
             webauthn::b64(&bytes)
         });
         if let Some(v) = &verifier {
@@ -2065,11 +2065,11 @@ mod tests {
             0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
             0x01, 0x05, 0x00, 0x04, 0x20,
         ];
-        let key = rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let key = rsa::PrivateKey::new(&mut rand::rng(), 2048).unwrap();
         let jwks = json!({"keys": [{
             "kid": "k1", "use": "sig",
-            "n": webauthn::b64(&key.n().to_bytes_be()),
-            "e": webauthn::b64(&key.e().to_bytes_be()),
+            "n": webauthn::b64(&key.n_bytes()),
+            "e": webauthn::b64(&key.e_bytes()),
         }]});
         let sign = |head: &Value, claims: &Value| {
             let message = format!(

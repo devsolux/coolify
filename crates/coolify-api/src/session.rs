@@ -26,7 +26,7 @@ use coolify_db::audit::Actor;
 use coolify_db::users::{self, LoginUser, Membership};
 use coolify_domain::grants::{Access, AccessLevel, AccessScope};
 use coolify_domain::{Abilities, Ability, Role, TeamId};
-use rand::RngCore;
+use rand::Rng;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -120,7 +120,7 @@ fn digest(s: &str) -> [u8; 32] {
 
 fn random_hex(bytes: usize) -> String {
     let mut b = vec![0u8; bytes];
-    rand::thread_rng().fill_bytes(&mut b);
+    rand::rng().fill_bytes(&mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 

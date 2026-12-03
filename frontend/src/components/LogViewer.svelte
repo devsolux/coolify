@@ -141,9 +141,9 @@
   }
   function pinScrollOffset() {
     if (!virtualizer || alwaysScroll || !viewport || viewport.scrollTop !== 0) return;
-    if (!virtualizer.scrollOffset && !virtualizer.scrollAdjustments) return;
+    // virtual-core 3.19 folds scroll corrections into `scrollOffset` (`scrollAdjustments` is always 0).
+    if (!virtualizer.scrollOffset) return;
     virtualizer.scrollOffset = 0;
-    virtualizer.scrollAdjustments = 0;
   }
   function syncRows() {
     if (!virtualizer) return;

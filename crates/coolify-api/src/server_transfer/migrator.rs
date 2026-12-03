@@ -269,34 +269,34 @@ async fn migration_checks(
         ("standalone_clickhouses", "StandaloneClickhouse"),
         ("standalone_sqlites", "StandaloneSqlite"),
     ] {
-        let n: i64 = sqlx::query_scalar(&format!(
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM scheduled_database_backup_executions e JOIN scheduled_database_backups b ON b.id = e.scheduled_database_backup_id \
              JOIN {table} x ON b.database_type = 'App\\Models\\{morph}' AND x.id = b.database_id \
              WHERE e.status = 'running' AND e.created_at > now() - interval '1 day' AND {on_server}"
-        ))
+        )))
         .bind(server_id)
         .fetch_one(pool)
         .await
         .map_err(db_error)?;
         db_total += n;
     }
-    let tasks: i64 = sqlx::query_scalar(&format!(
+    let tasks: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM scheduled_task_executions e JOIN scheduled_tasks t ON t.id = e.scheduled_task_id \
          WHERE e.status = 'running' AND e.created_at > now() - interval '1 day' AND ( \
            t.service_id IN (SELECT id FROM services WHERE server_id = $1) OR t.application_id IN (SELECT x.id FROM applications x WHERE {on_server}))"
-    ))
+    )))
     .bind(server_id)
     .fetch_one(pool)
     .await
     .map_err(db_error)?;
-    let volume: i64 = sqlx::query_scalar(&format!(
+    let volume: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM scheduled_volume_backup_executions e JOIN scheduled_volume_backups b ON b.id = e.scheduled_volume_backup_id \
          JOIN local_persistent_volumes v ON b.backupable_type = 'App\\Models\\LocalPersistentVolume' AND v.id = b.backupable_id \
          WHERE e.status = 'running' AND e.created_at > now() - interval '1 day' AND ( \
            (v.resource_type = 'App\\Models\\Application' AND v.resource_id IN (SELECT x.id FROM applications x WHERE {on_server})) \
            OR (v.resource_type = 'App\\Models\\ServiceApplication' AND v.resource_id IN (SELECT sa.id FROM service_applications sa JOIN services s ON s.id = sa.service_id WHERE s.server_id = $1)) \
            OR (v.resource_type = 'App\\Models\\ServiceDatabase' AND v.resource_id IN (SELECT sd.id FROM service_databases sd JOIN services s ON s.id = sd.service_id WHERE s.server_id = $1)))"
-    ))
+    )))
     .bind(server_id)
     .fetch_one(pool)
     .await
@@ -325,12 +325,12 @@ async fn system_sources(
         ("github", "github_apps", "App\\Models\\GithubApp"),
         ("gitlab", "gitlab_apps", "App\\Models\\GitlabApp"),
     ] {
-        let rows: Vec<(String, String, String)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT g.uuid, g.name, a.name FROM applications a JOIN {table} g ON g.id = a.source_id \
              WHERE a.source_type = $2 AND g.is_system_wide = true AND a.deleted_at IS NULL AND \
              ((a.destination_type = 'App\\Models\\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id = $1)) \
               OR (a.destination_type = 'App\\Models\\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id = $1)))"
-        ))
+        )))
         .bind(server_id)
         .bind(morph)
         .fetch_all(state.db.pool())
@@ -382,7 +382,7 @@ async fn shared_project_notes(state: &AppState, server_id: i64) -> Result<Vec<St
         on_server.join(" UNION ALL "),
         other.join(" UNION ALL "),
     );
-    let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(server_id)
         .fetch_all(state.db.pool())
         .await

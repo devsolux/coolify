@@ -113,10 +113,13 @@ fn select(kind: Kind) -> String {
 pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<Destination>> {
     let mut out = Vec::new();
     for kind in [Kind::Standalone, Kind::Swarm] {
-        let rows: Vec<RowTuple> = sqlx::query_as(&format!("{} WHERE s.team_id = $1", select(kind)))
-            .bind(team_id)
-            .fetch_all(db.pool())
-            .await?;
+        let rows: Vec<RowTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{} WHERE s.team_id = $1",
+            select(kind)
+        )))
+        .bind(team_id)
+        .fetch_all(db.pool())
+        .await?;
         out.extend(rows.into_iter().map(|r| map(kind, r)));
     }
     Ok(out)
@@ -126,11 +129,13 @@ pub async fn list_for_team(db: &Db, team_id: TeamId) -> DbResult<Vec<Destination
 pub async fn list_for_server(db: &Db, server_id: i64) -> DbResult<Vec<Destination>> {
     let mut out = Vec::new();
     for kind in [Kind::Standalone, Kind::Swarm] {
-        let rows: Vec<RowTuple> =
-            sqlx::query_as(&format!("{} WHERE d.server_id = $1", select(kind)))
-                .bind(server_id)
-                .fetch_all(db.pool())
-                .await?;
+        let rows: Vec<RowTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{} WHERE d.server_id = $1",
+            select(kind)
+        )))
+        .bind(server_id)
+        .fetch_all(db.pool())
+        .await?;
         out.extend(rows.into_iter().map(|r| map(kind, r)));
     }
     Ok(out)
@@ -139,10 +144,10 @@ pub async fn list_for_server(db: &Db, server_id: i64) -> DbResult<Vec<Destinatio
 /// `findDestinationForTeam` without the `firstOrFail`.
 pub async fn find_in_team(db: &Db, team_id: TeamId, uuid: &str) -> DbResult<Option<Destination>> {
     for kind in [Kind::Standalone, Kind::Swarm] {
-        let row: Option<RowTuple> = sqlx::query_as(&format!(
+        let row: Option<RowTuple> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{} WHERE s.team_id = $1 AND d.uuid = $2 LIMIT 1",
             select(kind)
-        ))
+        )))
         .bind(team_id)
         .bind(uuid)
         .fetch_optional(db.pool())
@@ -155,10 +160,10 @@ pub async fn find_in_team(db: &Db, team_id: TeamId, uuid: &str) -> DbResult<Opti
 }
 
 pub async fn network_exists(db: &Db, kind: Kind, server_id: i64, network: &str) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM {} WHERE server_id = $1 AND network = $2)",
         kind.table()
-    ))
+    )))
     .bind(server_id)
     .bind(network)
     .fetch_one(db.pool())
@@ -176,11 +181,11 @@ pub async fn create(
     now: NaiveDateTime,
 ) -> DbResult<Option<i64>> {
     db.ensure_writable()?;
-    let r: Result<i64, sqlx::Error> = sqlx::query_scalar(&format!(
+    let r: Result<i64, sqlx::Error> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "INSERT INTO {} (server_id, name, network, uuid, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $5) RETURNING id",
         kind.table()
-    ))
+    )))
     .bind(server_id)
     .bind(name)
     .bind(network)
@@ -204,10 +209,10 @@ pub async fn update_name(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET name = $1, updated_at = $2 WHERE id = $3 AND name IS DISTINCT FROM $1",
         kind.table()
-    ))
+    )))
     .bind(name)
     .bind(now)
     .bind(id)
@@ -218,10 +223,13 @@ pub async fn update_name(
 
 pub async fn delete(db: &Db, kind: Kind, id: i64) -> DbResult<()> {
     db.ensure_writable()?;
-    sqlx::query(&format!("DELETE FROM {} WHERE id = $1", kind.table()))
-        .bind(id)
-        .execute(db.pool())
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {} WHERE id = $1",
+        kind.table()
+    )))
+    .bind(id)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -241,19 +249,21 @@ pub async fn attached_to(db: &Db, kind: Kind, id: i64) -> DbResult<bool> {
         })
         .collect::<Vec<_>>()
         .join(" OR ");
-    Ok(sqlx::query_scalar(&format!("SELECT {exists}"))
-        .bind(id)
-        .bind(kind.class())
-        .fetch_one(db.pool())
-        .await?)
+    Ok(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {exists}")))
+            .bind(id)
+            .bind(kind.class())
+            .fetch_one(db.pool())
+            .await?,
+    )
 }
 
 /// `$server->standaloneDockers` or `swarmDockers`: the network names.
 pub async fn networks(db: &Db, kind: Kind, server_id: i64) -> DbResult<Vec<String>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT network FROM {} WHERE server_id = $1",
         kind.table()
-    ))
+    )))
     .bind(server_id)
     .fetch_all(db.pool())
     .await?)

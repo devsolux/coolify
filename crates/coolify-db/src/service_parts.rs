@@ -22,21 +22,21 @@ pub async fn mark_removed_from_compose(
     }
     db.ensure_writable()?;
     for table in PART_TABLES {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET is_removed_from_compose = false, updated_at = $3 \
              WHERE service_id = $1 AND name = ANY($2) AND is_removed_from_compose = true \
              AND deleted_at IS NULL"
-        ))
+        )))
         .bind(service_id)
         .bind(service_names)
         .bind(now)
         .execute(db.pool())
         .await?;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET is_removed_from_compose = true, updated_at = $3 \
              WHERE service_id = $1 AND NOT (name = ANY($2)) AND is_removed_from_compose = false \
              AND deleted_at IS NULL"
-        ))
+        )))
         .bind(service_id)
         .bind(service_names)
         .bind(now)
@@ -62,21 +62,21 @@ pub async fn mark_removed_from_compose_by_ids(
     }
     db.ensure_writable()?;
     for (table, ids) in PART_TABLES.iter().zip([application_ids, database_ids]) {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET is_removed_from_compose = false, updated_at = $3 \
              WHERE service_id = $1 AND id = ANY($2) AND is_removed_from_compose = true \
              AND deleted_at IS NULL"
-        ))
+        )))
         .bind(service_id)
         .bind(ids)
         .bind(now)
         .execute(db.pool())
         .await?;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET is_removed_from_compose = true, updated_at = $3 \
              WHERE service_id = $1 AND NOT (id = ANY($2)) AND is_removed_from_compose = false \
              AND deleted_at IS NULL"
-        ))
+        )))
         .bind(service_id)
         .bind(ids)
         .bind(now)
@@ -106,9 +106,9 @@ pub async fn storage_names(db: &Db, service_id: i64) -> DbResult<Vec<String>> {
 pub async fn removed_from_compose_names(db: &Db, service_id: i64) -> DbResult<Vec<String>> {
     let mut names = Vec::new();
     for table in PART_TABLES {
-        let rows: Vec<String> = sqlx::query_scalar(&format!(
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT name FROM {table} WHERE service_id = $1 AND is_removed_from_compose AND deleted_at IS NULL ORDER BY id"
-        ))
+        )))
         .bind(service_id)
         .fetch_all(db.pool())
         .await?;

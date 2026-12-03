@@ -407,7 +407,7 @@ impl Jobs {
             Value::Object(overrides),
             vars::config_hash_values(&stored),
         );
-        Ok(format!("{:x}", md5::Md5::digest(text.as_bytes())))
+        Ok(hex::encode(md5::Md5::digest(text.as_bytes())))
     }
 
     async fn save_configuration_hash(&self, s: &ServiceRow) {
