@@ -160,13 +160,20 @@ class Router {
   path = $state(window.location.pathname);
   /** The query string (`?type=docker-image&…`), or ''. */
   search = $state(window.location.search);
+  /** The fragment (`#dbh-backup-key`), or ''. Never part of the route: a page reveals its target once it has loaded. */
+  hash = $state(window.location.hash);
   current = $derived(match(this.path));
 
   constructor() {
     window.addEventListener('popstate', () => {
       this.path = window.location.pathname;
       this.search = window.location.search;
+      this.hash = window.location.hash;
     });
+    window.addEventListener('hashchange', () => {
+      this.hash = window.location.hash;
+    });
+    if (this.hash) reveal(this.hash);
   }
 
   /** Asked before a page is left inside the app; one that answers `false` keeps the page (unsaved input). */
@@ -179,21 +186,58 @@ class Router {
   }
 
   go(to: string, replace = false): void {
-    const q = to.indexOf('?');
-    const path = q === -1 ? to : to.slice(0, q);
-    const search = q === -1 ? '' : to.slice(q);
-    if (path === this.path && search === this.search) return;
+    const h = to.indexOf('#');
+    const hash = h === -1 ? '' : to.slice(h);
+    const rest = h === -1 ? to : to.slice(0, h);
+    const q = rest.indexOf('?');
+    const path = q === -1 ? rest : rest.slice(0, q);
+    const search = q === -1 ? '' : rest.slice(q);
+    if (path === this.path && search === this.search && hash === this.hash) {
+      // The same link again: show its target again, it may have been scrolled away.
+      if (hash) reveal(hash);
+      return;
+    }
     if (path !== this.path) for (const guard of this.guards) if (!guard()) return;
     if (replace) history.replaceState(null, '', to);
     else history.pushState(null, '', to);
+    const moved = path !== this.path || search !== this.search;
     this.path = path;
     this.search = search;
-    window.scrollTo(0, 0);
+    this.hash = hash;
+    if (moved) window.scrollTo(0, 0);
+    if (hash) reveal(hash);
   }
 
   query(key: string): string | null {
     return new URLSearchParams(this.search).get(key);
   }
+}
+
+/**
+ * Scrolls to the element a fragment names and moves focus to its heading. Pages render after their data arrives, so
+ * this waits for the element, up to `timeout` ms; the browser's own jump happens before it exists.
+ */
+export function reveal(hash: string, timeout = 5000): void {
+  let id = hash.replace(/^#/, '');
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // Not percent-encoded as it should be: look for it as written.
+  }
+  if (!id) return;
+  const until = Date.now() + timeout;
+  const tick = () => {
+    const el = document.getElementById(id);
+    if (!el) {
+      if (Date.now() < until) requestAnimationFrame(tick);
+      return;
+    }
+    el.scrollIntoView({ block: 'start' });
+    const target = el.querySelector<HTMLElement>('h1, h2, h3') ?? el;
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+  };
+  requestAnimationFrame(tick);
 }
 
 export const router = new Router();
