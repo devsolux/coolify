@@ -2,6 +2,7 @@
   // coolify-rs's own (ADR 0016): the Memory Limit sheet of a project's Redis. The server checks the new limit (a
   // durable Redis needs its data to fit in 60% of it) before a task starts; the task restarts the Redis with the new
   // limit, and puts the old one back if it does not start.
+  import { tick } from 'svelte';
   import Modal from './Modal.svelte';
   import Callout from './Callout.svelte';
   import Reicon from './Reicon.svelte';
@@ -48,8 +49,12 @@
       const r = await databaseHostsUi.redisMemory(uuid, row.project, mb);
       onstarted(r.job, mb);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 422 && Object.keys(err.errors).length) errors = err.errors;
-      else problem = err instanceof Error ? err.message : String(err);
+      if (err instanceof ApiError && err.status === 422 && Object.keys(err.errors).length) {
+        errors = err.errors;
+        // The field says what is wrong: focus takes the reader there.
+        await tick();
+        document.querySelector<HTMLElement>('#redis-memory [aria-invalid="true"]')?.focus();
+      } else problem = err instanceof Error ? err.message : String(err);
     } finally {
       submitting = false;
     }

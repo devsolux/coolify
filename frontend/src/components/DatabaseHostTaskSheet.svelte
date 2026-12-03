@@ -49,6 +49,6 @@
     {/if}
   </div>
   {#snippet footer()}
-    <button type="button" class="button" onclick={onclose}>{ended ? 'Close' : 'Close and Keep Running'}</button>
+    <button type="button" class="button normal-case!" onclick={onclose}>{ended ? 'Close' : 'Close and Keep Running'}</button>
   {/snippet}
 </Modal>

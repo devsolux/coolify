@@ -117,11 +117,12 @@
 
   // The task an action started.
   let opener: HTMLElement | null = null;
-  let starting = $state(false);
+  /** The action that is starting, by its title: only its own button says so. */
+  let starting = $state<string | null>(null);
   let job = $state<Job | null>(null);
   let jobDone = $state('');
   let actionProblem = $state<{ title: string; message: string } | null>(null);
-  const busy = $derived(!!job || starting);
+  const busy = $derived(!!job || starting !== null);
 
   /** The "…" button: a menu item is gone once the menu closes, so focus goes back to the button that opened it. */
   const menuButton = () => document.getElementById('dbh-backup-menu');
@@ -129,7 +130,7 @@
   async function start(from: HTMLElement | null, title: string, done: string, call: () => Promise<{ job: Job }>) {
     opener = from;
     if (busy) return;
-    starting = true;
+    starting = title;
     actionProblem = null;
     try {
       const r = await call();
@@ -139,7 +140,7 @@
       actionProblem = { title, message: err instanceof Error ? err.message : String(err) };
       focusAfterUpdate(opener);
     } finally {
-      starting = false;
+      starting = null;
     }
   }
 
@@ -229,7 +230,7 @@
             disabled={busy}
             onclick={(e) => start(button(e), 'The backup could not start', 'Everything on this server is backed up.', () => databaseHostsUi.backupRun(uuid))}
           >
-            {starting ? 'Starting…' : 'Back Up Now'}
+            {starting === 'The backup could not start' ? 'Starting…' : 'Back Up Now'}
           </button>
         {/if}
         {#if can && (pitrTo || (on && status.local))}
@@ -375,7 +376,7 @@
                 </tr>
                 {#if selected === r.run}
                   <tr id="dbh-backup-{r.run}" class="border-b border-neutral-200 bg-neutral-50/60 last:border-b-0 dark:border-white/[0.07] dark:bg-white/[0.02]">
-                    <td colspan="3" class="px-4! py-3! whitespace-normal!">
+                    <td colspan="3" class="px-4! py-3! font-normal! whitespace-normal!">
                       {#if detailProblem}
                         <div role="alert" class="flex flex-col items-start gap-2 text-[12px]">
                           <p class="text-red-700 dark:text-red-400">

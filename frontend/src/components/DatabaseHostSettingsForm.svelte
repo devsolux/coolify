@@ -134,18 +134,26 @@
             class="input"
             autocomplete="new-password"
             value={secrets[f.key] ?? ''}
-            placeholder={isSet ? 'Set — leave empty to keep' : remove.includes(f.key) ? 'Removed when you save' : 'Not set'}
             disabled={readOnly(f)}
-            aria-describedby={describedBy(f)}
+            aria-describedby={[`${id(f.key)}-state`, describedBy(f)].filter(Boolean).join(' ')}
             aria-invalid={err ? 'true' : undefined}
             oninput={(e) => setSecret(f.key, e.currentTarget.value)}
           />
           {#if mode === 'settings' && setSecrets[f.key] && !readOnly(f)}
-            <button type="button" class="button shrink-0" aria-pressed={remove.includes(f.key)} onclick={() => toggleRemove(f.key)}>
-              {remove.includes(f.key) ? 'Keep' : 'Remove'}
+            <button type="button" class="button shrink-0" onclick={() => toggleRemove(f.key)}>
+              {remove.includes(f.key) ? 'Keep' : 'Remove'}<span class="sr-only">&nbsp;{f.label}</span>
             </button>
           {/if}
         </div>
+        <p id="{id(f.key)}-state" class="text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">
+          {#if isSet}
+            Set. Leave this empty to keep it.
+          {:else if remove.includes(f.key)}
+            Removed when you save.
+          {:else}
+            Not set.
+          {/if}
+        </p>
       {:else}
         <input
           id={id(f.key)}
@@ -216,7 +224,12 @@
   </div>
 {/snippet}
 
-<div class="@container flex flex-col gap-4">
+<!-- In Settings a save bar sticks to the bottom of the screen: a focused field scrolls clear of it. -->
+<div
+  class="@container flex flex-col gap-4 {mode === 'settings'
+    ? '[&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_button]:scroll-mb-24 [&_summary]:scroll-mb-24'
+    : ''}"
+>
   {#each byGroup as { group, fields: list } (group.id)}
     {#if list.length}
       {#if group.id === 'advanced'}
@@ -233,11 +246,14 @@
           </div>
         </details>
       {:else}
-        <fieldset class="rounded-xl border border-neutral-200 bg-white p-4 dark:border-white/[0.08] dark:bg-white/[0.03]">
-          <legend class="sr-only">{group.title}</legend>
-          <div class="mb-4" aria-hidden="true">
-            <p class="text-[15px] font-semibold text-black dark:text-fg">{group.title}</p>
-            <p class="text-[12px] text-neutral-600 dark:text-fg-dim">{group.description}</p>
+        <fieldset
+          class="rounded-xl border border-neutral-200 bg-white p-4 dark:border-white/[0.08] dark:bg-white/[0.03]"
+          aria-labelledby="dbh-group-{group.id}"
+          aria-describedby="dbh-group-{group.id}-about"
+        >
+          <div class="mb-4">
+            <h3 id="dbh-group-{group.id}" class="text-[15px]! leading-6! font-semibold! text-black dark:text-fg">{group.title}</h3>
+            <p id="dbh-group-{group.id}-about" class="text-[12px] text-neutral-600 dark:text-fg-dim">{group.description}</p>
           </div>
           <div class="grid gap-4 @lg:grid-cols-2">
             {#each list as f (f.key)}{@render field(f)}{/each}

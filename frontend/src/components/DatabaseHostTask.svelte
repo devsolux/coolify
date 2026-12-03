@@ -34,9 +34,14 @@
   // The clock for the running duration.
   let now = $state(Date.now());
 
+  // Deriveds compare their value: a parent that passes `job.id` of a job it replaces on every answer does not start
+  // the reading over.
+  const serverId = $derived(server);
+  const taskKey = $derived(id);
+
   $effect(() => {
-    const uuid = server;
-    const taskId = id;
+    const uuid = serverId;
+    const taskId = taskKey;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let after = 0;

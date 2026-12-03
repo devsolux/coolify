@@ -58,7 +58,7 @@
         <div class="min-w-0 flex-1 py-0.5">
           <h3 class="truncate">{title}</h3>
           {#if subtitle}
-            <p class="mt-0.5 text-xs text-neutral-500 dark:text-fg-dim">{subtitle}</p>
+            <p class="mt-0.5 text-xs text-neutral-600 dark:text-fg-dim">{subtitle}</p>
           {/if}
         </div>
         <button

@@ -72,7 +72,7 @@
       </p>
       <div class="flex flex-wrap gap-2">
         {#each undos as u (`${u.item}|${u.run}|${u.from}`)}
-          <a class="button" href={restoreHref(server, u)} use:link onclick={() => onnavigate?.()}>
+          <a class="button normal-case!" href={restoreHref(server, u)} use:link onclick={() => onnavigate?.()}>
             Restore Safety Copy{undos.length > 1 ? ` of ${restoreTitle(u.item)}` : ''}
           </a>
         {/each}

@@ -680,11 +680,12 @@
             type="button"
             class="button button-highlighted"
             disabled={!!missing || !live || (step === 4 && (!review || reviewing))}
+            aria-describedby={missing ? 'dbh-restore-missing' : undefined}
             onclick={() => go(step + 1)}
           >
             Continue
           </button>
-          {#if missing}<span class="text-[12px] text-neutral-600 dark:text-fg-dim">{missing}</span>{/if}
+          {#if missing}<span id="dbh-restore-missing" class="text-[12px] text-neutral-600 dark:text-fg-dim">{missing}</span>{/if}
         </div>
       {:else}
         <div class="mt-6 border-t border-neutral-200 pt-4 dark:border-white/[0.08]">

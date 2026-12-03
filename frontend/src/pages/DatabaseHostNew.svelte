@@ -233,7 +233,10 @@
       focusOn('setup-title');
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.field('password')) {
+        // As in the confirmation dialogs: the wrong password goes, and focus is on the field to type it again.
         passwordProblem = e.field('password') ?? e.message;
+        password = '';
+        focusOn('setup-password');
       } else if (e instanceof ApiError && e.status === 422 && Object.keys(e.errors).length) {
         // The server changed since the check: back to the form, with the messages at the fields.
         errors = e.errors;
@@ -322,7 +325,7 @@
     {:else if step === 1}
       <section aria-labelledby="choose-title" class="flex flex-col gap-4">
         <div>
-          <h2 id="choose-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg">Choose a Server</h2>
+          <h2 id="choose-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Choose a Server</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
             coolify-rs installs its agent, coolify-dbhost, on the server and checks that the server suits a database
             host. The check reads the server and changes nothing else.
@@ -350,7 +353,7 @@
     {:else if step === 2 && job && chosen}
       <section aria-labelledby="check-title" class="flex flex-col gap-4">
         <div>
-          <h2 id="check-title" tabindex="-1" class="truncate text-[15px]! font-semibold! text-black outline-none dark:text-fg" title={label(chosen)}>Check {label(chosen)}</h2>
+          <h2 id="check-title" tabindex="-1" class="truncate text-[15px]! font-semibold! text-black outline-none dark:text-fg" title={label(chosen)}><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Check {label(chosen)}</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
             The check runs on the server and keeps running if you leave this page. Its log stays in the server's
             Activity.
@@ -388,7 +391,7 @@
     {:else if step === 3 && chosen}
       <section aria-labelledby="configure-title" class="flex flex-col gap-4">
         <div>
-          <h2 id="configure-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg">Configure {label(chosen)}</h2>
+          <h2 id="configure-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Configure {label(chosen)}</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
             {#if setup?.profile}
               This server is a {setup.profile.name}: its recommended settings are filled in.
@@ -446,7 +449,7 @@
     {:else if step === 4 && chosen && result}
       <section aria-labelledby="review-title" class="flex flex-col gap-4">
         <div>
-          <h2 id="review-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg">Review</h2>
+          <h2 id="review-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Review</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
             Setting up runs these components on {label(chosen)}, in this order. It takes a few minutes.
           </p>
@@ -515,7 +518,7 @@
     {:else if step === 5 && chosen && setupJob}
       <section aria-labelledby="setup-title" class="flex flex-col gap-4">
         <div>
-          <h2 id="setup-title" tabindex="-1" class="truncate text-[15px]! font-semibold! text-black outline-none dark:text-fg" title={label(chosen)}>Set Up {label(chosen)}</h2>
+          <h2 id="setup-title" tabindex="-1" class="truncate text-[15px]! font-semibold! text-black outline-none dark:text-fg" title={label(chosen)}><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Set Up {label(chosen)}</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
             The setup runs on the server and keeps running if you leave this page. Its log stays in the server's Activity.
           </p>

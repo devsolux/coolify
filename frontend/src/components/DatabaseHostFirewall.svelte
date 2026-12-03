@@ -3,6 +3,7 @@
   // closed unless a rule opens them; this page shows the guard, who may reach each database engine (set in
   // Settings), the rules added here, and every published port with who can reach it. Adding or closing a rule runs
   // as a task with its log.
+  import { tick } from 'svelte';
   import Callout from './Callout.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Modal from './Modal.svelte';
@@ -92,8 +93,12 @@
       adding = false;
       job = r.job;
     } catch (err) {
-      if (err instanceof ApiError && err.status === 422 && Object.keys(err.errors).length) ruleErrors = err.errors;
-      else ruleProblem = err instanceof Error ? err.message : String(err);
+      if (err instanceof ApiError && err.status === 422 && Object.keys(err.errors).length) {
+        ruleErrors = err.errors;
+        // The field says what is wrong: focus takes the reader there.
+        await tick();
+        document.querySelector<HTMLElement>('#add-rule [aria-invalid="true"]')?.focus();
+      } else ruleProblem = err instanceof Error ? err.message : String(err);
     } finally {
       submitting = false;
     }
@@ -107,12 +112,19 @@
     closing = p;
   }
 
-  async function confirmClose(): Promise<string | void> {
+  // A refusal is not a password error: the dialog closes, the message shows under Rules, and focus goes back.
+  let closeProblem = $state<{ port: string; message: string } | null>(null);
+
+  async function confirmClose(): Promise<void> {
     if (!closing) return;
+    const port = `${closing.port}/${closing.proto}`;
+    closeProblem = null;
     try {
-      job = (await databaseHostsUi.firewallDeny(uuid, `${closing.port}/${closing.proto}`)).job;
+      job = (await databaseHostsUi.firewallDeny(uuid, port)).job;
     } catch (err) {
-      return err instanceof Error ? err.message : String(err);
+      closing = null;
+      closeProblem = { port, message: err instanceof Error ? err.message : String(err) };
+      focusAfterUpdate(opener);
     }
   }
 
@@ -170,7 +182,7 @@
 
     <SettingsSection title="Database Engines" description="Who may reach each engine from outside. Change it in Settings.">
       {#snippet actions()}
-        {#if read?.admin}<a href={settingsHref} use:link class="button">Go to Settings</a>{/if}
+        {#if read?.admin}<a href={settingsHref} use:link class="button normal-case!">Go to Settings</a>{/if}
       {/snippet}
       <ul class="flex flex-col divide-y divide-neutral-200 dark:divide-white/[0.07]">
         {#each d.engines as e (e.engine)}
@@ -202,6 +214,11 @@
           </button>
         {/if}
       {/snippet}
+      {#if closeProblem}
+        <div role="alert" class="mb-3">
+          <Callout type="danger" title="Port {closeProblem.port} could not be closed">{closeProblem.message}</Callout>
+        </div>
+      {/if}
       {#if byPort.length === 0}
         <p class="text-[13px] text-neutral-600 dark:text-fg-dim">No rules. Published ports stay closed.</p>
       {:else}
@@ -227,8 +244,18 @@
       {#if d.published.length === 0}
         <p class="text-[13px] text-neutral-600 dark:text-fg-dim">No container publishes a port.</p>
       {:else}
-        <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-white/[0.08]">
-          <table class="w-full min-w-[480px] text-left text-[12px]">
+        <!-- A table where there is room; on a phone each port is a stacked row, as the rules are. -->
+        <ul class="flex flex-col divide-y divide-neutral-200 md:hidden dark:divide-white/[0.07]">
+          {#each d.published as p (`${p.container}:${p.port}/${p.proto}`)}
+            <li class="flex flex-col gap-0.5 py-2.5 text-[12px] first:pt-0 last:pb-0">
+              <p class="text-[13px] font-medium tabular-nums text-black dark:text-fg">{p.port}/{p.proto}</p>
+              <p class="break-all font-mono text-neutral-600 dark:text-fg-dim"><span class="sr-only">Container </span>{p.container}</p>
+              <p class="text-neutral-600 dark:text-fg-dim"><span class="sr-only">Reachable from: </span>{@render reachable(p)}</p>
+            </li>
+          {/each}
+        </ul>
+        <div class="hidden overflow-x-auto rounded-xl border border-neutral-200 md:block dark:border-white/[0.08]">
+          <table class="w-full text-left text-[12px]">
             <thead class="border-b border-neutral-200 bg-neutral-50 text-[11px] font-medium text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-dim">
               <tr>
                 <th scope="col" class="px-4 py-2.5 font-medium">Container</th>
@@ -241,15 +268,7 @@
                 <tr class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                   <td class="max-w-[16rem] truncate px-4 py-2.5 font-mono text-black dark:text-fg" title={p.container}>{p.container}</td>
                   <td class="px-4 py-2.5 tabular-nums text-black dark:text-fg">{p.port}/{p.proto}</td>
-                  <td class="px-4 py-2.5 text-neutral-600 dark:text-fg-dim">
-                    {#if p.local}
-                      This server only
-                    {:else if p.sources.length === 0}
-                      <span class="inline-flex items-center gap-1"><Reicon name="check-circle" class="size-3.5 text-emerald-600 dark:text-emerald-400" />Nobody: closed by the guard</span>
-                    {:else}
-                      <span class="break-words font-mono">{p.sources.join(', ')}</span>
-                    {/if}
-                  </td>
+                  <td class="px-4 py-2.5 text-neutral-600 dark:text-fg-dim">{@render reachable(p)}</td>
                 </tr>
               {/each}
             </tbody>
@@ -259,6 +278,16 @@
     </SettingsSection>
   {/if}
 </div>
+
+{#snippet reachable(p: { local: boolean; sources: string[] })}
+  {#if p.local}
+    This server only
+  {:else if p.sources.length === 0}
+    <span class="inline-flex items-center gap-1"><Reicon name="check-circle" class="size-3.5 text-emerald-600 dark:text-emerald-400" />Nobody: closed by the guard</span>
+  {:else}
+    <span class="break-words font-mono">{p.sources.join(', ')}</span>
+  {/if}
+{/snippet}
 
 {#if adding}
   <Modal title="Add Rule" subtitle="Opens a published port to the addresses you list." onclose={closeAdd}>

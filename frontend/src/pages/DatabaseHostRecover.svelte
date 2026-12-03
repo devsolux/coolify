@@ -232,7 +232,10 @@
       focusOn('recover-title');
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.field('password')) {
+        // As in the confirmation dialogs: the wrong password goes, and focus is on the field to type it again.
         passwordProblem = e.field('password') ?? e.message;
+        password = '';
+        focusOn('recover-password');
       } else if (e instanceof ApiError && e.status === 422 && Object.keys(sortErrors(e.errors).fields).length) {
         // The S3 settings or the key are refused now: back to them, with the messages at the fields.
         const sorted = sortErrors(e.errors);

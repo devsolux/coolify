@@ -59,6 +59,8 @@
   let problem = $state<string | null>(null);
   let loaded = $state(false);
   let open = $state<Job | null>(null);
+  /** The task the dialog follows; `open` is replaced by each answer, this stays. */
+  let openId = $state('');
   let opener: HTMLElement | null = null;
   let serverName = $state('');
   let updateJob = $state<Job | null>(null);
@@ -172,6 +174,7 @@
 
   function show(job: Job, e: MouseEvent) {
     opener = e.currentTarget as HTMLElement;
+    openId = job.id;
     open = job;
   }
 
@@ -271,7 +274,7 @@
           {#if list.jobs.length === 0}
             <p class="text-[13px] text-neutral-500 dark:text-fg-dim">No tasks yet.</p>
           {:else}
-            <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-white/[0.08]">
+            <div class="relative overflow-x-auto rounded-xl border border-neutral-200 dark:border-white/[0.08]">
               <div
                 class="grid min-w-[520px] grid-cols-[minmax(0,1fr)_8rem_9rem_6rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint"
                 aria-hidden="true"
@@ -319,7 +322,7 @@
             </div>
             {#if pages > 1}
               <nav class="mt-3 flex items-center justify-between gap-3 text-[12px] text-neutral-600 dark:text-fg-dim" aria-label="Task pages">
-                <span>Page {page} of {pages}</span>
+                <span aria-live="polite">Page {page} of {pages}</span>
                 <span class="flex gap-2">
                   <button type="button" class="button" disabled={page <= 1} onclick={(e) => turn(page - 1, e)}>Previous</button>
                   <button type="button" class="button" disabled={page >= pages} onclick={(e) => turn(page + 1, e)}>Next</button>
@@ -344,7 +347,7 @@
     {#if open}
       <Modal title={taskName(open.action)} subtitle={localDateTime(open.created_at)} onclose={close} focusFirstField={false} isLarge>
         <div class="flex flex-col gap-4">
-          <DatabaseHostTask server={uuid} id={open.id} named={false} onupdate={(j) => (open = j)} />
+          <DatabaseHostTask server={uuid} id={openId} named={false} onupdate={(j) => (open = j)} />
           {#if isFinal(open.state)}
             <DatabaseHostTaskResult server={uuid} job={open} onnavigate={close} />
           {/if}

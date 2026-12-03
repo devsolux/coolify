@@ -142,7 +142,7 @@
       <div class="flex min-h-10 items-center gap-3 px-3 py-1.5">
         <dt class="w-20 shrink-0 text-[12px] text-neutral-600 dark:text-fg-dim">{r.label}</dt>
         <dd class="min-w-0 flex-1 truncate font-mono text-[12px] text-black dark:text-fg" title={SECRET.test(r.key) ? undefined : v}>{masked(r.key, v)}</dd>
-        <button type="button" class="icon-button shrink-0" aria-label="Copy the {noun(r.label)} {where}" disabled={!v} onclick={() => copy(v, noun(r.label))}>
+        <button type="button" class="icon-button shrink-0 text-neutral-600! dark:text-fg-dim!" aria-label="Copy the {noun(r.label)} {where}" disabled={!v} onclick={() => copy(v, noun(r.label))}>
           <Reicon name="copy" class="size-3.5" />
         </button>
       </div>
@@ -215,7 +215,7 @@
       <section aria-labelledby="conn-env" class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2">
           <h3 id="conn-env" class="text-[13px]! font-semibold! text-black dark:text-fg">connection.env</h3>
-          <button type="button" class="button" onclick={() => details && copy(details.env, 'connection.env')}>
+          <button type="button" class="button normal-case!" onclick={() => details && copy(details.env, 'connection.env')}>
             <Reicon name="copy" class="size-3.5" />
             Copy connection.env
           </button>

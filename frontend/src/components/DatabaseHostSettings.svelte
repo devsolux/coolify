@@ -326,7 +326,7 @@
               <span class="text-[13px] font-medium text-black dark:text-fg">{componentTitle(m)}</span>
               <button type="button" class="button" disabled={!!job} onclick={(e) => askAgain(m, e)}>
                 <Reicon name="refresh" class="size-3.5" />
-                Run Again
+                Run Again<span class="sr-only">&nbsp;{componentTitle(m)}</span>
               </button>
             </li>
           {/each}
