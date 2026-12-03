@@ -1,10 +1,11 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the activity sheet every change of a database host opens. It follows the task and
-  // shows its log; closing it leaves the task running. When the task ends, the result shows in place and a toast
-  // follows, and `onended` lets the page read again.
+  // shows its log; closing it leaves the task running. When the task ends, what it left behind shows in place
+  // (DatabaseHostTaskResult: a safety copy to restore, an export to download) and a toast follows; `onended` lets the
+  // page read again. The Activity page shows the same result for any task opened later.
   import Modal from './Modal.svelte';
-  import Callout from './Callout.svelte';
   import DatabaseHostTask from './DatabaseHostTask.svelte';
+  import DatabaseHostTaskResult from './DatabaseHostTaskResult.svelte';
   import { notify } from '../lib/toast.svelte';
   import { isFinal, taskName, type Job } from '../lib/databaseHosts.svelte';
 
@@ -37,10 +38,8 @@
 <Modal title={taskName(job.action)} onclose={onclose} focusFirstField={false} isLarge>
   <div class="flex flex-col gap-4">
     <DatabaseHostTask {server} id={job.id} named={false} onupdate={update} />
-    {#if ended?.state === 'succeeded'}
-      <Callout type="success" title="Done">{done}</Callout>
-    {:else if ended?.state === 'failed'}
-      <Callout type="danger" title="The task failed">The log above says what went wrong. Nothing after the failed step ran.</Callout>
+    {#if ended}
+      <DatabaseHostTaskResult {server} job={ended} {done} onnavigate={onclose} />
     {:else}
       <p class="text-[12px] text-neutral-600 dark:text-fg-dim">You can close this; the task continues on the server.</p>
     {/if}

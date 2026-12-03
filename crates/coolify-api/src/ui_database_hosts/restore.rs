@@ -9,7 +9,7 @@
 //! - `POST /ui/database-hosts/{server}/databases/{project}/{engine}/export` `{database}` (owners and admins): a dump of
 //!   one database of the project into the server's exports directory. 202 with the task; its result names the file.
 //! - `GET /ui/database-hosts/{server}/exports/{file}` (owners and admins): the file, streamed from the server through
-//!   coolify-rs. The server removes exports seven days after they were made.
+//!   coolify-rs.
 //! - `POST /ui/database-hosts/{server}/imports/uploads` (owners and admins): the dump of an import, one file or
 //!   Dropzone chunks as Coolify's database import sends them. The finished file is copied to the server, and the
 //!   answer names it (`upload`); coolify-rs keeps no copy.

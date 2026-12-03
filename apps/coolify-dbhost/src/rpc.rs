@@ -164,7 +164,7 @@ impl Agent<'_> {
                 Ok((size, reader)) => Ok((file.to_owned(), size, reader)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Err(AgentError::new(
                     ErrorCode::NotFound,
-                    "The export is gone: exports are removed 7 days after they were made.",
+                    "The export is gone from the server.",
                 )),
                 Err(e) => Err(io_failed(&e)),
             }

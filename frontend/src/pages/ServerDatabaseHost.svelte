@@ -1,8 +1,8 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the server's Database Host tab. Coolify has none, so it follows the Apple
   // guidelines with the app's server page components. `/server/{uuid}/database-host` says whether the server
-  // is a database host or could become one, and for a host shows its Overview; `/databases`, `/backups`, `/settings`
-  // and `/firewall` are the host's; `/activity` lists its tasks, each with its log. While the feature is off the path goes home like
+  // is a database host or could become one, and for a host shows its Overview; `/databases`, `/backups`, `/restore`,
+  // `/settings` and `/firewall` are the host's; `/activity` lists its tasks, each with its log. While the feature is off the path goes home like
   // any unknown server page.
   import { tick } from 'svelte';
   import Modal from '../components/Modal.svelte';
@@ -12,11 +12,13 @@
   import SettingsSection from '../components/SettingsSection.svelte';
   import DatabaseHostState from '../components/DatabaseHostState.svelte';
   import DatabaseHostTask from '../components/DatabaseHostTask.svelte';
+  import DatabaseHostTaskResult from '../components/DatabaseHostTaskResult.svelte';
   import DatabaseHostOverview from '../components/DatabaseHostOverview.svelte';
   import DatabaseHostSettings from '../components/DatabaseHostSettings.svelte';
   import DatabaseHostFirewall from '../components/DatabaseHostFirewall.svelte';
   import DatabaseHostDatabases from '../components/DatabaseHostDatabases.svelte';
   import DatabaseHostBackups from '../components/DatabaseHostBackups.svelte';
+  import DatabaseHostRestore from '../components/DatabaseHostRestore.svelte';
   import { ApiError } from '../lib/api';
   import { diffForHumans, duration, monthDayYear } from '../lib/format';
   import { link, router } from '../lib/router.svelte';
@@ -35,13 +37,14 @@
 
   let { uuid, sub }: { uuid: string; sub?: string } = $props();
 
-  const OWN = ['activity', 'databases', 'backups', 'settings', 'firewall'];
+  const OWN = ['activity', 'databases', 'backups', 'restore', 'settings', 'firewall'];
   const view = $derived(sub && OWN.includes(sub) ? sub : 'overview');
   const activity = $derived(view === 'activity');
   const titles: Record<string, string> = {
     overview: 'Database Host',
     databases: 'Database Host Databases',
     backups: 'Database Host Backups',
+    restore: 'Database Host Restore',
     settings: 'Database Host Settings',
     firewall: 'Database Host Firewall',
     activity: 'Database Host Activity',
@@ -148,7 +151,7 @@
         </p>
       {/if}
 
-      {#if (view === 'databases' || view === 'backups' || view === 'settings' || view === 'firewall') && status}
+      {#if (view === 'databases' || view === 'backups' || view === 'restore' || view === 'settings' || view === 'firewall') && status}
         {#if !status.host || status.host.state === 'enrolling'}
           <Callout type="info" title="Not set up yet">
             {status.host ? 'The setup is still running.' : 'This server is not a database host.'}
@@ -158,6 +161,11 @@
           <DatabaseHostDatabases {uuid} />
         {:else if view === 'backups'}
           <DatabaseHostBackups {uuid} />
+        {:else if view === 'restore'}
+          <!-- A new spec in the address (Restore Safety Copy, a part's Restore) starts the steps again. -->
+          {#key router.search}
+            <DatabaseHostRestore {uuid} />
+          {/key}
         {:else if view === 'settings'}
           <DatabaseHostSettings {uuid} />
         {:else}
@@ -245,7 +253,12 @@
 
     {#if open}
       <Modal title={taskName(open.action)} subtitle={localDateTime(open.created_at)} onclose={close} focusFirstField={false} isLarge>
-        <DatabaseHostTask server={uuid} id={open.id} named={false} />
+        <div class="flex flex-col gap-4">
+          <DatabaseHostTask server={uuid} id={open.id} named={false} onupdate={(j) => (open = j)} />
+          {#if isFinal(open.state)}
+            <DatabaseHostTaskResult server={uuid} job={open} onnavigate={close} />
+          {/if}
+        </div>
       </Modal>
     {/if}
   {/snippet}

@@ -45,8 +45,9 @@ Each script in `compat/diff/` says at the top what it needs and compares.
    installs the agent, the setup hardens the server and starts MySQL, PostgreSQL and the projects' Redis, a project's
    self-test passes on each engine, the lockout guard puts back a change that shuts coolify-rs out, the backup timers
    fire, and a backup reaches S3. The agent lab (`compat/dbhost/lab`, Docker-in-Docker with real Docker, MySQL 8.4,
-   PostgreSQL 18 and Redis 8) passed on 2026-12-03, with backups to the server, the check and a safety copy restored;
-   it stubs systemd, ufw and journald.
+   PostgreSQL 18 and Redis 8) passed on 2026-12-03, with backups to the server, the check, every kind of restore (to
+   a point in time on both engines, beside and in place, the undo, the whole PostgreSQL server), and export and
+   import; it stubs systemd, ufw and journald.
 
 ## Local environment notes
 

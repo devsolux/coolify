@@ -3,7 +3,8 @@
   // state, size and who may reach it; "Show All Databases" adds every database of the server and the project it
   // belongs to. Owners and admins create projects, read the connection details (audited, never cached), run the
   // test suite, give a project a new password and delete it; a project's Redis gets its own memory limit and outside
-  // access. A delete keeps a safety copy of whatever goes. Every value is the agent's.
+  // access. A MySQL or PostgreSQL database exports to a file to download, and imports a dump after a safety copy. A
+  // delete keeps a safety copy of whatever goes. Every value is the agent's.
   import Callout from './Callout.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Dropdown from './Dropdown.svelte';
@@ -16,6 +17,8 @@
   import DatabaseHostConnection from './DatabaseHostConnection.svelte';
   import DatabaseHostRedisMemory from './DatabaseHostRedisMemory.svelte';
   import DatabaseHostRedisAccess from './DatabaseHostRedisAccess.svelte';
+  import DatabaseHostImport from './DatabaseHostImport.svelte';
+  import Modal from './Modal.svelte';
   import { ApiError } from '../lib/api';
   import { diffForHumans } from '../lib/format';
   import { session } from '../lib/session.svelte';
@@ -78,6 +81,9 @@
   let resizing = $state<DatabaseRow | null>(null);
   let opening = $state<DatabaseRow | null>(null);
   let deleting = $state<DatabaseRow | null>(null);
+  let importing = $state<DatabaseRow | null>(null);
+  /** A project with databases of its own prefix: which one to export. */
+  let choosing = $state<{ row: DatabaseRow; database: string; error: string } | null>(null);
   let starting = $state(false);
   let job = $state<Job | null>(null);
   let jobDone = $state('');
@@ -116,6 +122,27 @@
         message: err instanceof Error ? err.message : String(err),
       };
       focusAfterUpdate(opener);
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function exportDatabase(row: DatabaseRow, name: string) {
+    if (busy) return;
+    starting = true;
+    try {
+      const r = await databaseHostsUi.databaseExport(uuid, row.project, row.engine, name);
+      choosing = null;
+      started(r.job, `${name} is exported.`);
+    } catch (err) {
+      const field = err instanceof ApiError ? err.field('database') : undefined;
+      if (choosing && field) {
+        choosing.error = field;
+      } else {
+        choosing = null;
+        actionProblem = { title: `The export of ${name} could not start`, message: err instanceof Error ? err.message : String(err) };
+        focusAfterUpdate(opener);
+      }
     } finally {
       starting = false;
     }
@@ -273,6 +300,37 @@
             Outside Access
           </button>
         {:else}
+          <div role="separator" class="my-1 border-t border-neutral-200 dark:border-white/[0.08]"></div>
+          <button
+            type="button"
+            role="menuitem"
+            class="listbox-option flex-col! items-start! whitespace-normal!"
+            disabled={!ok}
+            onclick={(e) => {
+              opener = menuButton(e);
+              close();
+              if (r.prefix) choosing = { row: r, database: r.name, error: '' };
+              else exportDatabase(r, r.name);
+            }}
+          >
+            <span class="block">{r.prefix ? 'Export…' : 'Export'}</span>
+            <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">A file to download</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="listbox-option flex-col! items-start! whitespace-normal!"
+            disabled={!ok}
+            onclick={(e) => {
+              opener = menuButton(e);
+              close();
+              importing = r;
+            }}
+          >
+            <span class="block">Import…</span>
+            <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">From a dump, after a safety copy</span>
+          </button>
+          <div role="separator" class="my-1 border-t border-neutral-200 dark:border-white/[0.08]"></div>
           <!-- MySQL and PostgreSQL are one server each, so who may reach them is a setting of the host. -->
           <a href={settingsHref} use:link role="menuitem" class="listbox-option flex-col! items-start! whitespace-normal!" onclick={close}>
             <span class="block">Outside Access</span>
@@ -295,7 +353,7 @@
         </button>
         {#if !ok}
           <p class="px-3 py-2 text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">
-            {engineTitle(r.engine)} is {stateWord(r.state)}: Test, New Password{r.engine === 'redis' ? '' : ' and Delete'} wait until it is healthy.
+            {engineTitle(r.engine)} is {stateWord(r.state)}: Test, New Password{r.engine === 'redis' ? '' : ', Export, Import and Delete'} wait until it is healthy.
           </p>
         {/if}
       {/snippet}
@@ -579,6 +637,73 @@
       started(j, done);
     }}
   />
+{/if}
+
+{#if importing}
+  {@const row = importing}
+  <DatabaseHostImport
+    {uuid}
+    {row}
+    onclose={() => {
+      importing = null;
+      focusAfterUpdate(opener);
+    }}
+    onstarted={(j, name) => {
+      importing = null;
+      started(j, `The dump is imported into ${name}.`);
+    }}
+  />
+{/if}
+
+{#if choosing}
+  {@const c = choosing}
+  <Modal
+    title="Export a database of {c.row.project}"
+    subtitle={engineTitle(c.row.engine)}
+    onclose={() => {
+      choosing = null;
+      focusAfterUpdate(opener);
+    }}
+  >
+    <form
+      id="dbh-export"
+      class="flex flex-col gap-1.5"
+      onsubmit={(e) => {
+        e.preventDefault();
+        exportDatabase(c.row, c.database.trim());
+      }}
+    >
+      <label for="dbh-export-database" class="text-[12px] font-medium text-neutral-700 dark:text-fg-dim">Database</label>
+      <input
+        id="dbh-export-database"
+        type="text"
+        class="input w-full font-mono"
+        bind:value={c.database}
+        autocomplete="off"
+        spellcheck="false"
+        aria-invalid={c.error ? 'true' : undefined}
+        aria-describedby={c.error ? 'dbh-export-error dbh-export-help' : 'dbh-export-help'}
+      />
+      {#if c.error}<p id="dbh-export-error" role="alert" class="text-[12px] text-red-600 dark:text-red-400">{c.error}</p>{/if}
+      <p id="dbh-export-help" class="text-[12px] text-neutral-600 dark:text-fg-dim">
+        {c.row.name}, or a database whose name starts with <span class="font-mono">{c.row.prefix}</span>. The file is offered for
+        download when the export ends.
+      </p>
+    </form>
+    {#snippet footer()}
+      <button
+        type="button"
+        class="button"
+        onclick={() => {
+          choosing = null;
+          focusAfterUpdate(opener);
+        }}>Cancel</button
+      >
+      <button type="submit" form="dbh-export" class="button button-highlighted" disabled={starting || !c.database.trim()}>
+        {starting ? 'Starting…' : 'Export'}
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if job}

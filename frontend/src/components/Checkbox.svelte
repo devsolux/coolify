@@ -9,6 +9,7 @@
     checked = $bindable(false),
     disabled = false,
     fullWidth = false,
+    describedby,
     onchange,
   }: {
     id: string;
@@ -17,6 +18,8 @@
     checked?: boolean;
     disabled?: boolean;
     fullWidth?: boolean;
+    /** Ids of the text that says what checking it does. */
+    describedby?: string;
     onchange?: (checked: boolean) => void;
   } = $props();
 </script>
@@ -40,6 +43,7 @@
         {disabled}
         class="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
         {id}
+        aria-describedby={describedby}
         bind:checked
         onchange={() => onchange?.(checked)}
       />

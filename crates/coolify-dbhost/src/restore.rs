@@ -17,8 +17,7 @@ use crate::backup::{
 };
 use crate::config::valid_project_name;
 
-/// Where `database_export` writes its files, root only (`DD_EXPORTS`). The maintenance window removes them after
-/// seven days.
+/// Where `database_export` writes its files, root only (`DD_EXPORTS`).
 pub const EXPORTS_DIR: &str = "/var/lib/coolify-dbhost/exports";
 
 /// Where coolify-rs puts an uploaded dump for `database_import`, root only. The import removes it, however it ends.
@@ -1083,7 +1082,7 @@ pub fn export_engine(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Seven days after an export, the maintenance window removes it.
+/// How many days an export is kept before the maintenance window removes it.
 pub const EXPORT_DAYS: i64 = 7;
 
 #[cfg(test)]

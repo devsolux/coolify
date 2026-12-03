@@ -7,8 +7,9 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 **Status: in development, off by default.** A server can be checked, set up and hardened as a database host, and
 its settings and firewall changed from the web UI. The agent sets up the managed MySQL, the managed PostgreSQL, and
 a Redis per project, with the projects' databases and accounts, and backs them up to the server and to S3, with a
-nightly backup and a weekly check. It cannot restore a backup or set up health checks yet: their settings are kept,
-and the setup leaves the health checks off.
+nightly backup and a weekly check. It restores any part of a backup, or a database to a point in time, in place or
+beside the original, and exports and imports single databases. It cannot set up health checks yet: their settings are
+kept, and the setup leaves the health checks off.
 
 ## Switching it on
 
@@ -248,7 +249,73 @@ set. With both, a run writes to the server, then copies the backup to S3.
 The **Backups** page shows the recovery timeline (each band with a sentence, so nothing depends on seeing it), the
 last backup and check, where backups go, when the next backup and check run (as systemd scheduled them, in your time
 zone), and every backup with its parts. Owners and admins can **Back Up Now**, **Check Backups**, **Copy to S3 Now**
-and **Free Up Space**, which asks first because it removes backups. Each is a task.
+and **Free Up Space**, which asks first because it removes backups. Each is a task. **Restore…** opens the Restore
+page; **Restore to a Point in Time…** opens it with the newest restorable moment chosen; each part of a backup has a
+**Restore** button that opens it with that part and that backup chosen.
+
+## Restore
+
+A restore is database-deployer's `db-restore`. It takes one part of a backup, or more:
+
+| Part | What it replaces | Confirmation |
+|---|---|---|
+| `managed-mysql/DB` | One MySQL database | The database's name |
+| `managed-mysql` | Every MySQL database of the backup; the others stay. **Also restore the projects' accounts** (`--with-accounts`) brings back their accounts and the passwords they had | `RESTORE ALL` |
+| `managed-postgresql/DB` | One PostgreSQL database | The database's name |
+| `managed-postgresql` | The whole PostgreSQL server, from the physical backups and the WAL archive | `RESTORE POSTGRESQL` |
+| `redis/NAME` | A project's Redis | The project's name |
+| Everything | For a server that lost its data: every MySQL database of the backup with the projects' accounts, the PostgreSQL databases that are missing (those that exist stay), and every Redis of the backup. A part that fails does not stop the others | `EVERYTHING` |
+
+- **From**: a backup (`--run`, and `--from server` or `s3`; without `--from` every repository is searched, S3 first
+  when it is the primary target), the newest backup by default, or a point in time (`--until 'YYYY-MM-DD HH:MM:SS'`,
+  UTC). A MySQL database goes to a point in time from the newest plain backup before it, then replays the binary
+  logs up to that second. A PostgreSQL database is recovered with pgBackRest into a scratch server without a network,
+  and dumped from there. The whole PostgreSQL server goes to a point in time, or to the end of the archive
+  (`--until latest`), with pgBackRest in place. Redis, every MySQL database and Everything restore a backup only.
+  A restore that coolify-rs starts always names its source, as database-deployer's console does for its requests: a
+  backup with the place it is kept (`run` and `from`), or a point in time (`until`) for a database or the whole
+  PostgreSQL server; a point in time with a `from` but no backup is refused. Only `coolify-dbhost restore` on the
+  server keeps the defaults above.
+- **Into**: in place, or beside the original under a new name (`--as`, a single database only). A MySQL database
+  restored from a chosen backup can also roll forward to a point in time (`--run` and `--until`).
+- **Safety copies**: before a database or a Redis is replaced, its present state is stored as a backup run
+  `<time>-safety`. If the copy cannot be made, nothing changes; if the restore then fails, the copy is put back. The
+  whole PostgreSQL server is not copied: its data directory is moved aside to `data.before-<time>` on the server.
+  Afterwards the task names its safety copies, and **Restore Safety Copy** (in the task's sheet, and on the task in
+  Activity) opens the Restore page with that copy chosen, which undoes the restore. A restore of Everything also names
+  the parts that failed.
+- **How it loads**: MySQL loads as `deployer_restore`, which holds rights on the target database only while the load
+  runs, so a dump cannot reach another database. PostgreSQL loads into a new database as the project's role and takes
+  the name only when everything succeeded. A Redis is restored beside its data and swapped in while it is stopped.
+- A restore in place of a single database leaves older backups unable to start a recovery of that database to a point
+  in time; the log says so, and **Back Up Now** starts a new period.
+
+The **Restore** page (in the server menu under Database Host, owners and admins) goes through five steps: **What**
+(the parts the host lists for the newest backup, or for the backup it was opened with; each MySQL database of a full
+dump is a part of its own), **From** (a backup, the one the parts come from at first, or a moment within the
+restorable period, in your time zone), **Into**, **Review** (the host says what is replaced, the safety copy, how long
+it may take, and how to undo it) and **Confirm** (the confirmation above and your password). On the Backups page, a
+part's **Restore** opens the page with that part and backup chosen; **Restore…** beside the MySQL full dump opens it
+at What, with that backup's databases. The task's sheet then
+follows the restore. If coolify-rs restarts in the middle, it follows the task again where it stopped, and the undo is
+kept with the task.
+
+## Export and import
+
+- **Export** (a project's "…" menu on the Databases page, or `coolify-dbhost project export`) writes a dump of one
+  MySQL or PostgreSQL database: gzipped SQL without `USE` for MySQL (`.sql.gz`), the custom format for PostgreSQL
+  (`.pgdump`). The file is written beside and renamed at the end, mode 0600, into `/var/lib/coolify-dbhost/exports`
+  (mode 0700), named `<database>-<engine>-<time>.<ext>`. When the task ends, its sheet offers **Download**, which
+  streams the file from the server through coolify-rs; the download is audited (`export_download`). The task on the
+  Activity page offers it too.
+- **Import** uploads a dump in chunks into `/var/lib/coolify-dbhost/imports` on the server and loads it into the
+  project's database, or a database of its tenant prefix, which is created when it does not exist. The name typed
+  confirms it; unlike a restore, an import asks for no password. It changes one database, which an owner or admin has
+  just chosen and uploaded a dump for, and it cannot lose data: an existing database is kept in a safety copy first,
+  as for a restore, a failed import puts it back, and Restore Safety Copy undoes a finished one. MySQL
+  takes SQL of one database (also a `mysqldump --databases` of it, or one with GTID lines); PostgreSQL takes the custom
+  format only (`pg_dump --format=custom`, gzipped or not). A dump of two databases, of the other engine, or one that switches to another database is
+  refused, and the upload is removed whether the import succeeds or not.
 
 ## Connecting applications
 
@@ -275,11 +342,13 @@ The server menu's **Database Host** has, for a host:
   **Show All Databases** lists every database on the host and the project it belongs to (a project's own, a tenant,
   or none). Owners and admins create projects (**New Project**, checked as you type), open **Connection**, run
   **Test**, give a project a **New Password**, and **Delete** it. A Redis also has **Memory Limit** and **Outside Access** in its
-  "..." menu; for MySQL and PostgreSQL, Outside Access leads to the trusted addresses in Settings.
+  "..." menu; for MySQL and PostgreSQL, Outside Access leads to the trusted addresses in Settings, and **Export** and
+  **Import…** are there (see [Export and import](#export-and-import)).
 - **Overview**: what needs attention first (a change the lockout guard undid, a restart the updates need, backups
   off, a backup key without a confirmed copy, figures that are not live), then the recovery timeline, memory, disk,
   load and uptime, the capacity plan, and the port guard.
 - **Backups**: see [Backups](#backups).
+- **Restore**: see [Restore](#restore).
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
   it says it is set, and can be replaced or removed. As you type, the agent says which components a save runs again.
   **Save** runs them as one task (`settings_set`). **Run Again** runs one component with the saved settings.
@@ -315,6 +384,10 @@ An operator with SSH access can use the agent directly, as root:
 | `coolify-dbhost project allow NAME SOURCE... [--port PORT]`, `deny NAME` | Opens the project's Redis to these addresses with TLS, or closes it again. |
 | `coolify-dbhost project resize NAME MB` | A new memory limit for the project's Redis. |
 | `coolify-dbhost project delete NAME ENGINE [--drop] [--yes]` | Deletes the project from one engine after a safety copy. `--drop` also drops a MySQL project's databases, and is required for a Redis. Asks for the name unless `--yes`. |
+| `coolify-dbhost project export NAME [--engine E] [--to FILE\|-]` | A dump of the project's database, into the exports directory by default. `-` writes it to standard output, never to a terminal. |
+| `coolify-dbhost project import NAME FILE\|- [--engine E] [--yes]` | Loads a dump into the project's database (or one of its tenant prefix), after a safety copy. |
+| `coolify-dbhost restore ITEM [--run RUN] [--from server\|s3] [--as NEW] [--until TIME\|latest] [--with-accounts] [--yes]` | A restore, as in [Restore](#restore). `ITEM` is `managed-mysql`, `managed-mysql/DB`, `managed-postgresql`, `managed-postgresql/DB` or `redis/NAME`. Shows the review and asks for the confirmation unless `--yes`. |
+| `coolify-dbhost restore --everything [--run RUN] [--from server\|s3] [--yes]` | Every part of a backup. |
 | `coolify-dbhost backup run`, `sync`, `free-space` | A backup now; a copy of the server's backups to S3; old backups removed until enough of the disk is free. |
 | `coolify-dbhost backup list [--json]`, `show [RUN\|latest] [--json]`, `pitr [--json]` | The backups, one backup's parts, and the restorable periods. |
 | `coolify-dbhost backup verify [RUN]` | The check and the test restore. |
@@ -403,9 +476,15 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `PATCH /ui/database-hosts/{server}/databases/{project}/redis/memory` `{memory_mb}` | owners and admins | 202 `{job}` (`database_resize`). 422 outside 10 to 999,999 MB, or when a durable Redis's data does not fit in 60% of it |
 | `DELETE /ui/database-hosts/{server}/databases/{project}/{engine}` `{confirm, password, drop}` | owners and admins | 202 `{job}` (`database_delete`). 422 unless `confirm` is the project's name, or for a wrong password. `drop` matters for MySQL only |
 | `GET /ui/database-hosts/{server}/backups`, `/backups/pitr` | members | `{data, observed_at, live, error, host, admin}`: the repositories with their backups and the backup status; the restorable periods |
-| `GET /ui/database-hosts/{server}/backups/{run}` | members | `{backup}`: one backup's parts, sizes and errors; `latest` is the newest. 404 "No backup found." |
+| `GET /ui/database-hosts/{server}/backups/{run}` | members | `{backup, restorable}`: one backup's parts, sizes and errors, and what a restore can take from it (`[{item, source, size?}]`: its databases and Redis, each MySQL database of the full dump, every MySQL database, and `everything` last); `latest` is the newest. 404 "No backup found." |
 | `POST /ui/database-hosts/{server}/backups/run`, `/verify` `{run?}`, `/sync`, `/free-space`, `/unpause` | owners and admins | 202 `{job}`. The agent refuses them while backups are off, and `sync` without both targets |
 | `POST /ui/database-hosts/{server}/backups/key-saved` | owners and admins | 202 `{job}` (`key_saved`) |
+| `POST /ui/database-hosts/{server}/restores/check` `{item, run?, from?, as?, until?, with_accounts?}` | owners and admins | `{spec, confirmation, review: {changes, safety, duration, undo, confirm}}`, or 422 with the field the host refuses. Neither `run` nor `until`: 422 on `run` "Choose a backup or a point in time."; a `run` without `from`: 422 on `from` "Say where the backup is stored: on this server or in S3."; a `run` that does not hold the part: 422 "That backup holds no …" |
+| `POST /ui/database-hosts/{server}/restores` `{…, confirm, password}` | owners and admins | 202 `{job}` (`restore`). 422 "Type … to confirm." or for a wrong password. The task's `result.undo` lists its safety copies; `result.aside` is where a whole PostgreSQL server's data directory was kept, `result.failed` the parts of Everything that failed |
+| `POST /ui/database-hosts/{server}/databases/{project}/{engine}/export` `{database}` | owners and admins | 202 `{job}` (`database_export`); its `result` names the file. 404 for a Redis |
+| `GET /ui/database-hosts/{server}/exports/{file}` | owners and admins | The file, streamed, as an attachment with `Cache-Control: no-store`. Audited as `export_download`. 404 "There is no such export." |
+| `POST /ui/database-hosts/{server}/imports/uploads` | owners and admins | Dropzone chunks of a dump (`.sql`, `.sql.gz`, `.gz`, `.dump`, `.pgdump`); the last one answers 201 `{upload, filename, size}` |
+| `POST /ui/database-hosts/{server}/databases/{project}/{engine}/import` `{database, upload, confirm}` | owners and admins | 202 `{job}` (`database_import`). 422 unless `confirm` is the database's name, or without an upload |
 
 A write to a host that is not Ready or Degraded answers 409. A write while the installed agent is not the build
 coolify-rs ships fails and asks to run the server check, which updates it. Secrets go to the agent apart from the
@@ -417,7 +496,8 @@ The `coolify_rs_dbhosts` schema has five tables:
 
 - `hosts`: the enrollment;
 - `observations`: what coolify-rs last read from a host, without secrets (the connection details are never kept);
-- `jobs`: the task records, with the byte offset in the server's log that has been copied;
+- `jobs`: the task records, with the byte offset in the server's log that has been copied, and what the task reported
+  when it ended (the safety copies of a restore, the file of an export);
 - `job_lines`: the copied log lines;
 - `audit`: who started what, from which address.
 

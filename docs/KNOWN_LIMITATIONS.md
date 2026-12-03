@@ -181,17 +181,19 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **Database hosts, this release:** the agent sets up the server, its firewall, the managed MySQL and PostgreSQL, a
   Redis per project and the backups, but not health checks or alerts. A failed backup or check, a successful backup
   (`BACKUP_NOTIFY_SUCCESS`) and a disk too full for the next backup send no alert yet; the Overview and the Backups
-  page show them. Backups can be listed, checked and test-restored, but not yet restored, to a point in time or
-  otherwise; a safety copy is restored by hand until then. Projects can be created, tested, given a new password and
-  deleted, and a Redis opened, closed and given a new limit, but projects cannot yet be exported or imported. The New
-  Database Host page has no way yet to fill the S3 settings from one of the team's S3 storages.
+  page show them. Exports stay in `/var/lib/coolify-dbhost/exports` until they are removed by hand; the maintenance
+  that removes them after 7 days comes with the health checks. The New Database Host page has no way yet to fill the
+  S3 settings from one of the team's S3 storages.
 - **Database hosts, compared with database-deployer** (whose behaviour the agent ports): the backup key is never shown
   in the web UI; it is copied over SSH, and **I Have Saved It** ends the reminder. The test restore signs in to its
   scratch PostgreSQL and MySQL containers without a password, as they have no network. A PostgreSQL database whose name
   `pg_dump` could read as a connection string is refused as a failed part instead of being dumped. The recovery
   timeline does not yet mark gaps in the WAL archive or the binary logs. Nothing in the web UI lets go of a Redis a
   stopped backup left paused (`POST .../backups/unpause` and `coolify-dbhost backup unpause` do; the backup unit runs
-  it after every run).
+  it after every run). A restore of the whole PostgreSQL server keeps the earlier data directory as `data.before-<time>` on the
+  server instead of a safety copy, so it has no **Restore Safety Copy**: putting it back is done over SSH. An export is
+  downloaded through coolify-rs (database-deployer leaves it on the server for `scp`), and an import's dump is uploaded
+  through coolify-rs into `/var/lib/coolify-dbhost/imports`.
 
 ## Databases and services
 

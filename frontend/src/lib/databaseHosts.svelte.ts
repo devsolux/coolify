@@ -1,7 +1,7 @@
 // Database host endpoints of the web UI (crates/coolify-api/src/ui_database_hosts.rs, ADR 0016). coolify-rs's
 // own: Coolify has no database hosts, so nothing here is a port. While the feature is off every endpoint
 // answers 404 and the UI adds nothing.
-import { request } from './api';
+import { csrf, request } from './api';
 import { parseTimestamp } from './format';
 
 export type JobState = 'queued' | 'waiting' | 'running' | 'succeeded' | 'failed';
@@ -45,6 +45,8 @@ export interface Job {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** What the host's task reported when it ended: a restore's safety copies, an export's file. */
+  result?: unknown;
 }
 
 export interface Line {
@@ -278,6 +280,14 @@ export interface BackupDetail {
   repository: string;
 }
 
+/** What a restore can take from a backup, as the server lists it: `source` is the backup's part that holds it (a
+ *  MySQL database is in the full dump); `everything` comes last with the size of all of them. */
+export interface Restorable {
+  item: string;
+  source: string;
+  size?: number;
+}
+
 /** A restorable period, in UTC as `YYYY-MM-DD HH:MM:SS`. */
 export interface PitrWindow {
   repo: string;
@@ -380,6 +390,73 @@ export interface ProjectCheck {
   redis_room?: { fits: boolean; more: number } | null;
 }
 
+/** A restore as the agent reads it: the part, the backup or the point in time, and the database it writes. */
+export interface RestoreSpec {
+  /** `managed-mysql/shop`, `managed-postgresql`, `redis/shop`, `everything`, … */
+  item: string;
+  /** A backup's name; none for the newest. */
+  run?: string;
+  /** Where that backup is kept: `server` or `s3`. */
+  from?: string;
+  /** A new database beside the original. */
+  as?: string;
+  /** A point in time, UTC as `YYYY-MM-DD HH:MM:SS`, or `latest` for a whole PostgreSQL server. */
+  until?: string;
+  /** A whole MySQL server: the projects' accounts get their passwords from the backup. */
+  with_accounts?: boolean;
+}
+
+/** What a restore will do, as the server words it. */
+export interface RestoreReview {
+  spec: RestoreSpec;
+  /** What to type to confirm: the database or project, or a phrase for a whole server. */
+  confirmation: string;
+  review: { changes: string; safety: string; duration: string; undo: string; confirm: string };
+}
+
+/** A safety copy a restore or an import took: restoring it puts the earlier state back. */
+export interface Undo {
+  item: string;
+  run: string;
+  from: string;
+}
+
+/** The file an export wrote on the server. */
+export interface ExportFile {
+  file: string;
+  engine: string;
+  database: string;
+  size: number;
+  sha256: string;
+}
+
+/** The safety copies in a task's result. */
+export function undoOf(job: Job | null): Undo[] {
+  const r = (job?.result ?? null) as { undo?: unknown } | null;
+  return Array.isArray(r?.undo)
+    ? r.undo.filter((u): u is Undo => !!u && typeof u.item === 'string' && typeof u.run === 'string' && typeof u.from === 'string')
+    : [];
+}
+
+/** The file of a finished export. */
+export function exportOf(job: Job | null): ExportFile | null {
+  const r = (job?.result ?? null) as Partial<ExportFile> | null;
+  return job?.action === 'database_export' && r && typeof r.file === 'string' ? (r as ExportFile) : null;
+}
+
+/** The Restore page of a host, with a spec to start from. */
+export function restoreHref(uuid: string, spec: Partial<RestoreSpec> = {}): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(spec)) if (v !== undefined && v !== '' && v !== false) q.set(k, String(v));
+  const query = q.toString();
+  return `/server/${encodeURIComponent(uuid)}/database-host/restore${query ? `?${query}` : ''}`;
+}
+
+/** Where the browser downloads an export from. */
+export function exportHref(uuid: string, file: string): string {
+  return `/ui/database-hosts/${encodeURIComponent(uuid)}/exports/${encodeURIComponent(file)}`;
+}
+
 /** What each PostgreSQL extension is for; the list itself comes from the host. */
 export const EXTENSION_PURPOSE: Record<string, string> = {
   btree_gin: 'B-tree behaviour in GIN indexes',
@@ -449,13 +526,33 @@ export const databaseHostsUi = {
   backups: (uuid: string) => request<Observed<BackupsData>>('GET', `${server(uuid)}/backups`),
   pitr: (uuid: string) => request<Observed<PitrData>>('GET', `${server(uuid)}/backups/pitr`),
   backup: (uuid: string, run: string) =>
-    request<{ backup: BackupDetail }>('GET', `${server(uuid)}/backups/${encodeURIComponent(run)}`),
+    request<{ backup: BackupDetail; restorable: Restorable[] }>('GET', `${server(uuid)}/backups/${encodeURIComponent(run)}`),
   backupRun: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/run`),
   backupVerify: (uuid: string, run?: string) =>
     request<{ job: Job }>('POST', `${server(uuid)}/backups/verify`, run ? { run } : {}),
   backupSync: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/sync`),
   backupFreeSpace: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/free-space`),
   keySaved: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/key-saved`),
+  restoreCheck: (uuid: string, spec: RestoreSpec) => request<RestoreReview>('POST', `${server(uuid)}/restores/check`, spec),
+  restoreStart: (uuid: string, spec: RestoreSpec, confirm: string, password: string) =>
+    request<{ job: Job }>('POST', `${server(uuid)}/restores`, { ...spec, confirm, password }),
+  databaseExport: (uuid: string, project: string, engine: string, databaseName: string) =>
+    request<{ job: Job }>('POST', `${database(uuid, project, engine)}/export`, { database: databaseName }),
+  databaseImport: (uuid: string, project: string, engine: string, input: { database: string; upload: string; confirm: string }) =>
+    request<{ job: Job }>('POST', `${database(uuid, project, engine)}/import`, input),
+  /** One Dropzone chunk of an import's dump; the last one answers with the name of the file on the server. */
+  importChunk: async (uuid: string, form: FormData, signal?: AbortSignal): Promise<{ upload?: string; filename?: string; size?: number }> => {
+    const res = await fetch(`${server(uuid)}/imports/uploads`, {
+      method: 'POST',
+      body: form,
+      signal,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'X-CSRF-Token': csrf() },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.errors?.file?.[0] ?? body?.message ?? 'The upload failed.');
+    return body;
+  },
 };
 
 /** Where a backup is kept, as the page names it. */
@@ -510,6 +607,14 @@ export function partTitle(item: string): string {
   if (kind === 'managed-postgresql') return `PostgreSQL: ${name}`;
   if (kind === 'redis') return `Redis: ${name}`;
   return item;
+}
+
+/** What a restore's item restores, as the page names it. */
+export function restoreTitle(item: string): string {
+  if (item === 'everything') return 'Everything';
+  if (item === 'managed-mysql' || item === 'managed-mysql/full') return 'Every MySQL database';
+  if (item === 'managed-postgresql') return 'The whole PostgreSQL server';
+  return partTitle(item);
 }
 
 /** An engine's name. */
@@ -595,6 +700,9 @@ export function taskName(action: string): string {
     backup_free_space: 'Free up backup space',
     backup_unpause: 'Let go of frozen Redis',
     key_saved: 'Confirm backup key saved',
+    restore: 'Restore',
+    database_export: 'Export database',
+    database_import: 'Import database',
   };
   return names[action] ?? action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
@@ -627,6 +735,23 @@ export function taskDetail(job: Job): string {
         : '';
     case 'backup_verify':
       return typeof s.run === 'string' ? shortTime(runTime(s.run)) : '';
+    case 'restore': {
+      if (typeof s.item !== 'string') return '';
+      const what = restoreTitle(s.item);
+      const into = typeof s.as === 'string' ? ` as ${s.as}` : '';
+      const when =
+        s.until === 'latest'
+          ? ', to the newest state'
+          : typeof s.until === 'string'
+            ? `, to ${s.until} UTC`
+            : typeof s.run === 'string'
+              ? `, from ${shortTime(runTime(s.run)) || s.run}`
+              : '';
+      return `${what}${into}${when}`;
+    }
+    case 'database_export':
+    case 'database_import':
+      return typeof s.database === 'string' && typeof s.engine === 'string' ? `${s.database} on ${engineTitle(s.engine)}` : '';
     case 'database_resize':
       return typeof s.project === 'string' && typeof s.memory_mb === 'number'
         ? `${s.project}: ${typeof s.from === 'number' ? `${s.from} MB → ` : ''}${s.memory_mb} MB`

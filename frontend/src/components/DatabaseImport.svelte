@@ -16,6 +16,7 @@
   import { ApiError, type DatabaseRecord } from '../lib/api';
   import { importUi, type ImportFormState } from '../lib/databaseApi';
   import { notify } from '../lib/toast.svelte';
+  import { uploadInChunks } from '../lib/chunkedUpload';
 
   let { record, canUpdate }: { record: DatabaseRecord; canUpdate: boolean } = $props();
 
@@ -98,9 +99,6 @@
   }
 
   async function upload(file: File) {
-    const chunkSize = 10_000_000;
-    const id = crypto.randomUUID();
-    const count = Math.max(1, Math.ceil(file.size / chunkSize));
     isUploading = true;
     uploadFailed = false;
     customLocation = '';
@@ -109,17 +107,7 @@
     fileSource = null;
     uploadId = null;
     try {
-      for (let index = 0; index < count; index++) {
-        const form = new FormData();
-        form.append('upload_id', id);
-        form.append('dzchunkindex', String(index));
-        form.append('dztotalchunkcount', String(count));
-        form.append('dztotalfilesize', String(file.size));
-        form.append('dzTotalFilesize', String(file.size));
-        form.append('file', file.slice(index * chunkSize, (index + 1) * chunkSize), file.name);
-        await importUi.uploadChunk(record.uuid, form);
-        progress = Math.round(((index + 1) / count) * 100);
-      }
+      const { id } = await uploadInChunks(file, (form) => importUi.uploadChunk(record.uuid, form), (p) => (progress = p));
       uploadId = id;
       fileSource = 'upload';
       filesize = `${(file.size / 1024 / 1024).toFixed(2)} MB`;

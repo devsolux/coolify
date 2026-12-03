@@ -23,11 +23,13 @@
     localDateTime,
     partTitle,
     repositoryTitle,
+    restoreHref,
     runTime,
     sentence,
     shortTime,
     sizeText,
     type BackupDetail,
+    type Restorable,
     type BackupsData,
     type Job,
     type Observed,
@@ -80,11 +82,17 @@
     }
     return [...byRun.values()].sort((a, b) => (a.run < b.run ? 1 : -1));
   });
+  /** The newest moment a restore to a point in time reaches, for "Restore to a Point in Time…". */
+  const pitrTo = $derived(
+    [...(pitr?.data.postgresql.repos ?? []).map((w) => w.to), pitr?.data.mysql.to ?? ''].filter(Boolean).sort().at(-1) ?? '',
+  );
   const broken = $derived(d?.repositories.filter((r) => r.state !== 'ready' && r.state !== 'missing') ?? []);
 
   // One backup's parts, read when it is selected.
   let selected = $state<string | null>(null);
   let detail = $state<BackupDetail | null>(null);
+  /** What a restore can take from it, as the server lists it. */
+  let detailRestorable = $state<Restorable[]>([]);
   let detailProblem = $state<string | null>(null);
 
   async function select(run: string, again = false) {
@@ -98,7 +106,10 @@
     detailProblem = null;
     try {
       const r = await databaseHostsUi.backup(uuid, run);
-      if (selected === run) detail = r.backup;
+      if (selected === run) {
+        detail = r.backup;
+        detailRestorable = r.restorable;
+      }
     } catch (e) {
       if (selected === run) detailProblem = e instanceof Error ? e.message : String(e);
     }
@@ -197,6 +208,9 @@
           <Reicon name="refresh" class="size-3.5 {loading ? 'motion-safe:animate-spin' : ''}" />
           {loading ? 'Reading…' : 'Refresh'}
         </button>
+        {#if can && rows.length}
+          <a class="button" href={restoreHref(uuid)} use:link>Restore…</a>
+        {/if}
         {#if can && on}
           <button
             type="button"
@@ -217,36 +231,50 @@
           >
             {starting ? 'Starting…' : 'Back Up Now'}
           </button>
-          {#if status.local}
-            <Dropdown role="menu" panelClass="w-60!">
-              {#snippet trigger({ open })}
+        {/if}
+        {#if can && (pitrTo || (on && status.local))}
+          <Dropdown role="menu" panelClass="w-60!">
+            {#snippet trigger({ open })}
+              <button
+                type="button"
+                id="dbh-backup-menu"
+                class="icon-button"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label="More backup actions"
+                disabled={busy}
+              >
+                <Reicon name="dots-horizontal" class="size-4" />
+              </button>
+            {/snippet}
+            {#snippet children({ close })}
+              {#if pitrTo}
+                <a
+                  href={restoreHref(uuid, { until: pitrTo })}
+                  use:link
+                  role="menuitem"
+                  class="listbox-option flex-col! items-start! whitespace-normal!"
+                  onclick={close}
+                >
+                  <span class="block">Restore to a Point in Time…</span>
+                  <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">Any second of the restorable period</span>
+                </a>
+              {/if}
+              {#if on && status.local && status.s3}
                 <button
                   type="button"
-                  id="dbh-backup-menu"
-                  class="icon-button"
-                  aria-haspopup="menu"
-                  aria-expanded={open}
-                  aria-label="More backup actions"
-                  disabled={busy}
+                  role="menuitem"
+                  class="listbox-option flex-col! items-start! whitespace-normal!"
+                  onclick={() => {
+                    close();
+                    start(menuButton(), 'The copy could not start', 'The backups of this server are in S3 too.', () => databaseHostsUi.backupSync(uuid));
+                  }}
                 >
-                  <Reicon name="dots-horizontal" class="size-4" />
+                  <span class="block">Copy to S3 Now</span>
+                  <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">Without waiting for the next backup</span>
                 </button>
-              {/snippet}
-              {#snippet children({ close })}
-                {#if status.s3}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="listbox-option flex-col! items-start! whitespace-normal!"
-                    onclick={() => {
-                      close();
-                      start(menuButton(), 'The copy could not start', 'The backups of this server are in S3 too.', () => databaseHostsUi.backupSync(uuid));
-                    }}
-                  >
-                    <span class="block">Copy to S3 Now</span>
-                    <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">Without waiting for the next backup</span>
-                  </button>
-                {/if}
+              {/if}
+              {#if on && status.local}
                 <button
                   type="button"
                   role="menuitem"
@@ -260,9 +288,9 @@
                   <span class="block">Free Up Space…</span>
                   <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">Removes the oldest backups on this server</span>
                 </button>
-              {/snippet}
-            </Dropdown>
-          {/if}
+              {/if}
+            {/snippet}
+          </Dropdown>
         {/if}
       {/snippet}
       <DatabaseHostTimeline backups={d} pitr={pitr?.data ?? null} {live} observedAt={read.observed_at} {on} />
@@ -361,9 +389,24 @@
                       {:else}
                         <ul class="flex flex-col gap-1.5" aria-label="Parts of this backup">
                           {#each detail.items as item (item.item)}
-                            <li class="flex items-baseline justify-between gap-4 text-[12px]">
+                            {@const direct = detailRestorable.some((x) => x.item === item.item)}
+                            {@const inside = !direct && detailRestorable.some((x) => x.source === item.item)}
+                            <li class="flex min-h-8 items-center justify-between gap-4 text-[12px]">
                               <span class="min-w-0 [overflow-wrap:anywhere] text-black dark:text-fg">{partTitle(item.item)}</span>
-                              <span class="shrink-0 tabular-nums text-neutral-600 dark:text-fg-dim">{sizeText(item.size)}</span>
+                              <span class="flex shrink-0 items-center gap-3">
+                                <span class="tabular-nums text-neutral-600 dark:text-fg-dim">{sizeText(item.size)}</span>
+                                {#if can && (direct || inside)}
+                                  <!-- A full dump holds several databases: the Restore page lists them for this backup. -->
+                                  <a
+                                    class="button"
+                                    href={restoreHref(uuid, direct ? { item: item.item, run: detail.run, from: detail.repository } : { run: detail.run, from: detail.repository })}
+                                    use:link
+                                    aria-label={direct ? `Restore ${partTitle(item.item)} from this backup` : `Restore… ${partTitle(item.item)}: choose what to restore from it`}
+                                  >
+                                    {direct ? 'Restore' : 'Restore…'}
+                                  </a>
+                                {/if}
+                              </span>
                             </li>
                           {/each}
                         </ul>
