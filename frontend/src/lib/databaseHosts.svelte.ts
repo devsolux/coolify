@@ -215,7 +215,79 @@ export interface OverviewData {
   reboot_required: boolean;
   lockout_rollback: { job: string; what: string; at: string } | null;
   available: string[];
-  backups: { local: boolean; s3: boolean };
+  backups: BackupStatus;
+}
+
+/** Where backups go and how they stand; times are Unix seconds, 0 for never. */
+export interface BackupStatus {
+  local: boolean;
+  s3: boolean;
+  last?: number;
+  last_verified?: number;
+  /** The server has a backup key. */
+  key?: boolean;
+  /** A copy of the key outside the server is confirmed. */
+  key_saved?: boolean;
+  /** When backups run, a systemd calendar expression (`BACKUP_ONCALENDAR`). */
+  schedule?: string;
+  /** When the backup and the check run next, as systemd computed it; Unix seconds, 0 when not scheduled. */
+  next?: number;
+  next_check?: number;
+}
+
+/** Why the backup key needs a copy off the server, the same words wherever it is asked for. */
+export const KEY_NOTICE =
+  'Every backup is encrypted with a key that exists only on this server. Without a copy elsewhere, a lost server means backups that cannot be opened.';
+
+/** A backup in one repository. `safety` is the copy taken before a delete, a restore or an import. */
+export interface BackupRun {
+  run: string;
+  status: 'complete' | 'partial' | 'safety' | string;
+}
+
+export interface BackupRepository {
+  /** `server` (on this server) or `s3`. */
+  repository: string;
+  /** `ready`, `missing`, or why it cannot be read. */
+  state: string;
+  /** Newest first. */
+  runs: BackupRun[];
+}
+
+export interface BackupsData {
+  repositories: BackupRepository[];
+  status: BackupStatus;
+}
+
+/** One part of a backup: a database, a Redis, or the configuration. */
+export interface BackupItem {
+  item: string;
+  kind: string;
+  size: number;
+  added: number;
+  name?: string;
+}
+
+export interface BackupDetail {
+  run: string;
+  status: string;
+  host: string;
+  completed: number;
+  items: BackupItem[];
+  errors: string[];
+  repository: string;
+}
+
+/** A restorable period, in UTC as `YYYY-MM-DD HH:MM:SS`. */
+export interface PitrWindow {
+  repo: string;
+  from: string;
+  to: string;
+}
+
+export interface PitrData {
+  postgresql: { repos?: PitrWindow[] };
+  mysql: Partial<PitrWindow>;
 }
 
 /** A project's database on one engine. */
@@ -372,7 +444,73 @@ export const databaseHostsUi = {
   redisDeny: (uuid: string, project: string) => request<{ job: Job }>('POST', `${database(uuid, project, 'redis')}/deny`),
   redisMemory: (uuid: string, project: string, memoryMb: number) =>
     request<{ job: Job }>('PATCH', `${database(uuid, project, 'redis')}/memory`, { memory_mb: memoryMb }),
+  databaseDelete: (uuid: string, project: string, engine: string, input: { confirm: string; password: string; drop: boolean }) =>
+    request<{ job: Job }>('DELETE', database(uuid, project, engine), input),
+  backups: (uuid: string) => request<Observed<BackupsData>>('GET', `${server(uuid)}/backups`),
+  pitr: (uuid: string) => request<Observed<PitrData>>('GET', `${server(uuid)}/backups/pitr`),
+  backup: (uuid: string, run: string) =>
+    request<{ backup: BackupDetail }>('GET', `${server(uuid)}/backups/${encodeURIComponent(run)}`),
+  backupRun: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/run`),
+  backupVerify: (uuid: string, run?: string) =>
+    request<{ job: Job }>('POST', `${server(uuid)}/backups/verify`, run ? { run } : {}),
+  backupSync: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/sync`),
+  backupFreeSpace: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/free-space`),
+  keySaved: (uuid: string) => request<{ job: Job }>('POST', `${server(uuid)}/backups/key-saved`),
 };
+
+/** Where a backup is kept, as the page names it. */
+export function repositoryTitle(repository: string): string {
+  return ({ server: 'On this server', s3: 'In S3' } as Record<string, string>)[repository] ?? repository;
+}
+
+/** The time in a backup's name, `20261201T020000Z` or with `-safety` after it. */
+export function runTime(run: string): Date | null {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(run);
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** A time the agent writes in UTC as `YYYY-MM-DD HH:MM:SS`. */
+export function utcTime(text: string | null | undefined): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(text ?? '');
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** A moment as the timeline and the backups table write it, in the reader's time zone: "Dec 1, 2:00 AM". */
+export function shortTime(d: Date | null): string {
+  return d ? d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+}
+
+/** How a backup's state reads: a word, an icon, and the icon's color. */
+export function backupStateView(status: string): { label: string; icon: string; tone: string } {
+  switch (status) {
+    case 'complete':
+      return { label: 'Complete', icon: 'check-circle', tone: 'text-emerald-600 dark:text-emerald-400' };
+    case 'partial':
+      return { label: 'Partial', icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400' };
+    case 'safety':
+      return { label: 'Safety copy', icon: 'shield-star', tone: 'text-coollabs dark:text-brand-light' };
+    default:
+      return { label: status, icon: 'info-circle', tone: 'text-neutral-500 dark:text-fg-dim' };
+  }
+}
+
+/** A part of a backup as the page names it. */
+export function partTitle(item: string): string {
+  if (item === 'files') return 'Keys, certificates and configuration';
+  if (item === 'managed-mysql/full') return 'MySQL: every database';
+  if (item === 'managed-mysql/accounts') return 'MySQL: accounts';
+  if (item === 'managed-postgresql/globals') return 'PostgreSQL: roles';
+  const [kind, ...rest] = item.split('/');
+  const name = rest.join('/');
+  if (kind === 'managed-mysql') return `MySQL: ${name}`;
+  if (kind === 'managed-postgresql') return `PostgreSQL: ${name}`;
+  if (kind === 'redis') return `Redis: ${name}`;
+  return item;
+}
 
 /** An engine's name. */
 export function engineTitle(engine: string): string {
@@ -450,6 +588,13 @@ export function taskName(action: string): string {
     database_allow: 'Open Redis to other servers',
     database_deny: 'Close Redis to other servers',
     database_resize: 'Change Redis memory limit',
+    database_delete: 'Delete project',
+    backup_run: 'Back up',
+    backup_verify: 'Check and test-restore backups',
+    backup_sync: 'Copy backups to S3',
+    backup_free_space: 'Free up backup space',
+    backup_unpause: 'Let go of frozen Redis',
+    key_saved: 'Confirm backup key saved',
   };
   return names[action] ?? action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
@@ -476,6 +621,12 @@ export function taskDetail(job: Job): string {
       return typeof s.project === 'string' ? `${s.project} for ${list(s.sources).join(', ')}` : '';
     case 'database_deny':
       return typeof s.project === 'string' ? s.project : '';
+    case 'database_delete':
+      return typeof s.project === 'string' && typeof s.engine === 'string'
+        ? `${s.project} on ${engineTitle(s.engine)}${s.engine === 'mysql' && s.drop ? ', with its databases' : ''}`
+        : '';
+    case 'backup_verify':
+      return typeof s.run === 'string' ? shortTime(runTime(s.run)) : '';
     case 'database_resize':
       return typeof s.project === 'string' && typeof s.memory_mb === 'number'
         ? `${s.project}: ${typeof s.from === 'number' ? `${s.from} MB → ` : ''}${s.memory_mb} MB`

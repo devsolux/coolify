@@ -15,6 +15,9 @@
 //!   project's account. 202 with the task.
 //! - `POST /ui/database-hosts/{server}/databases/{project}/{engine}/password` `{confirm}` (owners and admins): a new
 //!   password, set at once; `confirm` is the project's name. 202 with the task.
+//! - `DELETE /ui/database-hosts/{server}/databases/{project}/{engine}` `{confirm, password, drop}` (owners and
+//!   admins, password): removes the project's account on the engine. MySQL keeps the databases unless `drop`;
+//!   PostgreSQL and Redis always go with their data. Whatever goes is first kept in a safety copy. 202 with the task.
 //! - `POST /ui/database-hosts/{server}/databases/{project}/redis/allow` `{sources, port?}` (owners and admins): the
 //!   project's Redis, reachable from these addresses with TLS, on the first free port from `REDIS_PUBLIC_PORT_BASE`
 //!   unless one is given. 202 with the task.
@@ -372,6 +375,52 @@ pub(super) async fn password(
     task.args.insert("engine".into(), json!(engine));
     task.confirm = Some(input.confirm);
     task.summary = json!({ "project": project, "engine": engine });
+    let job = hosts(&state)?
+        .start(&actor(&ctx, meta), row.id, task)
+        .await
+        .map_err(start_error)?;
+    Ok(accepted(json!({ "job": job })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct DeleteInput {
+    #[serde(default)]
+    confirm: String,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    drop: bool,
+}
+
+pub(super) async fn delete(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path((uuid, project, engine)): Path<(String, String, String)>,
+    meta: Meta,
+    Json(input): Json<DeleteInput>,
+) -> ApiResult {
+    let (row, _) = changeable(&state, &ctx, &uuid).await?;
+    let engine = project_path(&project, &engine)?;
+    if input.confirm != project {
+        return Err(invalid(&[(
+            Some("confirm".into()),
+            "Type the project name to confirm.".into(),
+        )]));
+    }
+    if !crate::ui::password_confirmed(&state, ctx.user_id, input.password.as_deref()).await? {
+        return Err(invalid(&[(
+            Some("password".into()),
+            "The provided password is incorrect.".into(),
+        )]));
+    }
+    // A PostgreSQL project is its role and its database, a Redis its container: both go with their data.
+    let drop = input.drop || engine != Engine::Mysql;
+    let mut task = Task::new(Action::DatabaseDelete);
+    task.args.insert("project".into(), json!(project));
+    task.args.insert("engine".into(), json!(engine));
+    task.args.insert("drop".into(), json!(drop));
+    task.confirm = Some(input.confirm);
+    task.summary = json!({ "project": project, "engine": engine, "drop": drop });
     let job = hosts(&state)?
         .start(&actor(&ctx, meta), row.id, task)
         .await

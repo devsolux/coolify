@@ -4,6 +4,8 @@
 //! request in a heredoc; writes run as jobs under systemd, so they survive coolify-rs and the connection.
 //! Every external tool is called with an argument array, never through a shell.
 
+pub mod backup;
+pub mod backups;
 pub mod checks;
 pub mod docker;
 pub mod firewall;
@@ -16,10 +18,12 @@ pub mod log;
 pub mod mysql;
 pub mod ops;
 pub mod pg_projects;
+pub mod pgbackrest;
 pub mod postgresql;
 pub mod preflight;
 pub mod projects;
 pub mod redis;
+pub mod restic;
 pub mod rpc;
 pub mod runner;
 pub mod settings;

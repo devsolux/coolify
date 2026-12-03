@@ -78,6 +78,26 @@ pub enum Action {
     DatabaseDeny,
     /// Gives a project's Redis a new memory limit.
     DatabaseResize,
+    /// Removes a project's database on one engine after a safety copy; confirmed with the project's name.
+    DatabaseDelete,
+    /// The backup repositories, their state and their runs.
+    Backups,
+    /// What one run holds: its manifest.
+    BackupShow,
+    /// The window of a recovery to a point in time, of PostgreSQL and MySQL.
+    Pitr,
+    /// Makes a backup now, copies it to S3 and applies the retention.
+    BackupRun,
+    /// Reads the repositories, test-restores one database and PostgreSQL to a point in time.
+    BackupVerify,
+    /// Copies the backups of this server to S3.
+    BackupSync,
+    /// Removes the oldest backups on this server while the disk is too full.
+    BackupFreeSpace,
+    /// Lets a Redis continue that an interrupted backup froze.
+    BackupUnpause,
+    /// Records that the user has a copy of the backup key outside the server.
+    KeySaved,
 }
 
 /// How an action answers.
@@ -116,6 +136,16 @@ impl Action {
         Action::DatabaseAllow,
         Action::DatabaseDeny,
         Action::DatabaseResize,
+        Action::DatabaseDelete,
+        Action::Backups,
+        Action::BackupShow,
+        Action::Pitr,
+        Action::BackupRun,
+        Action::BackupVerify,
+        Action::BackupSync,
+        Action::BackupFreeSpace,
+        Action::BackupUnpause,
+        Action::KeySaved,
     ];
 
     pub fn kind(self) -> Kind {
@@ -129,7 +159,10 @@ impl Action {
             | Action::Firewall
             | Action::Overview
             | Action::Databases
-            | Action::DatabaseShow => Kind::Read,
+            | Action::DatabaseShow
+            | Action::Backups
+            | Action::BackupShow
+            | Action::Pitr => Kind::Read,
             Action::JobFollow => Kind::Stream,
             Action::Preflight
             | Action::SettingsSet
@@ -142,7 +175,14 @@ impl Action {
             | Action::DatabaseRotate
             | Action::DatabaseAllow
             | Action::DatabaseDeny
-            | Action::DatabaseResize => Kind::Write,
+            | Action::DatabaseResize
+            | Action::DatabaseDelete
+            | Action::BackupRun
+            | Action::BackupVerify
+            | Action::BackupSync
+            | Action::BackupFreeSpace
+            | Action::BackupUnpause
+            | Action::KeySaved => Kind::Write,
         }
     }
 
@@ -171,6 +211,16 @@ impl Action {
             Action::DatabaseAllow => "database_allow",
             Action::DatabaseDeny => "database_deny",
             Action::DatabaseResize => "database_resize",
+            Action::DatabaseDelete => "database_delete",
+            Action::Backups => "backups",
+            Action::BackupShow => "backup_show",
+            Action::Pitr => "pitr",
+            Action::BackupRun => "backup_run",
+            Action::BackupVerify => "backup_verify",
+            Action::BackupSync => "backup_sync",
+            Action::BackupFreeSpace => "backup_free_space",
+            Action::BackupUnpause => "backup_unpause",
+            Action::KeySaved => "key_saved",
         }
     }
 

@@ -43,9 +43,10 @@ Each script in `compat/diff/` says at the top what it needs and compares.
    (see [SECURITY_MODEL.md](SECURITY_MODEL.md)).
 2. Database hosts still need a check on a real server: an Ubuntu 24.04 host, run by systemd, where the server check
    installs the agent, the setup hardens the server and starts MySQL, PostgreSQL and the projects' Redis, a project's
-   self-test passes on each engine, and the lockout guard puts back a change that shuts coolify-rs out. The agent lab
-   (`compat/dbhost/lab`, Docker-in-Docker with real Docker, MySQL 8.4, PostgreSQL 18 and Redis 8) passed on
-   2026-12-03; it stubs systemd, ufw and journald.
+   self-test passes on each engine, the lockout guard puts back a change that shuts coolify-rs out, the backup timers
+   fire, and a backup reaches S3. The agent lab (`compat/dbhost/lab`, Docker-in-Docker with real Docker, MySQL 8.4,
+   PostgreSQL 18 and Redis 8) passed on 2026-12-03, with backups to the server, the check and a safety copy restored;
+   it stubs systemd, ufw and journald.
 
 ## Local environment notes
 

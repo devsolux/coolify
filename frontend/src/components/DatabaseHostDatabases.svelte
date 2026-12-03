@@ -2,8 +2,8 @@
   // coolify-rs's own (ADR 0016): the Databases page of a database host. One row per project and engine, with its
   // state, size and who may reach it; "Show All Databases" adds every database of the server and the project it
   // belongs to. Owners and admins create projects, read the connection details (audited, never cached), run the
-  // test suite and give a project a new password; a project's Redis gets its own memory limit and outside access.
-  // Every value is the agent's.
+  // test suite, give a project a new password and delete it; a project's Redis gets its own memory limit and outside
+  // access. A delete keeps a safety copy of whatever goes. Every value is the agent's.
   import Callout from './Callout.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Dropdown from './Dropdown.svelte';
@@ -16,7 +16,9 @@
   import DatabaseHostConnection from './DatabaseHostConnection.svelte';
   import DatabaseHostRedisMemory from './DatabaseHostRedisMemory.svelte';
   import DatabaseHostRedisAccess from './DatabaseHostRedisAccess.svelte';
+  import { ApiError } from '../lib/api';
   import { diffForHumans } from '../lib/format';
+  import { session } from '../lib/session.svelte';
   import { focusAfterUpdate } from '../lib/focus';
   import { link } from '../lib/router.svelte';
   import {
@@ -75,6 +77,7 @@
   let renewing = $state<DatabaseRow | null>(null);
   let resizing = $state<DatabaseRow | null>(null);
   let opening = $state<DatabaseRow | null>(null);
+  let deleting = $state<DatabaseRow | null>(null);
   let starting = $state(false);
   let job = $state<Job | null>(null);
   let jobDone = $state('');
@@ -124,6 +127,44 @@
     const row = renewing;
     const r = await databaseHostsUi.databasePassword(uuid, row.project, row.engine, row.project);
     started(r.job, `${row.project} has a new password. Open Connection for it, and update the applications that use it.`);
+  }
+
+  // A wrong password keeps the dialog on its password step; any other refusal shows there as a toast.
+  async function remove(password: string, selected: string[]): Promise<string | void> {
+    if (!deleting) return;
+    const row = deleting;
+    const drop = row.engine !== 'mysql' || selected.includes('drop');
+    try {
+      const r = await databaseHostsUi.databaseDelete(uuid, row.project, row.engine, { confirm: row.project, password, drop });
+      started(
+        r.job,
+        drop
+          ? `${row.project} is gone from ${engineTitle(row.engine)}. A safety copy of its data is kept with the backups.`
+          : `The account of ${row.project} is gone from MySQL. Its databases stay.`,
+      );
+    } catch (e) {
+      const wrong = e instanceof ApiError ? e.field('password') : undefined;
+      if (wrong) return wrong;
+      throw e;
+    }
+  }
+
+  /** What a delete removes, in the dialog's list. */
+  function consequences(r: DatabaseRow): string[] {
+    switch (r.engine) {
+      case 'mysql':
+        return [`Removes the MySQL account of ${r.project} and its rights.`];
+      case 'postgresql':
+        return [
+          `Removes the PostgreSQL role and the database ${r.name} of ${r.project}.`,
+          'A safety copy of the database is taken first and kept with the backups.',
+        ];
+      default:
+        return [
+          `Removes the Redis container ${r.name} of ${r.project} and its data.`,
+          'A safety copy of its data is taken first and kept with the backups.',
+        ];
+    }
   }
 
   function closeSheet() {
@@ -233,14 +274,28 @@
           </button>
         {:else}
           <!-- MySQL and PostgreSQL are one server each, so who may reach them is a setting of the host. -->
-          <a href={settingsHref} use:link role="menuitem" class="listbox-option" onclick={close}>
+          <a href={settingsHref} use:link role="menuitem" class="listbox-option flex-col! items-start! whitespace-normal!" onclick={close}>
             <span class="block">Outside Access</span>
             <span class="block text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">{engineTitle(r.engine)} allowed addresses, in Settings</span>
           </a>
         {/if}
+        <div role="separator" class="my-1 border-t border-neutral-200 dark:border-white/[0.08]"></div>
+        <button
+          type="button"
+          role="menuitem"
+          class="listbox-option text-red-600! dark:text-red-400!"
+          disabled={!ok && r.engine !== 'redis'}
+          onclick={(e) => {
+            opener = menuButton(e);
+            close();
+            deleting = r;
+          }}
+        >
+          Delete
+        </button>
         {#if !ok}
           <p class="px-3 py-2 text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">
-            {engineTitle(r.engine)} is {stateWord(r.state)}: Test and New Password wait until it is healthy.
+            {engineTitle(r.engine)} is {stateWord(r.state)}: Test, New Password{r.engine === 'redis' ? '' : ' and Delete'} wait until it is healthy.
           </p>
         {/if}
       {/snippet}
@@ -454,6 +509,40 @@
     onconfirm={renew}
     onclose={() => {
       renewing = null;
+      if (!job) focusAfterUpdate(opener);
+    }}
+  />
+{/if}
+
+{#if deleting}
+  {@const row = deleting}
+  <ConfirmModal
+    title="Delete {row.project} on {engineTitle(row.engine)}?"
+    checkboxes={row.engine === 'mysql'
+      ? [
+          {
+            id: 'drop',
+            label: 'Also Delete the Databases',
+            actions: [
+              `Deletes the database ${row.name}${row.prefix ? ` and every ${row.prefix}* database` : ''} of ${row.project}` +
+                (row.databases > 1 ? `, ${row.databases} databases in all.` : '.'),
+              'A safety copy of the databases is taken first and kept with the backups.',
+            ],
+            defaultWarning: 'The databases stay; only the account goes.',
+          },
+        ]
+      : []}
+    actions={consequences(row)}
+    warningMessage="Applications that use this project's {engineTitle(row.engine)} account cannot connect any more."
+    confirmationText={row.project}
+    confirmationLabel="Type the project name to confirm"
+    shortConfirmationLabel="Project name"
+    confirmWithPassword={!session.info?.user.skip_password_confirmation}
+    step2ButtonText={session.info?.user.skip_password_confirmation ? 'Delete' : 'Continue'}
+    step3ButtonText="Delete"
+    onconfirm={remove}
+    onclose={() => {
+      deleting = null;
       if (!job) focusAfterUpdate(opener);
     }}
   />

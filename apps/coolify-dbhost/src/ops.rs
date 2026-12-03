@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 use coolify_dbhost::config::valid_project_name;
 use coolify_dbhost::projects::{self as rules, Engine};
 
+use crate::backup::Backup;
 use crate::host::Host;
+use crate::log::Quiet;
 use crate::log::Sink;
 use crate::{docker, firewall, lockout, mysql, pg_projects, postgresql, projects, redis, settings};
 
@@ -24,6 +26,7 @@ pub const AVAILABLE: &[Module] = &[
     Module::Mysql,
     Module::Postgresql,
     Module::Redis,
+    Module::Backups,
 ];
 
 pub fn available(m: Module) -> bool {
@@ -271,14 +274,86 @@ pub fn read_overview(host: &dyn Host) -> Result<Value, AgentError> {
         "uptime_seconds": uptime,
         "capacity": plan_json(&config, &facts),
         "guard": if installed { json!(firewall::state(host, &config)) } else { json!([]) },
-        "backups": {
-            "local": config.get("BACKUP_LOCAL_ENABLED") == "true",
-            "s3": config.get("BACKUP_S3_ENABLED") == "true",
-        },
+        "backups": backup_status(host, &config),
         "reboot_required": host.exists("/var/run/reboot-required"),
         "lockout_rollback": lockout::last_rollback(host),
         "available": AVAILABLE,
     }))
+}
+
+/// Where backups go, when the last one and the last check passed (Unix seconds, 0 for never), and whether a copy of
+/// the key outside the server is confirmed.
+fn backup_status(host: &dyn Host, c: &Config) -> Value {
+    let (last, verified) = crate::backup::last_times(host);
+    let on = c.backups_enabled();
+    json!({
+        "local": c.local_enabled(),
+        "s3": c.s3_enabled(),
+        "last": last,
+        "last_verified": verified,
+        "key": host.exists(coolify_dbhost::backup::BACKUP_KEY),
+        "key_saved": host.exists(coolify_dbhost::backup::BACKUP_KEY_SAVED),
+        "schedule": c.get("BACKUP_ONCALENDAR"),
+        "next": if on { next_elapse(host, crate::backups::BACKUP_UNIT) } else { 0 },
+        "next_check": if on { next_elapse(host, crate::backups::VERIFY_UNIT) } else { 0 },
+    })
+}
+
+/// When a timer fires next, as systemd computed it: Unix seconds, 0 when it is not scheduled.
+fn next_elapse(host: &dyn Host, unit: &str) -> i64 {
+    host.run(
+        "systemctl",
+        &[
+            "show",
+            &format!("{unit}.timer"),
+            "--property=NextElapseUSecRealtime",
+            "--value",
+            "--timestamp=unix",
+        ],
+        None,
+    )
+    .ok()
+    .filter(|o| o.ok())
+    .and_then(|o| o.stdout.trim().trim_start_matches('@').parse::<i64>().ok())
+    .unwrap_or(0)
+}
+
+/// `backups`: each repository in use, its state and its backups, newest first.
+pub fn read_backups(host: &dyn Host) -> Result<Value, AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let repositories = Backup::new(host, &c, &Quiet).list().map_err(failed)?;
+    Ok(json!({"repositories": repositories, "status": backup_status(host, &c)}))
+}
+
+/// The optional `run` of a backup read or write: a backup's name, or none for the newest.
+pub fn run_arg(r: &Request) -> Result<Option<String>, AgentError> {
+    match r.args.get("run") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(run)) if run == "latest" => Ok(None),
+        Some(Value::String(run)) if coolify_dbhost::backup::valid_run(run) => Ok(Some(run.clone())),
+        Some(_) => Err(AgentError::invalid("run", "That is not a backup.")),
+    }
+}
+
+/// `backup_show`: a backup's parts and errors, and where it is stored.
+pub fn read_backup_show(host: &dyn Host, r: &Request) -> Result<Value, AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    let run = run_arg(r)?;
+    Backup::new(host, &c, &Quiet)
+        .show(run.as_deref())
+        .map_err(|e| {
+            if e.to_string() == "no backup found" {
+                AgentError::new(ErrorCode::NotFound, "No backup found.")
+            } else {
+                failed(e)
+            }
+        })
+}
+
+/// `pitr`: the restorable period of each engine and repository.
+pub fn read_pitr(host: &dyn Host) -> Result<Value, AgentError> {
+    let (_, c, _) = settings::load(host).map_err(failed)?;
+    Backup::new(host, &c, &Quiet).pitr().map_err(failed)
 }
 
 fn port_arg(r: &Request) -> Result<&str, AgentError> {
@@ -735,17 +810,53 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
             needs_host(host)?;
             resize_args(host, r).map(|_| ())
         }
-        Action::DatabaseTest | Action::DatabaseRotate => {
+        Action::DatabaseTest | Action::DatabaseRotate | Action::DatabaseDelete => {
             needs_host(host)?;
             let (_, c, _) = settings::load(host).map_err(failed)?;
             let (name, engine) = project_args(r, &c)?;
             if !project_exists(host, &name, engine) {
                 return Err(no_project());
             }
-            if r.action == Action::DatabaseRotate && !r.confirmed(&name) {
+            if r.action == Action::DatabaseDelete {
+                r.bool_arg("drop")?;
+            }
+            if matches!(r.action, Action::DatabaseRotate | Action::DatabaseDelete)
+                && !r.confirmed(&name)
+            {
                 return Err(AgentError::invalid(
                     "confirm",
                     "Type the project name to confirm.",
+                ));
+            }
+            Ok(())
+        }
+        Action::BackupRun | Action::BackupVerify | Action::BackupFreeSpace | Action::BackupSync => {
+            needs_host(host)?;
+            let (_, c, _) = settings::load(host).map_err(failed)?;
+            if !c.backups_enabled() {
+                return Err(AgentError::new(
+                    ErrorCode::Refused,
+                    "Backups are off. Turn on backups on this server or in S3 first.",
+                ));
+            }
+            if r.action == Action::BackupSync && !(c.local_enabled() && c.s3_enabled()) {
+                return Err(AgentError::new(
+                    ErrorCode::Refused,
+                    "A copy to S3 needs backups on this server and in S3.",
+                ));
+            }
+            if r.action == Action::BackupVerify {
+                run_arg(r)?;
+            }
+            Ok(())
+        }
+        Action::BackupUnpause => needs_host(host),
+        Action::KeySaved => {
+            needs_host(host)?;
+            if !host.exists(coolify_dbhost::backup::BACKUP_KEY) {
+                return Err(AgentError::new(
+                    ErrorCode::Refused,
+                    "This server has no backup key yet. Turn on backups first.",
                 ));
             }
             Ok(())
@@ -757,4 +868,49 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
 /// The client address of the request's connection, if any.
 pub fn client(ssh_connection: Option<&str>) -> Option<IpAddr> {
     ssh_connection.and_then(access::ssh_client)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::testing::Fake;
+    use coolify_dbhost::config::{HostEnv, HostFacts};
+
+    fn config(text: &str) -> Config {
+        let facts = HostFacts {
+            ram_mb: 7900,
+            cpus: 4,
+            disk_gb: 150,
+        };
+        Config::resolve(&HostEnv::parse(text).unwrap(), &facts)
+    }
+
+    #[test]
+    fn the_backup_status_says_when_the_timers_fire_next_as_systemd_computed_it() {
+        let h = Fake::default();
+        h.answer(
+            "systemctl show coolify-dbhost-backup.timer --property=NextElapseUSecRealtime",
+            0,
+            "@1796349607\n",
+        )
+        .answer(
+            "systemctl show coolify-dbhost-backup-verify.timer --property=NextElapseUSecRealtime",
+            0,
+            "\n",
+        );
+        let s = backup_status(&h, &config("BACKUP_LOCAL_ENABLED=true\n"));
+        assert_eq!(s["next"], 1_796_349_607);
+        // Not scheduled (yet): no time rather than a guess.
+        assert_eq!(s["next_check"], 0);
+        assert_eq!(s["schedule"], "*-*-* 02:00:00 UTC");
+        // Off, the timers are not asked.
+        let h = Fake::default();
+        let s = backup_status(&h, &config(""));
+        assert_eq!(
+            (s["next"].clone(), s["next_check"].clone()),
+            (json!(0), json!(0))
+        );
+        assert!(!h.ran("systemctl show"));
+    }
 }

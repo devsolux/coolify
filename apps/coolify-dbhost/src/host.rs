@@ -48,6 +48,14 @@ pub trait Host {
     fn create_dir(&self, path: &str, mode: u32) -> io::Result<()>;
     fn set_mode(&self, path: &str, mode: u32) -> io::Result<()>;
     fn sleep(&self, d: Duration);
+    /// `producer | consumer`: the standard output of one is the standard input of the other, through an OS pipe, so a
+    /// dump of any size streams without a shell and without passing through the agent. Both are waited for; the
+    /// outputs are the producer's (its stderr only) and the consumer's.
+    fn pipe(
+        &self,
+        producer: (&str, &[&str]),
+        consumer: (&str, &[&str]),
+    ) -> io::Result<(Output, Output)>;
 
     /// The exit code and stdout of a program, as the preflight reads them.
     fn output(&self, program: &str, args: &[&str]) -> io::Result<(Option<i32>, String)> {
@@ -189,6 +197,56 @@ impl Host for System {
 
     fn sleep(&self, d: Duration) {
         std::thread::sleep(d);
+    }
+
+    fn pipe(
+        &self,
+        producer: (&str, &[&str]),
+        consumer: (&str, &[&str]),
+    ) -> io::Result<(Output, Output)> {
+        let mut first = Command::new(producer.0)
+            .args(producer.1)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let Some(stream) = first.stdout.take() else {
+            let _ = first.kill();
+            let _ = first.wait();
+            return Err(io::Error::other(format!(
+                "{} gave no output stream",
+                producer.0
+            )));
+        };
+        let second = match Command::new(consumer.0)
+            .args(consumer.1)
+            .stdin(Stdio::from(stream))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(e) => {
+                let _ = first.kill();
+                let _ = first.wait();
+                return Err(e);
+            }
+        };
+        // Both are drained at once: a producer that fills its stderr must not stall the consumer, nor the other way.
+        let (made, taken) = std::thread::scope(|s| {
+            let made = s.spawn(move || first.wait_with_output());
+            let taken = second.wait_with_output();
+            (made.join(), taken)
+        });
+        let made =
+            made.map_err(|_| io::Error::other(format!("waiting for {} failed", producer.0)))??;
+        let taken = taken?;
+        let output = |o: std::process::Output| Output {
+            code: o.status.code(),
+            stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+        };
+        Ok((output(made), output(taken)))
     }
 }
 

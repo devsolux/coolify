@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily backup (coolify-dbhost)
+
+[Timer]
+OnCalendar=@@BACKUP_ONCALENDAR@@
+# A backup that was missed because the server was down runs right after the next boot.
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

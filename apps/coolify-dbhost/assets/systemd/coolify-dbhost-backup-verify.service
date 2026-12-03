@@ -1,0 +1,17 @@
+[Unit]
+Description=Check of the backups and test restore of one database (coolify-dbhost)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost backup verify
+TimeoutStartSec=6h
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=yes
+NoNewPrivileges=yes
+# The registry login in /root is read; docker build keeps its state elsewhere, because it cannot write there.
+ProtectHome=read-only
+Environment=BUILDX_CONFIG=/var/lib/coolify-dbhost/buildx

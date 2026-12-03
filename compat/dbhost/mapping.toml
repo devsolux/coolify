@@ -146,8 +146,9 @@ rust = [
 [[component]]
 id = "module.postgresql"
 title = "Module 03 and the PostgreSQL library: image, configuration, provisioning, projects, archiving, PITR"
-# Image, configuration, provisioning and projects, run on the lab host. The dumps (pg_dump_*), the physical
-# backups and point-in-time recovery (pgbr, pg_backup_physical, pg_pitr_*, pg_restore_*) come with the backups.
+# Image, configuration, provisioning, projects, the dumps, the WAL archive, the physical backups, the window and the
+# test of a point in time (pg_pitr_dump), run on the lab host. The restores (pg_pitr_cluster, pg_restore_*) come with
+# db-restore.
 status = "partial"
 deployer.paths = [
   "scripts/03-managed-postgresql.sh", "lib/postgresql.sh", "compose/postgresql/Dockerfile",
@@ -172,8 +173,8 @@ rust = [
 [[component]]
 id = "module.redis"
 title = "Module 04 and the Redis library: configuration, ACLs, TLS, memory, ports"
-# Run on the lab host. redis_drop comes with deleting a project, redis_save with the backups.
-status = "partial"
+# Run on the lab host, with redis_drop (deleting a project) and redis_save (the backups and the safety copy).
+status = "verified"
 deployer.paths = ["scripts/04-redis.sh", "lib/redis.sh", "compose/redis/compose.yaml.tmpl", "compose/redis/compose.public.yaml.tmpl"]
 deployer.symbols = [
   "redis_dir", "redis_container", "redis_names", "redis_exists", "load_redis", "save_redis_registry",
@@ -186,9 +187,8 @@ rust = ["apps/coolify-dbhost/src/redis.rs", "crates/coolify-dbhost/src/redis.rs"
 [[component]]
 id = "projects"
 title = "db-project: create, list, show, test, rotate, allow, deny, delete, export, import"
-# MySQL: create, list, all, show, test and rotate. allow and deny are the Firewall page's rules; delete, export,
-# Every engine: create, list, all, show, test and rotate; Redis also allow, deny and resize. MySQL and
-# PostgreSQL allow and deny are the Firewall page's rules. delete, export and import come later.
+# Every engine: create, list, all, show, test, rotate, and delete with its safety copy; Redis also allow, deny and
+# resize. MySQL and PostgreSQL allow and deny are the Firewall page's rules. export and import come with db-restore.
 status = "partial"
 deployer.paths = ["bin/db-project.sh"]
 deployer.symbols = [
@@ -200,13 +200,15 @@ deployer.symbols = [
 rust = [
   "crates/coolify-dbhost/src/projects.rs", "apps/coolify-dbhost/src/projects.rs",
   "apps/coolify-dbhost/src/pg_projects.rs", "apps/coolify-dbhost/src/redis.rs", "apps/coolify-dbhost/src/ops.rs",
-  "apps/coolify-dbhost/src/main.rs",
+  "apps/coolify-dbhost/src/backup.rs", "apps/coolify-dbhost/src/main.rs",
 ]
 
 [[component]]
 id = "module.backups"
 title = "Module 05, the backup library and db-backup: key, repositories, runs, manifest 3, retention, checks"
-status = "planned"
+# Run on the lab host with a repository on the server; S3 by table tests only. The alerts of the backup units
+# (OnFailure=db-alert@, BACKUP_NOTIFY_SUCCESS, the free-space alert) come with module 06.
+status = "verified"
 deployer.paths = [
   "scripts/05-backups.sh", "lib/backup.sh", "bin/db-backup.sh", "systemd/db-backup.service",
   "systemd/db-backup.timer", "systemd/db-backup-verify.service", "systemd/db-backup-verify.timer",
@@ -221,7 +223,10 @@ deployer.symbols = [
   "backup_managed_mysql", "backup_managed_postgresql", "backup_redis", "sync_s3", "retention", "run_backup",
   "list_json", "show_backup", "pitr_json", "test_restore", "test_pitr", "verify_backup",
 ]
-rust = []
+rust = [
+  "apps/coolify-dbhost/src/backups.rs", "apps/coolify-dbhost/src/backup.rs", "apps/coolify-dbhost/src/restic.rs",
+  "apps/coolify-dbhost/src/pgbackrest.rs", "apps/coolify-dbhost/assets/systemd/", "crates/coolify-dbhost/src/backup.rs",
+]
 
 [[component]]
 id = "restore"

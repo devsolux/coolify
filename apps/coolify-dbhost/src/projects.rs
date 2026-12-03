@@ -11,8 +11,8 @@ use coolify_dbhost::config::{Config, valid_project_name};
 use coolify_dbhost::paths::{CA_HOST_PATH, CLUSTER_ID_FILE, NETWORK};
 use coolify_dbhost::projects::{
     AnyDatabase, DatabaseRow, Engine, MYSQL_CONTAINER, MYSQL_DENIALS, MYSQL_PROJECTS, MysqlProject,
-    MysqlType, applied_input, connection_values, mysql_conflicts, mysql_owners, sql_quote,
-    valid_password,
+    MysqlType, applied_input, connection_values, mysql_conflicts, mysql_owners, sql_ident,
+    sql_quote, valid_password,
 };
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -107,8 +107,48 @@ fn all_projects(h: &dyn Host) -> io::Result<Vec<MysqlProject>> {
         .collect()
 }
 
+/// The accounts of every registered project: with the system accounts, those the agent recreates by itself
+/// (`managed_accounts_sql`).
+pub fn mysql_accounts(h: &dyn Host) -> io::Result<Vec<String>> {
+    Ok(all_projects(h)?.into_iter().map(|p| p.username).collect())
+}
+
+/// `project_databases`: the databases of a project.
+pub fn mysql_databases(h: &dyn Host, p: &MysqlProject) -> io::Result<Vec<String>> {
+    Ok(mysql::user_databases(h)?
+        .into_iter()
+        .filter(|db| p.owns(db))
+        .collect())
+}
+
+/// `db-project delete NAME mysql`: the project's accounts, the rights of the definer and its registry entry; with
+/// `drop`, its databases first. The caller made the safety copy.
+pub fn delete_mysql(h: &dyn Host, c: &Config, name: &str, drop: bool) -> io::Result<()> {
+    let (p, _) = load(h, name)?;
+    require(h, c)?;
+    if drop {
+        for db in mysql_databases(h, &p)? {
+            mysql::root(h, &format!("DROP DATABASE IF EXISTS {}", sql_ident(&db)))?;
+        }
+    }
+    let created: Vec<String> = mysql::root(
+        h,
+        &format!(
+            "SELECT account FROM managed.accounts WHERE project = {}",
+            sql_quote(&p.name)
+        ),
+    )?
+    .lines()
+    .map(|l| l.trim().to_owned())
+    .filter(|l| !l.is_empty())
+    .collect();
+    mysql::root(h, &p.drop_sql(&created))?;
+    h.must("rm", &["-rf", "--", &project_dir(name)])?;
+    Ok(())
+}
+
 /// `require_mysql`: on, and its container healthy.
-fn require(h: &dyn Host, c: &Config) -> io::Result<()> {
+pub fn require(h: &dyn Host, c: &Config) -> io::Result<()> {
     if !c.mysql_enabled() {
         return Err(io::Error::other(
             "the managed MySQL is off (MANAGED_MYSQL_ENABLED=false)",

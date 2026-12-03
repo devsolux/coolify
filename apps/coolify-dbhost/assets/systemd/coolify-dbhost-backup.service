@@ -1,0 +1,21 @@
+[Unit]
+Description=Backup of every database, every Redis and the configuration (coolify-dbhost)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost backup run
+# A Redis that was frozen while its files were copied never stays frozen.
+ExecStopPost=/usr/local/lib/coolify-dbhost/coolify-dbhost backup unpause
+TimeoutStartSec=12h
+Nice=10
+CPUWeight=50
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+PrivateTmp=yes
+NoNewPrivileges=yes
+# The registry login in /root is read; docker build keeps its state elsewhere, because it cannot write there.
+ProtectHome=read-only
+Environment=BUILDX_CONFIG=/var/lib/coolify-dbhost/buildx

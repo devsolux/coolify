@@ -25,6 +25,10 @@ pub trait Sink {
     fn error(&self, msg: &str) -> io::Result<()> {
         self.line(Level::Error, msg)
     }
+    /// A step that marks progress; a job's log carries the count, a terminal shows the step.
+    fn progress(&self, msg: &str, _done: u32, _total: u32) -> io::Result<()> {
+        self.step(msg)
+    }
 }
 
 /// The log of a job. Every value in `secrets` is replaced before a line is written.
@@ -90,6 +94,10 @@ impl<'a> JobLog<'a> {
 }
 
 impl Sink for JobLog<'_> {
+    fn progress(&self, msg: &str, done: u32, total: u32) -> io::Result<()> {
+        JobLog::progress(self, msg, done, total)
+    }
+
     fn line(&self, level: Level, msg: &str) -> io::Result<()> {
         self.store.append(
             self.id,
@@ -105,6 +113,16 @@ impl Sink for JobLog<'_> {
 }
 
 /// Standard error, as the deployer's `log_*` print: `==> step`, then `[component] LEVEL message`.
+/// Drops every line: for the reads, which answer with data and keep no log.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Quiet;
+
+impl Sink for Quiet {
+    fn line(&self, _level: Level, _msg: &str) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub struct Terminal {
     pub component: &'static str,

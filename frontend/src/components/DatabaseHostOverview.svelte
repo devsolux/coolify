@@ -1,16 +1,27 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the Overview of a database host. What needs attention comes first (a rollback of
-  // the lockout guard, a restart, backups off, figures that are not live), then the server's figures, the capacity
-  // plan and the port guard. Every figure is the agent's; when the server cannot be reached the page shows the last
+  // the lockout guard, a restart, backups off, a backup key without a copy, figures that are not live), then the
+  // recovery timeline, the server's figures, the backups, the capacity plan and the port guard. Every figure is the agent's; when the server cannot be reached the page shows the last
   // reading and says how old it is.
   import Callout from './Callout.svelte';
   import Reicon from './Reicon.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import DatabaseHostCapacity from './DatabaseHostCapacity.svelte';
+  import DatabaseHostTimeline from './DatabaseHostTimeline.svelte';
   import { ApiError } from '../lib/api';
   import { diffForHumans } from '../lib/format';
   import { link } from '../lib/router.svelte';
-  import { databaseHostsUi, localDateTime, sentence, uptime, type Observed, type OverviewData } from '../lib/databaseHosts.svelte';
+  import {
+    KEY_NOTICE,
+    databaseHostsUi,
+    localDateTime,
+    sentence,
+    uptime,
+    type BackupsData,
+    type Observed,
+    type OverviewData,
+    type PitrData,
+  } from '../lib/databaseHosts.svelte';
 
   import type { Snippet } from 'svelte';
 
@@ -43,9 +54,33 @@
     }
   }
 
+  // The timeline is read apart, after the figures and again on each Refresh: restic is slower than the figures, which
+  // show first.
+  let recovery = $state<{
+    backups: BackupsData | null;
+    pitr: PitrData | null;
+    live: boolean;
+    observedAt: string | null;
+  } | null>(null);
+  let recoveryProblem = $state<string | null>(null);
+
+  async function loadRecovery() {
+    recoveryProblem = null;
+    try {
+      const [b, p] = await Promise.all([databaseHostsUi.backups(uuid), databaseHostsUi.pitr(uuid).catch(() => null)]);
+      recovery = { backups: b.data, pitr: p?.data ?? null, live: !!b.live, observedAt: b.observed_at ?? null };
+    } catch (e) {
+      recoveryProblem = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   $effect(() => {
     void uuid;
     load();
+  });
+
+  $effect(() => {
+    if (d && (d.backups.local || d.backups.s3)) loadRecovery();
   });
 
   const d = $derived(read?.data ?? null);
@@ -112,10 +147,44 @@
           Backups are off, on this server and in S3.
           {#if read.admin}<a href="{base}/settings" use:link class="underline">Turn them on in Settings</a>{/if}
         </Callout>
+      {:else if d.backups.key && !d.backups.key_saved}
+        <Callout type="warning" title="Backup key not saved">
+          {KEY_NOTICE}
+          <a href="{base}/backups#dbh-backup-key" use:link class="underline">Review</a>
+        </Callout>
       {/if}
     </div>
 
     {@render header?.()}
+
+    {#if d.backups.local || d.backups.s3}
+      <SettingsSection title="Recovery" description="How far back each engine can be restored.">
+        {#snippet actions()}
+          <a href="{base}/backups" use:link class="button">Show Backups</a>
+        {/snippet}
+        {#if recoveryProblem}
+          <div role="alert" class="flex flex-col gap-3">
+            <Callout type="danger" title="The backups could not be read">{recoveryProblem}</Callout>
+            <button type="button" class="button w-fit" onclick={loadRecovery}>Try Again</button>
+          </div>
+        {:else if recovery}
+          <DatabaseHostTimeline
+            backups={recovery.backups}
+            pitr={recovery.pitr}
+            live={recovery.live}
+            observedAt={recovery.observedAt}
+            on
+            compact
+          />
+        {:else}
+          <p role="status" class="text-[13px] text-neutral-600 dark:text-fg-dim">Reading the backups…</p>
+        {/if}
+        <p class="mt-3 text-[12px] text-neutral-600 dark:text-fg-dim">
+          Last backup {d.backups.last ? diffForHumans(new Date(d.backups.last * 1000).toISOString()) : 'never'}; last check
+          {d.backups.last_verified ? diffForHumans(new Date(d.backups.last_verified * 1000).toISOString()) : 'never'}.
+        </p>
+      </SettingsSection>
+    {/if}
 
     <SettingsSection title="Server" description="The server's own figures, as it reported them.">
       {#snippet actions()}

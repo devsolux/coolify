@@ -73,6 +73,7 @@ export function serverNavContext(
         ...(isHost
           ? [
               { label: 'Databases', icon: 'database', href: `${base}/database-host/databases`, active: sub === 'databases' },
+              { label: 'Backups', icon: 'time-back', href: `${base}/database-host/backups`, active: sub === 'backups' },
               { label: 'Settings', icon: 'settings', href: `${base}/database-host/settings`, active: sub === 'settings' },
               { label: 'Firewall', icon: 'shield-star', href: `${base}/database-host/firewall`, active: sub === 'firewall' },
             ]

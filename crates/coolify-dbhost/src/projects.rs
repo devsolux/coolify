@@ -130,6 +130,16 @@ fn prefix_covers(prefix: &str, database: &str) -> bool {
     database.starts_with(prefix)
 }
 
+/// An account a project may have created: `^[a-z][a-z0-9_]{1,31}$`.
+pub fn valid_account(a: &str) -> bool {
+    let b = a.as_bytes();
+    (2..=32).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+}
+
 /// The database and account names of a project name: dashes become underscores.
 pub fn base_name(project: &str) -> String {
     project.replace('-', "_")
@@ -304,6 +314,31 @@ impl MysqlProject {
             self.name,
             managed.join(","),
             self.database
+        ));
+        out
+    }
+
+    /// `drop_project_sql`: everything of the project except its databases: its account, the accounts it created
+    /// (`created`, as `managed.accounts` lists them; a name that is not an account name is skipped), the definer's
+    /// rights on its patterns, and its rows in the registry tables.
+    pub fn drop_sql(&self, created: &[String]) -> String {
+        let mut out = format!("DROP USER IF EXISTS '{}'@'%';\n", self.username);
+        for account in created.iter().filter(|a| valid_account(a)) {
+            out.push_str(&format!("DROP USER IF EXISTS '{account}'@'%';\n"));
+        }
+        let mut patterns = vec![grant_escape(&self.database)];
+        if !self.prefix.is_empty() {
+            patterns.push(format!("{}%", grant_escape(&self.prefix)));
+        }
+        for pattern in patterns {
+            out.push_str(&format!(
+                "REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON {}.* FROM 'deployer_accounts'@'localhost';\n",
+                sql_ident(&pattern)
+            ));
+        }
+        out.push_str(&format!(
+            "DELETE FROM managed.accounts WHERE project = '{0}';\nDELETE FROM managed.projects WHERE name = '{0}';\n",
+            self.name
         ));
         out
     }
@@ -692,6 +727,31 @@ mod tests {
 
     fn tenants() -> MysqlProject {
         MysqlProject::new("shop-eu", "shop_t_").unwrap()
+    }
+
+    #[test]
+    fn a_delete_drops_the_accounts_and_the_rights_but_never_the_databases() {
+        let sql = tenants().drop_sql(&["shop_eu_app".into(), "Bad;name".into()]);
+        assert_eq!(
+            sql,
+            format!(
+                "DROP USER IF EXISTS 'shop_eu_admin'@'%';\n\
+                 DROP USER IF EXISTS 'shop_eu_app'@'%';\n\
+                 REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON `shop\\_eu`.* FROM 'deployer_accounts'@'localhost';\n\
+                 REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON `shop\\_t\\_%`.* FROM 'deployer_accounts'@'localhost';\n\
+                 DELETE FROM managed.accounts WHERE project = 'shop-eu';\n\
+                 DELETE FROM managed.projects WHERE name = 'shop-eu';\n"
+            )
+        );
+        assert!(!sql.contains("DROP DATABASE"));
+        let single = MysqlProject::new("blog", "").unwrap().drop_sql(&[]);
+        assert_eq!(single.matches("REVOKE").count(), 1);
+        assert!(
+            valid_account("ab")
+                && !valid_account("a")
+                && !valid_account("1ab")
+                && !valid_account(&"a".repeat(33))
+        );
     }
 
     #[test]

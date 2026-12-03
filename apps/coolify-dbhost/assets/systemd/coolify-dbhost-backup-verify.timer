@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly check of the backups (coolify-dbhost)
+
+[Timer]
+OnCalendar=Wed *-*-* 04:30:00 UTC
+Persistent=false
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

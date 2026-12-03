@@ -144,6 +144,9 @@ fn op(action: Action) -> &'static str {
         Action::Preflight => "dbhost.preflight",
         Action::Databases => "dbhost.databases",
         Action::DatabaseShow => "dbhost.database_show",
+        Action::Backups => "dbhost.backups",
+        Action::BackupShow => "dbhost.backup_show",
+        Action::Pitr => "dbhost.pitr",
         _ => "dbhost.write",
     }
 }
@@ -552,7 +555,10 @@ impl DbHosts {
             &target,
             request,
             op(request.action),
-            agent::READ_TIMEOUT,
+            match request.action {
+                Action::Backups | Action::BackupShow | Action::Pitr => agent::BACKUP_READ_TIMEOUT,
+                _ => agent::READ_TIMEOUT,
+            },
         )
         .await?
         {

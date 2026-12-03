@@ -18,6 +18,9 @@ pub struct Fake {
     pub dirs: Mutex<BTreeMap<String, u32>>,
     /// The entry with the longest key the command line starts with answers; anything else succeeds silently.
     pub answers: Mutex<Vec<(String, Output)>>,
+    /// Answers for command lines that contain a part, for programs whose start varies (restic's container name):
+    /// the longest matching part answers before any prefix.
+    pub inner: Mutex<Vec<(String, Output)>>,
     /// Every command line, `program arg arg`, in order.
     pub calls: Mutex<Vec<String>>,
     /// The stdin of each call that had one, by command line.
@@ -50,6 +53,19 @@ impl Fake {
     pub fn answer(&self, prefix: &str, code: i32, stdout: &str) -> &Self {
         self.answers.lock().unwrap().push((
             prefix.to_owned(),
+            Output {
+                code: Some(code),
+                stdout: stdout.to_owned(),
+                stderr: String::new(),
+            },
+        ));
+        self
+    }
+
+    /// Scripts the answer of every command line that contains `part`.
+    pub fn answer_inner(&self, part: &str, code: i32, stdout: &str) -> &Self {
+        self.inner.lock().unwrap().push((
+            part.to_owned(),
             Output {
                 code: Some(code),
                 stdout: stdout.to_owned(),
@@ -126,6 +142,18 @@ impl Host for Fake {
                 .unwrap()
                 .push((line.clone(), String::from_utf8_lossy(input).into_owned()));
         }
+        let inner = self
+            .inner
+            .lock()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter(|(_, (part, _))| line.contains(part.as_str()))
+            .max_by_key(|(i, (part, _))| (part.len(), *i))
+            .map(|(_, (_, out))| out.clone());
+        if let Some(out) = inner {
+            return Ok(out);
+        }
         // The longest matching prefix answers; of equal ones, the one scripted last.
         let answer = self
             .answers
@@ -176,6 +204,19 @@ impl Host for Fake {
             *m = mode;
         }
         Ok(())
+    }
+
+    /// Both command lines are recorded in order, and each takes the answer scripted for it. The producer's stdout does
+    /// not reach the consumer's stdin: a test asserts on the two calls.
+    fn pipe(
+        &self,
+        producer: (&str, &[&str]),
+        consumer: (&str, &[&str]),
+    ) -> io::Result<(Output, Output)> {
+        let mut made = self.run(producer.0, producer.1, None)?;
+        made.stdout.clear();
+        let taken = self.run(consumer.0, consumer.1, None)?;
+        Ok((made, taken))
     }
 
     fn sleep(&self, d: Duration) {

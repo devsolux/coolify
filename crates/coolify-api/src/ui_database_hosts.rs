@@ -32,8 +32,10 @@
 //!   addresses, to allow them.
 //! - `POST` and `DELETE /ui/database-hosts/{server}/firewall/rules` `{port, sources}` (owners and admins): opens a
 //!   port to some addresses, or closes it. 202 with the task.
-//! - The Databases page: `databases`, `projects` and their checks, and a Redis's access and memory, in
-//!   [`databases`].
+//! - The Databases page: `databases`, `projects` and their checks, a Redis's access and memory, and a project's
+//!   delete, in [`databases`].
+//! - The Backups page: the backups, the restorable period, one backup's parts, and the backup actions, in
+//!   [`backups`].
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -53,6 +55,7 @@ use coolify_dbhost_control::{DbHosts, StartError};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+mod backups;
 mod databases;
 
 use crate::audit::Meta;
@@ -104,7 +107,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         )
         .route(
             "/ui/database-hosts/{server}/databases/{project}/{engine}",
-            get(databases::show),
+            get(databases::show).delete(databases::delete),
         )
         .route(
             "/ui/database-hosts/{server}/databases/{project}/{engine}/test",
@@ -133,6 +136,39 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route(
             "/ui/database-hosts/{server}/projects",
             post(databases::create),
+        )
+        .route("/ui/database-hosts/{server}/backups", get(backups::list))
+        .route(
+            "/ui/database-hosts/{server}/backups/pitr",
+            get(backups::pitr),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/run",
+            post(backups::run),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/verify",
+            post(backups::verify),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/sync",
+            post(backups::sync),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/free-space",
+            post(backups::free_space),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/unpause",
+            post(backups::unpause),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/key-saved",
+            post(backups::key_saved),
+        )
+        .route(
+            "/ui/database-hosts/{server}/backups/{run}",
+            get(backups::show),
         )
         .route_layer(from_fn_with_state(state, crate::session::ui_guard))
 }

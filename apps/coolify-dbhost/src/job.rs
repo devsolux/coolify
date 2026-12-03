@@ -14,7 +14,7 @@ use coolify_dbhost::settings::{Mode, Proposal};
 use crate::host::Host;
 use crate::log::{JobLog, Sink as _};
 use crate::store::Store;
-use crate::{firewall, harden, lock, ops, postgresql, redis, settings};
+use crate::{backup, backups, firewall, harden, lock, ops, postgresql, redis, settings};
 
 /// The argument `rpc` sets from the connection's `SSH_CONNECTION`, which systemd-run does not pass on.
 pub const SSH_CONNECTION_ARG: &str = "ssh_connection";
@@ -24,7 +24,8 @@ pub fn run(store: &Store, host: &dyn Host, id: &str) -> io::Result<JobState> {
     run_with_lock(store, host, id, paths::SETUP_LOCK)
 }
 
-/// [`run`] with the setup lock at `setup_lock`.
+/// [`run`] with the setup lock at `setup_lock`. The data lock is the real one with the real setup lock, and
+/// `data.lock` beside any other, so a test keeps both in a directory of its own.
 pub fn run_with_lock(
     store: &Store,
     host: &dyn Host,
@@ -65,12 +66,21 @@ pub fn run_with_lock(
         s.state = state;
         let _ = store.save(&s);
     };
+    let data_lock = if setup_lock == paths::SETUP_LOCK {
+        paths::DATA_LOCK.to_owned()
+    } else {
+        std::path::Path::new(setup_lock)
+            .with_file_name("data.lock")
+            .to_string_lossy()
+            .into_owned()
+    };
     let outcome = Job {
         host,
         log: &log,
         request: &request,
         set_state: &set_state,
         setup_lock,
+        data_lock: &data_lock,
     }
     .run();
     let passed = match outcome {
@@ -108,6 +118,17 @@ fn component(action: Action, request: &Request) -> &'static str {
             }
         }
         Action::DatabaseAllow | Action::DatabaseDeny | Action::DatabaseResize => redis::COMPONENT,
+        Action::DatabaseDelete => match request.str_arg("engine").ok() {
+            Some("postgresql") => "postgresql",
+            Some("redis") => "redis",
+            _ => crate::mysql::COMPONENT,
+        },
+        Action::BackupRun
+        | Action::BackupVerify
+        | Action::BackupSync
+        | Action::BackupFreeSpace
+        | Action::BackupUnpause => backup::COMPONENT,
+        Action::KeySaved => backups::COMPONENT,
         _ => "setup",
     }
 }
@@ -119,7 +140,7 @@ fn module_component(m: Module) -> &'static str {
         Module::Mysql => crate::mysql::COMPONENT,
         Module::Postgresql => postgresql::COMPONENT,
         Module::Redis => redis::COMPONENT,
-        Module::Backups => "backup",
+        Module::Backups => backups::COMPONENT,
         Module::Monitoring => "monitoring",
     }
 }
@@ -143,6 +164,7 @@ struct Job<'a> {
     /// Records `waiting` while a lock is taken, and `running` again once the job has it.
     set_state: &'a dyn Fn(JobState),
     setup_lock: &'a str,
+    data_lock: &'a str,
 }
 
 impl Job<'_> {
@@ -164,8 +186,18 @@ impl Job<'_> {
     }
 
     fn setup_lock(&self) -> io::Result<lock::Held> {
+        self.lock(self.setup_lock, lock::MAX_WAIT)
+    }
+
+    /// The lock of everything that reads or changes the databases' data, with database-deployer's waits: an hour
+    /// for a backup, its check and the copy to S3, ten minutes for a delete, a minute to free space.
+    fn data_lock(&self, wait: std::time::Duration) -> io::Result<lock::Held> {
+        self.lock(self.data_lock, wait)
+    }
+
+    fn lock(&self, path: &str, wait: std::time::Duration) -> io::Result<lock::Held> {
         let mut waited = false;
-        let held = lock::acquire(self.setup_lock, lock::MAX_WAIT, &mut || {
+        let held = lock::acquire(path, wait, &mut || {
             waited = true;
             (self.set_state)(JobState::Waiting);
             let _ = self.log.info("waiting for another task to finish");
@@ -368,6 +400,61 @@ impl Job<'_> {
                 redis::resize(self.host, self.log, &config, &name, mb)?;
                 Ok(true)
             }
+            Action::DatabaseDelete => {
+                let _held = self.setup_lock()?;
+                let (_, config, _) = settings::load(self.host)?;
+                let (name, engine) = ops::project_args(self.request, &config).map_err(invalid)?;
+                if !self.request.confirmed(&name) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "the project name was not confirmed",
+                    ));
+                }
+                // A PostgreSQL project is its role and its database, a Redis its container: both go with their data.
+                let drop =
+                    self.request.bool_arg("drop").map_err(invalid)? || engine != Engine::Mysql;
+                let _data = self.data_lock(std::time::Duration::from_secs(600))?;
+                let log = self.log.component(engine_component(engine));
+                backup::delete(self.host, &log, &config, &name, engine, drop)?;
+                Ok(true)
+            }
+            Action::BackupRun
+            | Action::BackupVerify
+            | Action::BackupSync
+            | Action::BackupFreeSpace => {
+                let (_, config, _) = settings::load(self.host)?;
+                let wait = if self.request.action == Action::BackupFreeSpace {
+                    std::time::Duration::from_secs(60)
+                } else {
+                    std::time::Duration::from_secs(3600)
+                };
+                let _data = self.data_lock(wait)?;
+                let b = backup::Backup::new(self.host, &config, self.log);
+                match self.request.action {
+                    Action::BackupRun => b.run()?,
+                    Action::BackupVerify => {
+                        let run = ops::run_arg(self.request).map_err(invalid)?;
+                        b.verify(run.as_deref())?;
+                    }
+                    Action::BackupSync => b.sync()?,
+                    _ => {
+                        if !b.restic().free_space()? {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(true)
+            }
+            Action::BackupUnpause => {
+                crate::restic::unpause_all(self.host)?;
+                self.log.ok("no Redis is frozen")?;
+                Ok(true)
+            }
+            Action::KeySaved => {
+                let _held = self.setup_lock()?;
+                backups::key_saved(self.host, self.log)?;
+                Ok(true)
+            }
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{} is not a job", other.as_str()),
@@ -416,6 +503,7 @@ impl Job<'_> {
                     })?
                 }
                 Module::Redis => redis::run(self.host, &log, config, self.apply_now())?,
+                Module::Backups => backups::run(self.host, &log, config)?,
                 other => {
                     return Err(io::Error::other(format!(
                         "this agent cannot set up {}",

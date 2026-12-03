@@ -345,6 +345,12 @@ pub fn remove(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Resul
     ))
 }
 
+/// `pg_project_databases NAME`: the project's database and those its role created.
+pub fn databases(h: &dyn Host, name: &str) -> io::Result<Vec<String>> {
+    let (p, _) = load(h, name)?;
+    project_databases(h, &p, &all_projects(h)?)
+}
+
 fn database_size(h: &dyn Host, database: &str) -> Option<u64> {
     postgresql::query(
         h,

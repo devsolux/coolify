@@ -70,6 +70,7 @@
     'database-host': ServerDatabaseHost,
     'database-host/activity': ServerDatabaseHost,
     'database-host/databases': ServerDatabaseHost,
+    'database-host/backups': ServerDatabaseHost,
     'database-host/settings': ServerDatabaseHost,
     'database-host/firewall': ServerDatabaseHost,
   };

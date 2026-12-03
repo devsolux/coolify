@@ -603,6 +603,44 @@ pub fn test(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<
     ))
 }
 
+/// `redis_save NAME`: writes the present content to disk, so its files are complete. Nothing to do for a cache.
+pub fn save_now(h: &dyn Host, name: &str) -> io::Result<()> {
+    let (p, pw) = load(h, name)?;
+    if p.cache {
+        return Ok(());
+    }
+    let before = admin(h, &p, &pw, "LASTSAVE")?;
+    admin(h, &p, &pw, "BGSAVE")?;
+    for _ in 0..300 {
+        if admin(h, &p, &pw, "LASTSAVE")? != before {
+            return Ok(());
+        }
+        h.sleep(std::time::Duration::from_secs(1));
+    }
+    Err(io::Error::other(format!(
+        "{} did not finish its snapshot within 5 minutes",
+        p.container()
+    )))
+}
+
+/// `redis_drop NAME`: the container and every file; the caller made a safety copy first.
+pub fn drop(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
+    let (p, _) = load(h, name)?;
+    if let Some(port) = p.port {
+        firewall::deny(h, log, c, &port.to_string())?;
+    }
+    let d = dir(name);
+    if h.exists(&format!("{d}/compose.yaml")) {
+        let _ = compose(h, &p, &["down", "--volumes", "--remove-orphans"]);
+    }
+    let _ = h.run("docker", &["rm", "--force", &p.container()], None);
+    if !d.starts_with(&format!("{REDIS_HOME}/")) || d.len() <= REDIS_HOME.len() + 1 {
+        return Err(io::Error::other(format!("refusing to remove {d}")));
+    }
+    h.must("rm", &["-rf", "--", &d])?;
+    Ok(())
+}
+
 /// `redis_list_json`.
 pub fn rows(h: &dyn Host) -> io::Result<Vec<DatabaseRow>> {
     let mut out = Vec::new();

@@ -6,8 +6,9 @@ A database host is a dedicated server that coolify-rs keeps for databases only. 
 
 **Status: in development, off by default.** A server can be checked, set up and hardened as a database host, and
 its settings and firewall changed from the web UI. The agent sets up the managed MySQL, the managed PostgreSQL, and
-a Redis per project, with the projects' databases and accounts. It cannot set up backups or health checks yet: their
-settings are kept, and the setup leaves them off.
+a Redis per project, with the projects' databases and accounts, and backs them up to the server and to S3, with a
+nightly backup and a weekly check. It cannot restore a backup or set up health checks yet: their settings are kept,
+and the setup leaves the health checks off.
 
 ## Switching it on
 
@@ -76,7 +77,7 @@ The server's menu has **Database Host → Activity**, where every task is listed
 
 ## Setting up a host
 
-**New Database Host** has five steps, and nothing on the server changes before the last:
+**New Database Host** has five steps, and nothing on the server changes before the fifth:
 
 1. **Server**: a qualifying server of the team.
 2. **Check**: the server check above.
@@ -91,6 +92,10 @@ The server's menu has **Database Host → Activity**, where every task is listed
 5. **Set Up**: one task, `enroll`. The agent writes `/etc/coolify-dbhost/host.env` (mode 0600), then runs the server
    check again with the settings and the server hardening. The host is Enrolling while it runs, then Ready, or Error
    when it fails. A host in Error can be set up again with the same or changed settings.
+
+With backups on, one more page follows the setup, **Backup Key**: how to copy the backup key off the server, and
+**I Have Saved It** (see [Backups](#backups)). **Later** leaves it for the Backups page; the Overview reminds you until
+then.
 
 coolify-rs's own address is always kept in `SSH_ALLOWED_CIDRS` when the list is not empty, so the setup cannot shut
 coolify-rs out.
@@ -150,8 +155,9 @@ on; turned off, it stops the container and keeps the data in `/data/managed-post
 6. The exposure check, as for MySQL.
 
 `POSTGRES_VERSION` (16, 17 or 18) is fixed once the server holds data: a different version never initialises an empty
-server beside the existing one, because a major upgrade is a migration (a dump and a restore). Until backups are set
-up, `archive_command` is `/bin/true` and the WAL is not kept, so there is no point-in-time recovery yet.
+server beside the existing one, because a major upgrade is a migration (a dump and a restore). Without a backup target,
+`archive_command` is `/bin/true` and the WAL is not kept, so there is no point-in-time recovery. With one, pgBackRest
+archives every WAL segment to it (see [Backups](#backups)).
 
 ## Redis
 
@@ -202,6 +208,47 @@ in `/data/managed-mysql/projects/<name>/`, `/data/managed-postgresql/projects/<n
   Every refusal must be a privilege, authentication or transport error; any other answer fails the test.
 - **New Password** gives the account a new password at once. The project's name must be typed to confirm it, in the
   web UI and again on the host. Applications that use the old password cannot connect until they get the new one.
+- **Delete** removes the project from one engine. What goes with it is stored first as a safety copy, a backup run
+  named `<time>-safety`, and nothing is removed when the copy fails. A PostgreSQL project's role and database always
+  go, and so does a Redis with its data. A MySQL project's account goes; its databases stay unless **Also Delete the
+  Databases** is ticked. The project's name and the user's password confirm it. A safety copy needs the backup key and
+  is written to this server, or to S3 when backups go only there; it is kept for `BACKUP_SERVER_DAYS` days.
+
+## Backups
+
+The backup component is database-deployer's module 05, and a backup run is its `db-backup`. Backups are on when
+`BACKUP_LOCAL_ENABLED` (a repository in `BACKUP_DIR` on the server) or `BACKUP_S3_ENABLED` (a repository in S3) is
+set. With both, a run writes to the server, then copies the backup to S3.
+
+- **The backup key**: every backup, and PostgreSQL's WAL archive, is encrypted with `/etc/coolify-dbhost/backup.key`
+  (mode 0600), generated once on the server. coolify-rs never reads, shows or stores it. A backup cannot be restored
+  without it, on the server or from S3, so the setup's **Backup Key** step and the Backups page explain how to copy it
+  over SSH. **I Have Saved It** records that a copy exists elsewhere; until then the Overview says so.
+- **Repositories**: each restic command runs in its own container from `coolify-dbhost/restic:0.20.0`, read-only and
+  without a network unless it talks to S3. A repository names the server that writes to it, and a run refuses one
+  that another server writes to.
+- **A run** stores, as parts of one backup: the host's keys, certificates and configuration; MySQL as one consistent
+  dump and its accounts apart; each PostgreSQL database as a dump, and its roles; each Redis's files. PostgreSQL also
+  gets a physical backup with pgBackRest, full on `POSTGRES_FULL_BACKUP_WEEKDAY` or when the repository has none, and
+  differential otherwise. A part that fails is listed and the run is **Partial**; the other parts are still stored.
+- **When**: `coolify-dbhost-backup.timer` at `BACKUP_ONCALENDAR`, catching up after the server was off. A setup with
+  no recent backup starts one at once.
+- **Retention**: after a complete run that reached every target, the oldest runs go: every run of the last 48 hours
+  stays, then the newest complete run of each day up to `BACKUP_SERVER_DAYS` (`BACKUP_S3_DAYS` in S3), and safety
+  copies for those days. Days count from the newest backup, so nothing is removed once backups stop working. Before
+  a run, the oldest runs on the server go until `BACKUP_MIN_FREE_PERCENT` of its disk is free, keeping the newest (the
+  newest three without S3). With less than 2 GB free, no backup is made.
+- **The check**: `coolify-dbhost-backup-verify.timer`, on Wednesdays at 04:30 UTC, and **Check Backups**.
+  `restic check` reads a seventh of the server's repository each week, so all of it in seven weeks, and a sample of
+  the one in S3. Then one database of the backup is restored into a scratch container without a network, and
+  pgBackRest checks the WAL archive and recovers PostgreSQL to a recent moment in another scratch container.
+- **Recovery to a point in time**: PostgreSQL to any moment its physical backups and WAL archive cover, per
+  repository; MySQL to any moment since the oldest backup its binary logs still reach.
+
+The **Backups** page shows the recovery timeline (each band with a sentence, so nothing depends on seeing it), the
+last backup and check, where backups go, when the next backup and check run (as systemd scheduled them, in your time
+zone), and every backup with its parts. Owners and admins can **Back Up Now**, **Check Backups**, **Copy to S3 Now**
+and **Free Up Space**, which asks first because it removes backups. Each is a task.
 
 ## Connecting applications
 
@@ -227,10 +274,12 @@ The server menu's **Database Host** has, for a host:
 - **Databases**: one row per project and engine, with the state of its container, its size and who may reach it.
   **Show All Databases** lists every database on the host and the project it belongs to (a project's own, a tenant,
   or none). Owners and admins create projects (**New Project**, checked as you type), open **Connection**, run
-  **Test**, and give a project a **New Password**. A Redis also has **Memory Limit** and **Outside Access** in its
+  **Test**, give a project a **New Password**, and **Delete** it. A Redis also has **Memory Limit** and **Outside Access** in its
   "..." menu; for MySQL and PostgreSQL, Outside Access leads to the trusted addresses in Settings.
 - **Overview**: what needs attention first (a change the lockout guard undid, a restart the updates need, backups
-  off, figures that are not live), then memory, disk, load and uptime, the capacity plan, and the port guard.
+  off, a backup key without a confirmed copy, figures that are not live), then the recovery timeline, memory, disk,
+  load and uptime, the capacity plan, and the port guard.
+- **Backups**: see [Backups](#backups).
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
   it says it is set, and can be replaced or removed. As you type, the agent says which components a save runs again.
   **Save** runs them as one task (`settings_set`). **Run Again** runs one component with the saved settings.
@@ -258,13 +307,18 @@ An operator with SSH access can use the agent directly, as root:
 |---|---|
 | `coolify-dbhost version` | The version and protocol. |
 | `coolify-dbhost preflight` | The server check with the current settings; changes nothing. |
-| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`, `postgresql`, `redis`). With `--apply-now`, a changed MySQL or PostgreSQL configuration restarts it at once. |
+| `coolify-dbhost deploy <component> [--apply-now]` | Runs a component again (`preflight`, `harden`, `mysql`, `postgresql`, `redis`, `backups`). With `--apply-now`, a changed MySQL or PostgreSQL configuration restarts it at once. |
 | `coolify-dbhost project list [--all] [--json]` | The projects and their databases; `--all` lists every database on the host. |
 | `coolify-dbhost project create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache]` | Creates a project (MySQL when no engine is given), then tests its account. |
 | `coolify-dbhost project show NAME [ENGINE]` | Prints the project's `connection.env`, password included. |
 | `coolify-dbhost project test NAME [ENGINE]`, `rotate NAME [ENGINE]` | The self-test, or a new password. |
 | `coolify-dbhost project allow NAME SOURCE... [--port PORT]`, `deny NAME` | Opens the project's Redis to these addresses with TLS, or closes it again. |
 | `coolify-dbhost project resize NAME MB` | A new memory limit for the project's Redis. |
+| `coolify-dbhost project delete NAME ENGINE [--drop] [--yes]` | Deletes the project from one engine after a safety copy. `--drop` also drops a MySQL project's databases, and is required for a Redis. Asks for the name unless `--yes`. |
+| `coolify-dbhost backup run`, `sync`, `free-space` | A backup now; a copy of the server's backups to S3; old backups removed until enough of the disk is free. |
+| `coolify-dbhost backup list [--json]`, `show [RUN\|latest] [--json]`, `pitr [--json]` | The backups, one backup's parts, and the restorable periods. |
+| `coolify-dbhost backup verify [RUN]` | The check and the test restore. |
+| `coolify-dbhost backup unpause` | Lets go of a Redis a stopped backup left paused (the backup unit runs it after every run). |
 | `coolify-dbhost capacity [--json]` | The memory and disk plan. |
 | `coolify-dbhost firewall list` | Published ports and who can reach them. |
 | `coolify-dbhost firewall allow PORT[/udp] SOURCE...`, `deny PORT[/udp]` | Opens or closes a published port. |
@@ -347,6 +401,11 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | `POST /ui/database-hosts/{server}/databases/{project}/redis/allow` `{sources, port?}` | owners and admins | 202 `{job}` (`database_allow`). 422 for an invalid or public source or a port other than the open one, 409 while `PUBLIC_HOST` is empty |
 | `POST /ui/database-hosts/{server}/databases/{project}/redis/deny` | owners and admins | 202 `{job}` (`database_deny`) |
 | `PATCH /ui/database-hosts/{server}/databases/{project}/redis/memory` `{memory_mb}` | owners and admins | 202 `{job}` (`database_resize`). 422 outside 10 to 999,999 MB, or when a durable Redis's data does not fit in 60% of it |
+| `DELETE /ui/database-hosts/{server}/databases/{project}/{engine}` `{confirm, password, drop}` | owners and admins | 202 `{job}` (`database_delete`). 422 unless `confirm` is the project's name, or for a wrong password. `drop` matters for MySQL only |
+| `GET /ui/database-hosts/{server}/backups`, `/backups/pitr` | members | `{data, observed_at, live, error, host, admin}`: the repositories with their backups and the backup status; the restorable periods |
+| `GET /ui/database-hosts/{server}/backups/{run}` | members | `{backup}`: one backup's parts, sizes and errors; `latest` is the newest. 404 "No backup found." |
+| `POST /ui/database-hosts/{server}/backups/run`, `/verify` `{run?}`, `/sync`, `/free-space`, `/unpause` | owners and admins | 202 `{job}`. The agent refuses them while backups are off, and `sync` without both targets |
+| `POST /ui/database-hosts/{server}/backups/key-saved` | owners and admins | 202 `{job}` (`key_saved`) |
 
 A write to a host that is not Ready or Degraded answers 409. A write while the installed agent is not the build
 coolify-rs ships fails and asks to run the server check, which updates it. Secrets go to the agent apart from the

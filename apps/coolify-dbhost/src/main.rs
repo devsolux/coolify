@@ -21,7 +21,7 @@ const USAGE: &str = "usage: coolify-dbhost <command>
 
   version                          the agent's version and protocol
   preflight                        check this server and its settings, changing nothing
-  deploy <component> [--apply-now] run a setup component again (preflight, harden, mysql, postgresql, redis)
+  deploy <component> [--apply-now] run a setup component again (preflight, harden, mysql, postgresql, redis, backups)
   project list [--all] [--json]    the projects and their databases; --all: every database
   project create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache]
                                    a database and an account on each engine (mysql by default)
@@ -32,6 +32,16 @@ const USAGE: &str = "usage: coolify-dbhost <command>
                                    the project's Redis, reachable from these sources with TLS
   project deny NAME                the project's Redis, reachable on this server only
   project resize NAME MB           a new memory limit for the project's Redis
+  project delete NAME ENGINE [--drop] [--yes]
+                                   remove the project's account; --drop also its data, after a safety copy
+  backup run                       back up everything now (the daily timer runs this)
+  backup list [--json]             the backups in each repository
+  backup show [RUN] [--json]       a backup's parts and errors; the newest by default
+  backup pitr [--json]             the restorable period of each engine
+  backup sync                      copy this server's backups to S3
+  backup verify [RUN]              check the repositories and test-restore one database (the weekly timer runs this)
+  backup free-space                remove old backups on this server until enough of the disk is free
+  backup unpause                   let go of any Redis a backup froze
   capacity [--json]                the memory and disk budget of this server
   firewall list                    published container ports and who can reach them
   firewall allow PORT[/udp] SOURCE...  open a published port for these sources
@@ -73,6 +83,7 @@ fn main() -> ExitCode {
         ["capacity"] => capacity(false),
         ["capacity", "--json"] => capacity(true),
         ["firewall", rest @ ..] => firewall(rest),
+        ["backup", rest @ ..] => backup(rest),
         ["lockout", "rollback"] => {
             let log = Terminal {
                 component: "lockout",
@@ -232,6 +243,12 @@ fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
             };
             coolify_dbhost_agent::redis::run(&System, &log, &config, apply_now).map(exit)
         }
+        coolify_dbhost::config::Module::Backups => {
+            let log = Terminal {
+                component: coolify_dbhost_agent::backups::COMPONENT,
+            };
+            coolify_dbhost_agent::backups::run(&System, &log, &config).map(exit)
+        }
         _ => {
             let log = Terminal {
                 component: coolify_dbhost_agent::preflight::COMPONENT,
@@ -241,7 +258,7 @@ fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
     }
 }
 
-const PROJECT_USAGE: &str = "usage: coolify-dbhost project list [--all] [--json] | create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache] | show NAME [ENGINE] | test NAME [ENGINE] | rotate NAME [ENGINE] | allow NAME SOURCE... [--port PORT] | deny NAME | resize NAME MB";
+const PROJECT_USAGE: &str = "usage: coolify-dbhost project list [--all] [--json] | create NAME [ENGINE...] [--prefix PREFIX] [--extensions A,B] [--connections N] [--memory MB] [--cache] | show NAME [ENGINE] | test NAME [ENGINE] | rotate NAME [ENGINE] | allow NAME SOURCE... [--port PORT] | deny NAME | resize NAME MB | delete NAME ENGINE [--drop] [--yes]";
 
 fn terminal(engine: coolify_dbhost::projects::Engine) -> Terminal {
     use coolify_dbhost::projects::Engine;
@@ -444,8 +461,208 @@ fn project(args: &[&str]) -> io::Result<ExitCode> {
             let _held = held()?;
             redis::resize(&System, &redis_log, &config, name, mb).map(|()| ExitCode::SUCCESS)
         }
+        ["delete", name, engine, flags @ ..]
+            if flags.iter().all(|f| matches!(*f, "--drop" | "--yes")) =>
+        {
+            let e = existing(name, Some(engine))?;
+            let drop = flags.contains(&"--drop");
+            match e {
+                Engine::Mysql if !drop => eprintln!(
+                    "The account of {name} will be removed; its databases stay. --drop removes them too, after a safety copy."
+                ),
+                Engine::Mysql => eprintln!(
+                    "The account and the databases of {name} will be REMOVED after a safety copy."
+                ),
+                Engine::Postgresql => eprintln!(
+                    "The role and the database of {name} will be REMOVED after a safety copy."
+                ),
+                Engine::Redis => {}
+            }
+            if e == Engine::Redis && !drop {
+                return Err(io::Error::other(
+                    "a Redis is one container with its data; delete it with --drop",
+                ));
+            }
+            let drop = drop || e != Engine::Mysql;
+            if !flags.contains(&"--yes") {
+                eprint!("Type '{name}' to continue: ");
+                let mut answer = String::new();
+                io::stdin().read_line(&mut answer)?;
+                if answer.trim_end_matches(['\r', '\n']) != *name {
+                    return Err(io::Error::other("cancelled; nothing was changed"));
+                }
+            }
+            let _held = held()?;
+            let _data = lock::acquire(
+                paths::DATA_LOCK,
+                std::time::Duration::from_secs(600),
+                &mut || {},
+            )?;
+            coolify_dbhost_agent::backup::delete(&System, &terminal(e), &config, name, e, drop)
+                .map(|()| ExitCode::SUCCESS)
+        }
         _ => {
             eprintln!("{PROJECT_USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+const BACKUP_USAGE: &str = "usage: coolify-dbhost backup run | list [--json] | show [RUN] [--json] | pitr [--json] | sync | verify [RUN] | free-space | unpause";
+
+fn print_json(v: &serde_json::Value) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    writeln!(
+        out,
+        "{}",
+        serde_json::to_string(v).map_err(io::Error::other)?
+    )
+}
+
+/// database-deployer's `db-backup`. Each change takes the data lock, with the deployer's waits.
+fn backup(args: &[&str]) -> io::Result<ExitCode> {
+    use coolify_dbhost_agent::backup::{Backup, COMPONENT};
+    use coolify_dbhost_agent::lock;
+    if matches!(args, ["unpause"]) {
+        // After a run, however it ended: no settings are needed to let go of a frozen Redis.
+        coolify_dbhost_agent::restic::unpause_all(&System)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let config = config()?;
+    let log = Terminal {
+        component: COMPONENT,
+    };
+    let b = Backup::new(&System, &config, &log);
+    let data = |seconds: u64| {
+        lock::acquire(
+            paths::DATA_LOCK,
+            std::time::Duration::from_secs(seconds),
+            &mut || {},
+        )
+    };
+    let run_name = |run: &str| -> io::Result<Option<String>> {
+        if run == "latest" {
+            Ok(None)
+        } else if coolify_dbhost::backup::valid_run(run) {
+            Ok(Some(run.to_owned()))
+        } else {
+            Err(io::Error::other(format!("{run} is not a backup")))
+        }
+    };
+    match args {
+        [] | ["run"] => {
+            let _held = data(3600)?;
+            b.run().map(|()| ExitCode::SUCCESS)
+        }
+        ["list"] => {
+            let list = b.list()?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "{:<10} {:<24} STATUS", "WHERE", "BACKUP")?;
+            for repo in list.as_array().into_iter().flatten() {
+                let name = repo["repository"].as_str().unwrap_or_default();
+                if repo["state"] != "ready" {
+                    writeln!(
+                        out,
+                        "{name:<10} {}",
+                        repo["state"].as_str().unwrap_or_default()
+                    )?;
+                    continue;
+                }
+                // Oldest first, as the deployer lists them.
+                for run in repo["runs"].as_array().into_iter().flatten().rev() {
+                    writeln!(
+                        out,
+                        "{name:<10} {:<24} {}",
+                        run["run"].as_str().unwrap_or_default(),
+                        run["status"].as_str().unwrap_or_default()
+                    )?;
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["list", "--json"] => print_json(&b.list()?).map(|()| ExitCode::SUCCESS),
+        ["show", rest @ ..] if rest.len() <= 2 => {
+            let json = rest.contains(&"--json");
+            let run = match rest.iter().find(|a| **a != "--json") {
+                Some(r) => run_name(r)?,
+                None => None,
+            };
+            let v = b.show(run.as_deref())?;
+            if json {
+                return print_json(&v).map(|()| ExitCode::SUCCESS);
+            }
+            let mut out = io::stdout().lock();
+            writeln!(
+                out,
+                "backup {} ({}) of {}",
+                v["run"].as_str().unwrap_or_default(),
+                v["status"].as_str().unwrap_or_default(),
+                v["host"].as_str().unwrap_or_default()
+            )?;
+            for item in v["items"].as_array().into_iter().flatten() {
+                writeln!(
+                    out,
+                    "  {:<60} {:>11}  {}",
+                    item["item"].as_str().unwrap_or_default(),
+                    coolify_dbhost::backup::iec(item["size"].as_u64().unwrap_or(0)),
+                    item["name"].as_str().unwrap_or_default()
+                )?;
+            }
+            for e in v["errors"].as_array().into_iter().flatten() {
+                writeln!(out, "NOT BACKED UP: {}", e.as_str().unwrap_or_default())?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["pitr", "--json"] => print_json(&b.pitr()?).map(|()| ExitCode::SUCCESS),
+        ["pitr"] => {
+            let v = b.pitr()?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "PostgreSQL")?;
+            let repos = v["postgresql"]["repos"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if repos.is_empty() {
+                writeln!(out, "  no window (backups off or no physical backup yet)")?;
+            }
+            for w in repos {
+                writeln!(
+                    out,
+                    "  {}: {} to {} UTC",
+                    w["repo"].as_str().unwrap_or_default(),
+                    w["from"].as_str().unwrap_or_default(),
+                    w["to"].as_str().unwrap_or_default()
+                )?;
+            }
+            writeln!(out, "MySQL")?;
+            match v["mysql"]["from"].as_str() {
+                Some(from) => writeln!(
+                    out,
+                    "  {from} to {} UTC (binary logs on this server)",
+                    v["mysql"]["to"].as_str().unwrap_or_default()
+                )?,
+                None => writeln!(out, "  no window")?,
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["sync"] => {
+            let _held = data(3600)?;
+            b.sync().map(|()| ExitCode::SUCCESS)
+        }
+        ["verify", rest @ ..] if rest.len() <= 1 => {
+            let run = match rest.first() {
+                Some(r) => run_name(r)?,
+                None => None,
+            };
+            let _held = data(3600)?;
+            b.verify(run.as_deref()).map(|()| ExitCode::SUCCESS)
+        }
+        ["free-space"] => {
+            let _held = data(60)?;
+            b.restic().free_space().map(exit)
+        }
+        _ => {
+            eprintln!("{BACKUP_USAGE}");
             Ok(ExitCode::from(2))
         }
     }

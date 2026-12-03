@@ -223,4 +223,67 @@ lab 'coolify-dbhost project test shop redis && coolify-dbhost project test crm r
 redis_cli shop GET kept | grep -cx value
 lab 'coolify-dbhost project list --all --json | jq -e "map(select(.engine == \"redis\" and .database == \"redis-shop\" and .project == \"shop\")) | length == 1"'
 
+# restic_dump RUN ITEM FILE: one part of a backup as it is stored, read with the key on this server, into FILE.
+restic_dump() {
+  lab "docker run --rm --network none -v /etc/coolify-dbhost/backup.key:/run/backup.key:ro \
+    -v /var/backups/coolify-dbhost/restic:/repository:ro -e RESTIC_PASSWORD_FILE=/run/backup.key \
+    -e RESTIC_REPOSITORY=/repository coolify-dbhost/restic:0.20.0 dump --no-lock --quiet --tag run:$1 --path /$2 latest /$2 >$3"
+}
+safety_run() { lab 'coolify-dbhost backup list --json | jq -r "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"safety\") | .run][0]"'; }
+
+step "backups on this server: the key, the repository, PostgreSQL's WAL archive"
+lab 'echo BACKUP_LOCAL_ENABLED=true >>/etc/coolify-dbhost/host.env && coolify-dbhost deploy backups 2>&1 | tee /tmp/backups'
+lab 'grep -c "generated the backup key" /tmp/backups && grep -c "pgBackRest check passed" /tmp/backups'
+lab 'test "$(stat -c %a /etc/coolify-dbhost/backup.key)" = 400 && test -f /var/backups/coolify-dbhost/restic/config'
+pg_sql postgres "SHOW archive_command" | grep -cx "pgbackrest --stanza=main archive-push %p"
+lab 'grep -cx "ExecStart=/usr/local/lib/coolify-dbhost/coolify-dbhost backup run" /etc/systemd/system/coolify-dbhost-backup.service'
+lab 'grep -cx "OnCalendar=.*" /etc/systemd/system/coolify-dbhost-backup.timer && ! grep -q "@@" /etc/systemd/system/coolify-dbhost-backup.timer'
+step "deploy backups again: the key and the repository stay"
+lab 'sha256sum /etc/coolify-dbhost/backup.key >/tmp/key && coolify-dbhost deploy backups 2>&1 | tee /tmp/second; ! grep -q "generated the backup key" /tmp/second && sha256sum -c /tmp/key'
+
+step "a backup to this server: every part, then the retention"
+lab 'coolify-dbhost backup run 2>&1 | tee /tmp/run'
+lab 'grep -c "server: backups of the last [0-9]* days" /tmp/run && grep -c "pgBackRest repo1: full backup" /tmp/run'
+lab 'test -s /var/lib/coolify-dbhost/backup-last-success'
+lab 'coolify-dbhost backup list'
+lab 'coolify-dbhost backup show latest'
+lab 'coolify-dbhost backup show latest --json | jq -e ".status == \"complete\" and (.errors | length == 0)
+  and (.items | map(.item) | index(\"files\") and index(\"managed-mysql/full\") and index(\"managed-mysql/accounts\")
+    and index(\"managed-postgresql/blog\") and index(\"managed-postgresql/globals\") and index(\"redis/shop\"))
+  and (.items | map(.item) | index(\"redis/crm\")) == null"'
+lab 'coolify-dbhost backup pitr'
+lab 'coolify-dbhost backup pitr --json | jq -e "(.postgresql.repos | length == 1) and .postgresql.repos[0].repo == \"server\""'
+expect_fail "a backup name that is not one" 'coolify-dbhost backup show ../etc' 'is not a backup'
+step "a second backup: both are listed, newest first"
+lab 'coolify-dbhost backup run'
+lab 'coolify-dbhost backup list --json | jq -e "map(select(.repository == \"server\")) | .[0].runs | length == 2 and .[0].run > .[1].run and all(.status == \"complete\")"'
+lab 'coolify-dbhost backup free-space'
+
+step "the check: a share of the repository, a test restore, the WAL archive, a point in time"
+lab 'coolify-dbhost backup verify 2>&1 | tee /tmp/verify'
+lab 'grep -c "the repository is consistent" /tmp/verify && grep -c "pgBackRest: the WAL archive works" /tmp/verify'
+lab 'grep -c "is restorable" /tmp/verify && test -s /var/lib/coolify-dbhost/backup-last-verified'
+
+step "delete with a safety copy, and the copy restores"
+pg_sql blog "INSERT INTO items VALUES (3)"
+lab 'coolify-dbhost project delete blog postgresql --yes'
+pg_sql postgres "SELECT count(*) FROM pg_database WHERE datname = 'blog'" | grep -cx 0
+pg_sql postgres "SELECT count(*) FROM pg_roles WHERE rolname = 'blog'" | grep -cx 0
+lab 'test ! -e /data/managed-postgresql/projects/blog'
+lab 'coolify-dbhost backup list | grep -c " safety$"'
+run=$(safety_run)
+lab "coolify-dbhost backup show $run --json | jq -e '.status == \"safety\" and (.items | map(.item) | index(\"managed-postgresql/blog\") and index(\"managed-postgresql/globals\"))'"
+lab "coolify-dbhost backup verify $run"
+restic_dump "$run" managed-postgresql/blog /tmp/blog.pgdump
+lab 'test "$(head -c 5 /tmp/blog.pgdump)" = PGDMP'
+pg_sql postgres "CREATE DATABASE blog_back"
+lab 'docker exec -i -u postgres managed-postgresql pg_restore --no-owner --no-acl --exit-on-error -d blog_back </tmp/blog.pgdump'
+pg_sql blog_back "SELECT count(*) FROM items" | grep -cx 3
+step "a Redis goes with its data, after its own safety copy"
+lab 'coolify-dbhost project delete crm redis --drop --yes'
+lab '! docker ps -a --format "{{.Names}}" | grep -cx redis-crm && test ! -e /data/redis/crm'
+lab 'coolify-dbhost backup list --json | jq -e "[.[] | select(.repository == \"server\") | .runs[] | select(.status == \"safety\")] | length == 2"'
+expect_fail "a Redis delete that would keep the data" 'coolify-dbhost project delete shop redis --yes' 'delete it with --drop'
+lab 'coolify-dbhost project test shop redis'
+
 printf '\n\033[32mAll lab checks passed\033[0m\n'

@@ -1,9 +1,11 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): making a server a database host. Coolify has no such page, so it follows the
   // Apple guidelines with the app's own components. Five steps, and nothing on the server changes before the
-  // last: 1 picks the server; 2 installs or updates the agent and checks the server; 3 configures it, starting
+  // fifth: 1 picks the server; 2 installs or updates the agent and checks the server; 3 configures it, starting
   // from the server's profile, with the capacity plan beside the form and the server's checks as you type; 4
-  // reviews what each component will do and asks for the password; 5 sets the server up and shows its log.
+  // reviews what each component will do and asks for the password; 5 sets the server up and shows its log. With
+  // backups on, one more page after the setup explains how to copy the backup key off the server; it is not counted
+  // as a step, so the count does not change halfway. The key never reaches coolify-rs.
   // Owners and admins only.
   import { tick } from 'svelte';
   import Callout from '../components/Callout.svelte';
@@ -13,6 +15,8 @@
   import DatabaseHostTask from '../components/DatabaseHostTask.svelte';
   import DatabaseHostCapacity from '../components/DatabaseHostCapacity.svelte';
   import DatabaseHostSettingsForm from '../components/DatabaseHostSettingsForm.svelte';
+  import DatabaseHostBackupKey from '../components/DatabaseHostBackupKey.svelte';
+  import DatabaseHostTaskSheet from '../components/DatabaseHostTaskSheet.svelte';
   import { ApiError } from '../lib/api';
   import { link, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
@@ -30,7 +34,6 @@
     type Setup,
   } from '../lib/databaseHosts.svelte';
 
-  const STEPS = ['Server', 'Check', 'Configure', 'Review', 'Set Up'];
 
   let { server: requested = '' }: { server?: string } = $props();
 
@@ -269,6 +272,11 @@
     return list;
   });
   const noBackups = $derived(!!result?.backups && !result.backups.local && !result.backups.s3);
+  // Backups bring a key that must leave the server: one more page after the setup.
+  const withKey = $derived(!!result?.backups && (result.backups.local || result.backups.s3));
+  const STEPS = ['Server', 'Check', 'Configure', 'Review', 'Set Up'];
+  let keyJob = $state<Job | null>(null);
+  let keySaved = $state(false);
 
   // Leaving with entered settings asks first: a reload or close through the browser, a link through the router.
   $effect(() => {
@@ -305,7 +313,9 @@
         Database Hosts
       </a>
       <h1 class="mt-2 min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">New Database Host</h1>
-      <p class="mt-1 text-[13px] text-neutral-600 dark:text-fg-dim">Step {step} of {STEPS.length} · {STEPS[step - 1]}</p>
+      <p class="mt-1 text-[13px] text-neutral-600 dark:text-fg-dim">
+        {step <= STEPS.length ? `Step ${step} of ${STEPS.length} · ${STEPS[step - 1]}` : 'After Setup · Backup Key'}
+      </p>
     </div>
 
     {#if loadProblem}
@@ -604,11 +614,42 @@
           <a href="/server/{chosen.uuid}/database-host/activity" use:link class="button">Show Activity</a>
           {#if setupState === 'failed'}
             <button type="button" class="button button-highlighted" onclick={() => { step = 3; result = null; check(); focusOn('configure-title'); }}>Back to Settings</button>
+          {:else if setupState === 'succeeded' && withKey}
+            <button type="button" class="button button-highlighted" onclick={() => { step = 6; focusOn('key-title'); }}>Continue</button>
           {:else if setupState === 'succeeded'}
             <a href="/server/{chosen.uuid}/database-host" use:link class="button button-highlighted">Go to Overview</a>
           {/if}
         </div>
       </section>
+    {:else if step === 6 && chosen}
+      <section aria-labelledby="key-title" class="flex flex-col gap-4">
+        <div>
+          <h2 id="key-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg">Save the Backup Key</h2>
+          <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
+            One last thing, and the most important one for your backups.
+          </p>
+        </div>
+        <div class="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
+          <DatabaseHostBackupKey uuid={chosen.uuid} saved={keySaved} admin onstarted={(j) => (keyJob = j)} />
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.07]">
+          <a href="/server/{chosen.uuid}/database-host" use:link class="button {keySaved ? 'button-highlighted' : ''}">
+            {keySaved ? 'Go to Overview' : 'Later'}
+          </a>
+        </div>
+      </section>
+      {#if keyJob}
+        <DatabaseHostTaskSheet
+          server={chosen.uuid}
+          job={keyJob}
+          done="A copy of the backup key outside this server is confirmed."
+          onclose={() => {
+            keyJob = null;
+            focusOn('key-title');
+          }}
+          onended={(j) => (keySaved = j.state === 'succeeded')}
+        />
+      {/if}
     {/if}
   </div>
 {/if}

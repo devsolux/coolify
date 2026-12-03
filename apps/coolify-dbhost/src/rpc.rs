@@ -135,6 +135,9 @@ impl Agent<'_> {
             Action::Overview => crate::ops::read_overview(self.host).map(Answer::data),
             Action::Databases => crate::ops::read_databases(self.host, r).map(Answer::data),
             Action::DatabaseShow => crate::ops::read_database_show(self.host, r).map(Answer::data),
+            Action::Backups => crate::ops::read_backups(self.host).map(Answer::data),
+            Action::BackupShow => crate::ops::read_backup_show(self.host, r).map(Answer::data),
+            Action::Pitr => crate::ops::read_pitr(self.host).map(Answer::data),
             other => Err(AgentError::failed(format!(
                 "{} is not a read.",
                 other.as_str()
@@ -484,7 +487,7 @@ mod tests {
         assert_eq!(d["modules"][1]["module"], "harden");
         assert_eq!(d["modules"][1]["available"], true);
         assert_eq!(d["resolved"]["FAIL2BAN_IGNORE_IPS"], "203.0.113.5");
-        // MySQL and PostgreSQL are set up by this agent, so the defaults pass; Backups is not carried yet.
+        // MySQL and PostgreSQL are set up by this agent, so the defaults pass; Monitoring is not carried yet.
         let d = check(json!({}));
         assert_eq!(d["ok"], true, "{d}");
         let module = |name: &str| {
@@ -499,7 +502,7 @@ mod tests {
         assert_eq!(module("mysql")["available"], true);
         assert_eq!(module("postgresql")["available"], true);
         assert_eq!(module("redis")["available"], true);
-        assert_eq!(module("backups")["available"], false);
+        assert_eq!(module("backups")["available"], true);
         let mut locked_out = off;
         locked_out["SSH_ALLOWED_CIDRS"] = json!("198.51.100.0/24");
         assert_eq!(check(locked_out)["problems"][0]["key"], "SSH_ALLOWED_CIDRS");
@@ -603,6 +606,66 @@ mod tests {
     }
 
     #[test]
+    fn backup_writes_and_deletes_are_checked_before_a_job() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, runner) = (enrolled_cloud8(), Recorder::default());
+        host.file(
+            "/data/managed-mysql/projects/shop/project.conf",
+            "TYPE=single\nDATABASE=shop\nUSERNAME=shop\nPREFIX=\n",
+        );
+        let a = agent(root.path(), &host, &runner);
+        let refused = |r: Request| call(&a, &r).unwrap_err();
+        // Backups are off on this host.
+        for action in [Action::BackupRun, Action::BackupVerify, Action::BackupSync] {
+            assert_eq!(refused(Request::new(JOB, action)).code, ErrorCode::Refused);
+        }
+        assert_eq!(
+            refused(Request::new(JOB, Action::KeySaved)).code,
+            ErrorCode::Refused
+        );
+        let e = refused(Request::new(ID, Action::BackupShow).arg("run", "../x"));
+        assert_eq!(
+            (e.code, e.field.as_deref()),
+            (ErrorCode::Invalid, Some("run"))
+        );
+
+        host.file(
+            coolify_dbhost::paths::HOST_ENV,
+            "PUBLIC_HOST=db.example.com\nMANAGED_MYSQL_ENABLED=true\nMANAGED_POSTGRES_ENABLED=false\nBACKUP_LOCAL_ENABLED=true\n",
+        );
+        let e = refused(Request::new(JOB, Action::BackupSync));
+        assert_eq!(e.code, ErrorCode::Refused, "a copy to S3 needs S3");
+        let delete = || {
+            Request::new(JOB, Action::DatabaseDelete)
+                .arg("project", "shop")
+                .arg("engine", "mysql")
+                .arg("drop", true)
+        };
+        assert_eq!(refused(delete()).field.as_deref(), Some("confirm"));
+        let mut typo = delete();
+        typo.confirm = Some("sho".to_owned());
+        assert_eq!(refused(typo).field.as_deref(), Some("confirm"));
+        let mut odd = delete().arg("drop", "yes");
+        odd.confirm = Some("shop".to_owned());
+        assert_eq!(refused(odd).field.as_deref(), Some("drop"));
+        assert!(runner.started.borrow().is_empty());
+
+        let mut confirmed = delete();
+        confirmed.confirm = Some("shop".to_owned());
+        let Reply::Job(job) = call(&a, &confirmed).unwrap() else {
+            panic!("a job")
+        };
+        assert_eq!(job.state, JobState::Queued);
+        let Reply::Job(_) = call(
+            &a,
+            &Request::new("3c9e3c1a-5d2f-4e8a-9c7b-1f2e3d4c5b6a", Action::BackupRun),
+        )
+        .unwrap() else {
+            panic!("a job")
+        };
+    }
+
+    #[test]
     fn a_job_gets_the_connection_of_its_request_and_nothing_else() {
         let root = tempfile::tempdir().unwrap();
         let (host, runner) = (enrolled_cloud8(), Recorder::default());
@@ -626,6 +689,7 @@ mod tests {
     fn settings_set_saves_host_env_and_the_port_guard() {
         let root = tempfile::tempdir().unwrap();
         let (host, runner) = (enrolled_cloud8(), Recorder::default());
+        host.answer("openssl rand -hex 32", 0, &"ab".repeat(32));
         let a = agent(root.path(), &host, &runner);
         let mut r = Request::new(JOB, Action::SettingsSet).arg(
             "values",
@@ -660,8 +724,11 @@ mod tests {
         );
         assert!(
             text.iter()
-                .any(|l| l.contains("Backups is not set up on this server"))
+                .any(|l| l.contains("Monitoring is not set up on this server"))
         );
+        // Turning backups on sets them up at once: the key, the repository and a first backup.
+        assert!(text.iter().any(|l| l == "step Component 2 of 2 · Backups"));
+        assert!(host.ran("systemctl start coolify-dbhost-backup.service"));
         assert!(text.iter().all(|l| !l.contains("very-secret")));
         // MySQL is off, so its addresses open nothing.
         assert!(!host.stdin_of("iptables-restore").unwrap().contains("25060"));

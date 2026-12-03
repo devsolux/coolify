@@ -93,6 +93,26 @@ pub fn root(h: &dyn Host, sql: &str) -> io::Result<String> {
     Ok(out.stdout)
 }
 
+/// [`root`] with `--raw`: values exactly as stored, without the escaping of batch mode.
+pub fn root_raw(h: &dyn Host, sql: &str) -> io::Result<String> {
+    let out = h.must_with(
+        "docker",
+        &[
+            "exec",
+            "-i",
+            CONTAINER,
+            "mysql",
+            "--defaults-extra-file=/run/mysql-clients/root.cnf",
+            "--default-character-set=utf8mb4",
+            "-N",
+            "-B",
+            "--raw",
+        ],
+        Some(sql.as_bytes()),
+    )?;
+    Ok(out.stdout)
+}
+
 fn socket(h: &dyn Host, sql: &str) -> io::Result<String> {
     let out = h.must_with(
         "docker",

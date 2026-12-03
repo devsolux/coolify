@@ -710,13 +710,23 @@ async fn a_server_is_checked_enrolled_and_configured() {
     assert_eq!(setup["client"], "203.0.113.5");
     assert_eq!(
         setup["available"],
-        json!(["preflight", "harden", "mysql", "postgresql", "redis"])
+        json!([
+            "preflight",
+            "harden",
+            "mysql",
+            "postgresql",
+            "redis",
+            "backups"
+        ])
     );
     assert_eq!(setup["facts"]["ram_mb"], 7923);
     assert_eq!(setup["values"]["MANAGED_MYSQL_ENABLED"], "true");
     assert_eq!(setup["values"]["MANAGED_POSTGRES_ENABLED"], "true");
     assert_eq!(setup["values"]["SERVER_TIMEZONE"], "UTC");
-    assert!(setup["values"].get("BACKUP_S3_ENABLED").is_none());
+    // The agent sets up backups, so the profile's recommendation for them is the starting point too.
+    assert_eq!(setup["values"]["BACKUP_LOCAL_ENABLED"], "true");
+    assert_eq!(setup["values"]["BACKUP_S3_ENABLED"], "true");
+    assert_eq!(setup["values"]["BACKUP_ONCALENDAR"], "*-*-* 02:00:00 UTC");
 
     // Configure: problems by field, then the plan for this server's hardware.
     let r = bob
@@ -1000,9 +1010,17 @@ async fn a_server_is_checked_enrolled_and_configured() {
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
     let task = finished(&alice, "ready", &id).await;
     assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
-    // Backups is not a component of this agent yet.
+    // Backups are off in these settings too: the component stops the timers and succeeds.
     let r = alice
         .send("POST", "/ui/database-hosts/ready/modules/backups", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "ready", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    // Monitoring is not a component of this agent yet.
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/modules/monitoring", None)
         .await;
     assert_eq!(r.status, 202, "{}", r.body);
     let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
@@ -1010,7 +1028,7 @@ async fn a_server_is_checked_enrolled_and_configured() {
     assert_eq!(task["job"]["state"], "failed");
     assert_eq!(
         task["lines"].as_array().unwrap().last().unwrap()["msg"],
-        "This agent cannot set up Backups."
+        "This agent cannot set up Monitoring."
     );
 
     // An unreachable host answers with the last read and its age.
@@ -1378,5 +1396,181 @@ async fn a_redis_opens_closes_and_changes_its_limit_through_tasks() {
             .unwrap()
             .starts_with("MEMORY_MB=128\n")
     );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn backups_are_read_and_started_and_a_project_is_deleted_with_the_password() {
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    lab_ready(&alice).await;
+
+    // Backups on this server, MySQL with the project `shop`, and one backup in the repository.
+    let env = server
+        .host
+        .content(coolify_dbhost::paths::HOST_ENV)
+        .unwrap()
+        .replace("MANAGED_MYSQL_ENABLED=false", "MANAGED_MYSQL_ENABLED=true")
+        + "BACKUP_LOCAL_ENABLED=true\n";
+    let list = r#"[{"id":"m1","time":"2026-12-01T02:00:00Z","paths":["/manifest.json"],"tags":["run:20261201T020000Z","server:abc","manifest","complete"]}]"#;
+    let manifest = r#"{"format":3,"run":"20261201T020000Z","status":"complete","host":"db-01","completed":1764554400,"items":[{"item":"files","kind":"files","size":2048,"added":1024,"snapshot":"s1"}],"errors":[]}"#;
+    server
+        .host
+        .file(coolify_dbhost::paths::HOST_ENV, &env)
+        .file(coolify_dbhost::backup::BACKUP_KEY, &"ab".repeat(32))
+        .file(coolify_dbhost::backup::SERVER_ID_FILE, "abc\n")
+        .file("/var/backups/coolify-dbhost/restic/config", "x")
+        .file(
+            "/data/managed-mysql/projects/shop/project.conf",
+            "TYPE=single\nDATABASE=shop\nUSERNAME=shop\nPREFIX=\n",
+        )
+        .file(
+            "/data/managed-mysql/projects/shop/password",
+            &"c".repeat(48),
+        )
+        .answer("docker container inspect -f", 0, "healthy\n")
+        .answer_inner(" snapshots --json", 0, list)
+        .answer_inner(" dump --quiet m1 /manifest.json", 0, manifest);
+
+    // Members see the backups and their parts; the key itself never travels.
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/backups", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let b = r.json();
+    assert_eq!(b["live"], true);
+    let repo = &b["data"]["repositories"][0];
+    assert_eq!(repo["repository"], "server");
+    assert_eq!(repo["state"], "ready");
+    assert_eq!(
+        repo["runs"],
+        json!([{"run": "20261201T020000Z", "status": "complete"}])
+    );
+    assert_eq!(b["data"]["status"]["local"], true);
+    assert_eq!(b["data"]["status"]["key"], true);
+    assert_eq!(b["data"]["status"]["key_saved"], false);
+    assert!(!r.body.contains(&"ab".repeat(32)));
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/backups/latest", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["backup"]["items"][0]["item"], "files");
+    assert_eq!(r.json()["backup"]["repository"], "server");
+    for path in [
+        "/ui/database-hosts/ready/backups/..%2Fx",
+        "/ui/database-hosts/ready/backups/2026",
+    ] {
+        assert_eq!(bob.send("GET", path, None).await.status, 404, "{path}");
+    }
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/backups/pitr", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.json()["data"]["mysql"].is_object());
+
+    // The actions are for owners and admins, each a task.
+    for (path, action) in [
+        ("run", "backup_run"),
+        ("verify", "backup_verify"),
+        ("free-space", "backup_free_space"),
+        ("unpause", "backup_unpause"),
+    ] {
+        let path = format!("/ui/database-hosts/ready/backups/{path}");
+        assert_eq!(bob.send("POST", &path, None).await.status, 403, "{path}");
+        let r = alice.send("POST", &path, None).await;
+        assert_eq!(r.status, 202, "{path}: {}", r.body);
+        assert_eq!(r.json()["job"]["action"], action);
+        finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
+    }
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/ready/backups/verify",
+            Some(json!({"run": "../x"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    // The agent refuses a copy to S3 without S3, and the task says why.
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/backups/sync", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let task = finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
+    assert_eq!(task["job"]["state"], "failed", "{task:#}");
+    assert!(
+        task.to_string()
+            .contains("A copy to S3 needs backups on this server and in S3."),
+        "{task:#}"
+    );
+    let r = alice
+        .send("POST", "/ui/database-hosts/ready/backups/key-saved", None)
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let task = finished(&alice, "ready", r.json()["job"]["id"].as_str().unwrap()).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert!(
+        server
+            .host
+            .content(coolify_dbhost::backup::BACKUP_KEY_SAVED)
+            .is_some()
+    );
+
+    // A delete needs the name and the password; MySQL keeps its databases unless asked.
+    let delete = "/ui/database-hosts/ready/databases/shop/mysql";
+    let r = bob
+        .send(
+            "DELETE",
+            delete,
+            Some(json!({"confirm": "shop", "password": common::PASSWORD})),
+        )
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = alice
+        .send(
+            "DELETE",
+            delete,
+            Some(json!({"confirm": "sho", "password": common::PASSWORD})),
+        )
+        .await;
+    assert_eq!(
+        r.json()["errors"]["confirm"][0],
+        "Type the project name to confirm."
+    );
+    let r = alice
+        .send(
+            "DELETE",
+            delete,
+            Some(json!({"confirm": "shop", "password": "wrong"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(
+        r.json()["errors"]["password"][0],
+        "The provided password is incorrect."
+    );
+    let r = alice
+        .send(
+            "DELETE",
+            delete,
+            Some(json!({"confirm": "shop", "password": common::PASSWORD})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let job = r.json()["job"].clone();
+    assert_eq!(job["action"], "database_delete");
+    assert_eq!(
+        job["summary"],
+        json!({"project": "shop", "engine": "mysql", "drop": false})
+    );
+    let task = finished(&alice, "ready", job["id"].as_str().unwrap()).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    assert!(
+        server
+            .host
+            .ran("rm -rf -- /data/managed-mysql/projects/shop")
+    );
+    assert!(!task.to_string().contains(common::PASSWORD));
     h.finish().await;
 }
