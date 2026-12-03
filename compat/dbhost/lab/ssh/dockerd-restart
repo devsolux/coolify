@@ -1,0 +1,15 @@
+#!/bin/bash
+# Starts dockerd, or restarts it with its current daemon.json, and waits until it answers: what
+# `systemctl restart docker.service` does on a server.
+set -u
+if pid=$(pgrep -x dockerd); then
+  kill "$pid"
+  for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+fi
+setsid dockerd </dev/null >>/var/log/dockerd.log 2>&1 &
+for _ in $(seq 1 60); do
+  if docker info >/dev/null 2>&1; then exit 0; fi
+  sleep 1
+done
+echo "dockerd did not start: see /var/log/dockerd.log" >&2
+exit 1

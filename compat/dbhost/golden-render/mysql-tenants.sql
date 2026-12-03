@@ -1,0 +1,16 @@
+SET SESSION sql_log_bin = 0;
+CREATE DATABASE IF NOT EXISTS `acme` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'acme_admin'@'%' IDENTIFIED BY '0123456789abcdef0123456789abcdef0123456789abcdef';
+ALTER USER 'acme_admin'@'%' REQUIRE SSL;
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme`.* TO 'acme_admin'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme`.* TO 'deployer_accounts'@'localhost' WITH GRANT OPTION;
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_t\_%`.* TO 'acme_admin'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_t\_%`.* TO 'deployer_accounts'@'localhost' WITH GRANT OPTION;
+GRANT SELECT ON managed.cluster TO 'acme_admin'@'%';
+GRANT SELECT ON managed.firewall_rules TO 'acme_admin'@'%';
+GRANT EXECUTE ON PROCEDURE managed.create_account TO 'acme_admin'@'%';
+GRANT EXECUTE ON PROCEDURE managed.grant_rights TO 'acme_admin'@'%';
+GRANT EXECUTE ON PROCEDURE managed.revoke_rights TO 'acme_admin'@'%';
+GRANT EXECUTE ON PROCEDURE managed.drop_account TO 'acme_admin'@'%';
+REPLACE INTO managed.projects (account, name, database_name, database_prefix) VALUES ('acme_admin', 'acme', 'acme', 'acme_t_');
+INSERT IGNORE INTO managed.accounts (account, project) SELECT DISTINCT d.User, 'acme' FROM mysql.db d WHERE d.Host = '%' AND d.User NOT IN ('root','deployer_accounts','deployer_backup','deployer_restore','deployer_monitor','deployer_health','mysql.sys','mysql.session','mysql.infoschema','acme_admin','web_shop') AND (REPLACE(d.Db, '\_', '_') = 'acme' OR LEFT(REPLACE(d.Db, '\_', '_'), 7) = 'acme_t_');

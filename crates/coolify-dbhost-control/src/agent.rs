@@ -176,8 +176,27 @@ pub async fn call(
     let script = request
         .script()
         .map_err(|e| CallError::Transport(format!("The request could not be encoded: {e}")))?;
-    let out = t.run(target, &script, op, timeout).await?;
-    Answer::parse(&out).map_err(CallError::Agent)
+    let started = std::time::Instant::now();
+    let answer = match t.run(target, &script, op, timeout).await {
+        Ok(out) => Answer::parse(&out).map_err(CallError::Agent),
+        Err(e) => Err(CallError::from(e)),
+    };
+    // The operation, the host, how long it took and how it ended: never the script, the request or the answer.
+    let outcome = match &answer {
+        Ok(_) => "ok",
+        Err(CallError::Transport(_)) => "unreachable",
+        Err(CallError::Agent(e)) => e.code.as_str(),
+    };
+    tracing::info!(
+        target: "dbhost",
+        op,
+        server = %target.server_uuid,
+        host = %target.host,
+        duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        outcome,
+        "database host call"
+    );
+    answer
 }
 
 /// Starts `job_follow` and returns its event stream.

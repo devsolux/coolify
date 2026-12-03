@@ -512,6 +512,15 @@ does it. The Overview then says which change was undone, until the next hardenin
 
 ## The host's pages
 
+**Database Hosts** lists the team's hosts: the server and its address, the engines with their versions (and how many
+Redis), the host's state with the number of open health problems, the age of the last backup (or that backups are
+off), and the next maintenance window. The figures are from the last overview coolify-rs read, and the list follows
+each minute's reading. A row whose server could not be reached says so, with how old its figures are, and makes no
+claim about the host's health. A reading that worked but is old (the host is in a state coolify-rs does not read every
+minute, such as an outdated agent) says how old it is. A host never read yet shows only its state. Backups off and no
+backup yet are marked as warnings. Below 1280 pixels the engines and the last backup read as lines under the server's
+name, and on a phone the state does too.
+
 The server menu's **Database Host** has, for a host:
 
 - **Databases**: one row per project and engine, with the state of its container, its size and who may reach it.
@@ -519,12 +528,18 @@ The server menu's **Database Host** has, for a host:
   or none). Owners and admins create projects (**New Project**, checked as you type), open **Connection**, run
   **Test**, give a project a **New Password**, and **Delete** it. A Redis also has **Memory Limit** and **Outside Access** in its
   "..." menu; for MySQL and PostgreSQL, Outside Access leads to the trusted addresses in Settings, and **Export** and
-  **Import…** are there (see [Export and import](#export-and-import)).
+  **Import…** are there (see [Export and import](#export-and-import)). Every member can **Download CA Certificate**, the
+  certificate clients verify the servers with. coolify-rs asks the server for it, so the button is there while the
+  server can be reached, and a failure says why on the page.
 - **Overview**: what needs attention first (a change the lockout guard undid, open health problems, a restart that
   waits for the maintenance window with **Apply Now**, a restart the updates need, health checks or backups off, a
   backup key without a confirmed copy, figures that are not live), then the recovery timeline, memory, disk, load and
-  uptime, **Health Checks** (the open problems, when the checks and the maintenance window ran and run next, and
-  **Send Test Alert**), the capacity plan, and the port guard.
+  uptime, **Engines** (MySQL and PostgreSQL with their version, health and connections against `max_connections`; the
+  Redis with how many are healthy), **Health Checks** (the open problems, when the checks and the maintenance window
+  ran and run next, and **Send Test Alert**), **Schedule** (each timer: on or off, its next run, its last run and
+  whether that failed; a host with no timer on says that nothing runs on its own), the capacity plan, the port guard,
+  and **Containers** (each container of the host with its state, Docker's own status line and its image; the agent
+  reads the health check's verdict from that line).
 - **Backups**: see [Backups](#backups).
 - **Restore**: see [Restore](#restore).
 - **Settings**: the form of step 3. The keys that cannot change after setup are read-only. A secret is never shown:
@@ -534,7 +549,13 @@ The server menu's **Database Host** has, for a host:
 - **Firewall**: the port guard for IPv4 and IPv6, who may reach each engine (changed in Settings), the rules added
   here, and every port a container publishes with who can reach it. **Add Rule** opens a published port to a list of
   addresses or networks; **Close Port** removes its rules. Both are tasks.
-- **Activity**: every task with its log.
+- **Activity**: every task with who started it (coolify-rs itself for a task nobody started), its state and its log.
+  The list filters by state (in progress, succeeded, failed) and by task. A task's log can be copied, as shown, or
+  downloaded whole as a text file; a download that fails says why.
+
+coolify-rs reads each Ready or Degraded host's overview every 60 seconds, so the list, the Overview and the host's
+state stay current without a page open. A host it cannot reach becomes Degraded; one that answers again becomes
+Ready.
 
 Outside Ready and Degraded the pages wait, and the Overview says why: the setup or a recovery is running, the agent
 is being updated (**Update Agent** when it is outdated), or the host is being removed. Members see these pages; owners
@@ -588,11 +609,16 @@ An operator with SSH access can use the agent directly, as root:
 
 ## Generated configuration
 
-The agent writes `my.cnf`, `postgresql.conf` and the capacity plan exactly as database-deployer's generators do.
-`crates/coolify-dbhost/tests/golden.rs` compares them byte for byte with the files in `compat/dbhost/golden/`.
+The agent writes `my.cnf`, `postgresql.conf`, `pgbackrest.conf` and the capacity plan exactly as database-deployer's
+generators do. `crates/coolify-dbhost/tests/golden.rs` compares them byte for byte with the files in
+`compat/dbhost/golden/`, and the plan's JSON field by field with `capacity-plan.sh --json`. The cases are a matrix of
+30 machines (RAM 2, 4, 7.7, 16, 32 and 64 GB; 1 to 16 vCPU; 40, 150 and 640 GB of disk, all on auto) and configuration
+fixtures (one engine or both, backups on the server, in S3 or both, fixed sizes). The same test compares a Redis's
+configuration and Compose files, and a MySQL project's provisioning SQL, with `compat/dbhost/golden-render/`.
+
 `compat/dbhost/regen-golden.sh <database-deployer checkout>` writes those files again with the deployer's own
-generators. It runs them in an Ubuntu 24.04 container without network, from a copy of the checkout's `lib/` and
-`scripts/` only, never its `.env`.
+generators. It runs them in an Ubuntu 24.04 container (with jq) without network, from a copy of the checkout's `lib/`,
+`scripts/` and `compose/redis` only, never its `.env`.
 
 ## Tasks
 
@@ -636,12 +662,14 @@ forced-reset rules. `{server}` is the server's uuid, and another team's server i
 | Endpoint | Who | Answer |
 |---|---|---|
 | `GET /ui/database-hosts/nav` | members | `{enabled, admin, servers}`: `servers` are the uuids of the team's hosts |
-| `GET /ui/database-hosts` | members | `{hosts: [...], admin}` |
+| `GET /ui/database-hosts` | members | `{hosts: [...], admin}`. Each host has `summary`: `{observed_at, live, stale, engines: [{engine, version, health, instances}], problems, backups: {on, last}, next_window}` from the last overview; `live` is `null` before any read and `false` after a failed one, and `stale` marks a reading older than three minutes or of a host the poller does not read |
 | `GET /ui/database-hosts/eligible-servers` | owners and admins | `{servers: [{uuid, name, ip, eligible, reasons}]}` |
 | `POST /ui/database-hosts/preflight` `{server}` | owners and admins | 202 `{job}`. 422 with `reasons` if the server does not qualify, 409 at 10 unfinished tasks, 503 without agent builds |
 | `GET /ui/database-hosts/{server}/status` | members | `{host, eligible, reasons, admin}` |
-| `GET /ui/database-hosts/{server}/jobs?page=` | members | `{jobs, total, page, per_page}` (20 per page, newest first) |
+| `GET /ui/database-hosts/{server}/jobs?page=&state=&action=` | members | `{jobs, total, page, per_page, actions}` (20 per page, newest first). Each job has `by`, the name (or email) of who started it, null for coolify-rs itself. `state` is `active`, `succeeded` or `failed`, `action` one of the agent's actions; anything else is 422. `actions` are the actions of the server's tasks, for the filter |
 | `GET /ui/database-hosts/{server}/jobs/{id}?after=` | members | `{job, lines, next}`: up to 500 log lines after line `after` |
+| `GET /ui/database-hosts/{server}/jobs/{id}/log` | members | The whole log as `text/plain`, one line per entry (time, level, part, message), as an attachment. 404 for another server's task |
+| `GET /ui/database-hosts/{server}/ca.pem` | members | The host's CA certificate, `application/x-pem-file`, as an attachment. 404 before an engine made the CA, 502 when the server's answer is not a certificate |
 | `GET /ui/database-hosts/form` | members | `{groups, fields}`: the settings form |
 | `GET /ui/database-hosts/setup?server=` | owners and admins | `{facts, available, client, profile, values}`: the starting values of step 3 |
 | `POST /ui/database-hosts/check` `{server, values, secrets}` | owners and admins | `{ok, changed, modules, resolved, capacity}`, or 422 with `errors` by key |
@@ -698,6 +726,21 @@ The `coolify_rs_dbhosts` schema has five tables:
 The schema has no foreign key into Coolify's tables and changes none of them. Dropping it leaves Coolify's data as it
 was. Database passwords, the backup key, the S3 secret and the webhook URL stay on the host. coolify-rs never stores
 them.
+
+## The SSH lab
+
+`compat/dbhost/lab/ssh` is an Ubuntu 24.04 server in a container that coolify-rs reaches over SSH as root.
+`crates/coolify-api/tests/database_hosts_ssh.rs` drives coolify-rs against it through the endpoints below:
+
+1. It adds and validates the server, then checks and enrolls it.
+2. It creates a project with MySQL, PostgreSQL and Redis and tests each database.
+3. It backs up, then restores a MySQL database to a point in time and from the backup.
+4. It exports, downloads, uploads and imports.
+5. It changes a setting and updates an outdated agent.
+6. It is restarted during a PostgreSQL point-in-time restore. The new coolify-rs must follow that task to its end.
+
+`scripts/test.sh` starts the lab (`scripts/dbhost-lab-up.sh`) and runs the test only with `COOLIFY_RS_TEST_DBHOST=1`.
+Its [README](../compat/dbhost/lab/ssh/README.md) lists what is real there and what only a real server checks.
 
 ## Building the agent
 

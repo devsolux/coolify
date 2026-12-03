@@ -8,6 +8,7 @@
 /compat/bench/results-quick.json
 /compat/bench/.*.json
 /compat/testing-host/secrets/
+/compat/dbhost/lab/secrets/
 __pycache__/
 /compat/ui/node_modules
 /compat/ui/shots/

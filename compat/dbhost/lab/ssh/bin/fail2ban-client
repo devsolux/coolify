@@ -1,0 +1,3 @@
+#!/bin/sh
+# fail2ban-client in the SSH lab: fail2ban needs the journal, so the sshd jail is checked on a real server.
+exit 0

@@ -1,0 +1,4 @@
+#!/bin/sh
+# timedatectl in the SSH lab: the zone is UTC and stays so.
+case "$*" in *Timezone*) echo Etc/UTC ;; esac
+exit 0

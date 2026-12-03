@@ -6,15 +6,20 @@
 //! Endpoints:
 //! - `GET /ui/database-hosts/nav`: the feature is on; whether the session may manage hosts; the servers of the
 //!   team's hosts, for the server menu.
-//! - `GET /ui/database-hosts`: the team's database hosts.
+//! - `GET /ui/database-hosts`: the team's database hosts, each with a summary of its last overview: the engines and
+//!   their versions, the open problems, the last backup and the next maintenance window.
 //! - `GET /ui/database-hosts/eligible-servers` (owners and admins): the team's servers, and why each one
 //!   cannot become a database host.
 //! - `POST /ui/database-hosts/preflight` `{server}` (owners and admins): installs or updates the agent, then
 //!   checks the server. 202 with the task.
 //! - `GET /ui/database-hosts/{server}/status`: whether the server is a database host or could become one,
 //!   for its menu.
-//! - `GET /ui/database-hosts/{server}/jobs?page=`: the server's tasks, newest first.
+//! - `GET /ui/database-hosts/{server}/jobs?page=&state=&action=`: the server's tasks, newest first, with who started
+//!   each; `state` is `active`, `succeeded` or `failed`, `action` one task kind. With the kinds the server has run.
 //! - `GET /ui/database-hosts/{server}/jobs/{id}?after=`: one task and its log lines after line `after`.
+//! - `GET /ui/database-hosts/{server}/jobs/{id}/log`: the task's whole log as a text file.
+//! - `GET /ui/database-hosts/{server}/ca.pem`: the certificate of the host's CA, which clients verify the database
+//!   servers with. Public material, so every member may download it.
 //! - `GET /ui/database-hosts/form`: how the settings appear in the forms: groups, labels, help, controls.
 //! - `GET /ui/database-hosts/setup?server=` (owners and admins): what "Make Database Host" starts from on a checked
 //!   server: its hardware, what the agent can set up, coolify-rs's address as the server sees it, the matching
@@ -69,7 +74,7 @@ use coolify_dbhost::settings::{Mode, shape};
 use coolify_dbhost_control::agent::CallError;
 use coolify_dbhost_control::eligibility::{self, Reason};
 use coolify_dbhost_control::records::{self, Actor, Host, host_state};
-use coolify_dbhost_control::service::{Task, new_id};
+use coolify_dbhost_control::service::{OVERVIEW, Task, new_id};
 use coolify_dbhost_control::{DbHosts, StartError};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -97,6 +102,8 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/database-hosts/{server}/status", get(status))
         .route("/ui/database-hosts/{server}/jobs", get(jobs))
         .route("/ui/database-hosts/{server}/jobs/{id}", get(job))
+        .route("/ui/database-hosts/{server}/jobs/{id}/log", get(job_log))
+        .route("/ui/database-hosts/{server}/ca.pem", get(ca))
         .route("/ui/database-hosts/form", get(form))
         .route("/ui/database-hosts/setup", get(setup))
         .route("/ui/database-hosts/check", post(enroll_check))
@@ -304,9 +311,70 @@ async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>)
             "name": text(&row, "name"),
             "ip": text(&row, "ip"),
         });
+        let last = records::observation(dbhosts.db(), host.server_id, OVERVIEW)
+            .await
+            .map_err(internal)?;
+        v["summary"] = summary(&host, last.as_ref());
         out.push(v);
     }
     Ok(ok(json!({ "hosts": out, "admin": ctx.is_team_admin() })).into_response())
+}
+
+/// A reading of the list older than this is stale: three of the poller's minutes.
+const SUMMARY_STALE_AFTER: chrono::TimeDelta = chrono::TimeDelta::minutes(3);
+
+/// What the list of hosts shows of a host's last overview, which the poller keeps at most a minute old: the engines
+/// and their versions, the open problems of the health checks, the last backup and the next maintenance window.
+/// Before any overview, only the engines the host was set up with.
+///
+/// `live` is `null` before any read, `false` when the last read failed (the figures are older), and `true` when it
+/// worked. `stale` says a reading that worked is old all the same: the poller reads only Ready and Degraded hosts, so
+/// a host in another state keeps the reading it had, and a poller that stopped leaves the last one.
+fn summary(host: &Host, last: Option<&records::Observation>) -> Value {
+    let overview = last.and_then(|o| o.payload.as_ref());
+    let engines: Vec<Value> = match overview.and_then(|o| o["engines"].as_array()) {
+        Some(list) => list
+            .iter()
+            .filter_map(|e| {
+                let engine = e["engine"].as_str()?;
+                Some(json!({
+                    "engine": engine,
+                    "version": e["version"].as_str(),
+                    "health": e["health"].as_str(),
+                    "instances": e["instances"].as_u64(),
+                }))
+            })
+            .collect(),
+        None => host
+            .engines
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, on)| on.as_bool() == Some(true))
+                    .map(|(engine, _)| json!({ "engine": engine, "version": null, "health": null }))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let int = |v: &Value| v.as_i64().filter(|n| *n > 0);
+    let live = last.map(|o| o.payload.is_some() && o.error.is_none());
+    let polled =
+        [records::host_state::READY, records::host_state::DEGRADED].contains(&host.state.as_str());
+    let stale = live == Some(true)
+        && last
+            .is_some_and(|o| !polled || chrono::Utc::now() - o.observed_at > SUMMARY_STALE_AFTER);
+    json!({
+        "observed_at": last.filter(|o| o.payload.is_some()).map(|o| o.observed_at),
+        "live": live,
+        "stale": stale,
+        "engines": engines,
+        "problems": overview.and_then(|o| o["monitoring"]["open"].as_u64()),
+        "backups": overview.map(|o| json!({
+            "on": o["backups"]["local"] == true || o["backups"]["s3"] == true,
+            "last": int(&o["backups"]["last"]),
+        })),
+        "next_window": overview.and_then(|o| int(&o["monitoring"]["next_window"])),
+    })
 }
 
 async fn eligible(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
@@ -405,31 +473,104 @@ async fn status(
 }
 
 #[derive(Deserialize)]
-struct PageQuery {
+struct JobsQuery {
     #[serde(default)]
     page: Option<i64>,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    action: Option<String>,
+}
+
+impl JobsQuery {
+    /// The Activity page's filter; 422 for a state or a task kind that does not exist.
+    fn filter(&self) -> Result<records::Filter, ApiError> {
+        use coolify_dbhost::jobs::JobState;
+        let states = match self.state.as_deref().filter(|s| !s.is_empty()) {
+            None => Vec::new(),
+            Some("active") => vec![JobState::Queued, JobState::Waiting, JobState::Running],
+            Some("succeeded") => vec![JobState::Succeeded],
+            Some("failed") => vec![JobState::Failed],
+            Some(_) => {
+                return Err(invalid(&[(
+                    Some("state".into()),
+                    "The state must be active, succeeded or failed.".into(),
+                )]));
+            }
+        };
+        let action = match self.action.as_deref().filter(|a| !a.is_empty()) {
+            None => None,
+            Some(a) if Action::ALL.iter().any(|known| known.as_str() == a) => Some(a.to_owned()),
+            Some(_) => {
+                return Err(invalid(&[(
+                    Some("action".into()),
+                    "There is no such kind of task.".into(),
+                )]));
+            }
+        };
+        Ok(records::Filter { states, action })
+    }
+}
+
+/// Who started each task: the user's name, or their email when they have none. A task coolify-rs started on its own
+/// has none; one whose user is gone reads "A removed user".
+async fn started_by(state: &AppState, jobs: &[records::Job]) -> Result<Vec<Value>, ApiError> {
+    let mut names: std::collections::HashMap<i64, Option<String>> =
+        std::collections::HashMap::new();
+    let mut out = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let by = match job.user_id {
+            None => None,
+            Some(id) => {
+                let name = match names.entry(id) {
+                    std::collections::hash_map::Entry::Occupied(e) => e.get().clone(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        let name = coolify_db::users::get(&state.db, id).await?.map(|u| {
+                            if u.name.trim().is_empty() {
+                                u.email
+                            } else {
+                                u.name
+                            }
+                        });
+                        e.insert(name).clone()
+                    }
+                };
+                // A member who has since left the instance still started the task.
+                Some(name.unwrap_or_else(|| "A removed user".to_owned()))
+            }
+        };
+        let mut v = serde_json::to_value(job).map_err(internal)?;
+        v["by"] = json!(by);
+        out.push(v);
+    }
+    Ok(out)
 }
 
 async fn jobs(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
     Path(uuid): Path<String>,
-    Query(q): Query<PageQuery>,
+    Query(q): Query<JobsQuery>,
 ) -> ApiResult {
     let dbhosts = hosts(&state)?;
     let row = server(&state, &ctx, &uuid).await?;
     let page = q.page.unwrap_or(1).max(1);
-    let (list, total) = records::list(dbhosts.db(), row.id, page, PER_PAGE)
+    let filter = q.filter()?;
+    let (list, total) = records::list_filtered(dbhosts.db(), row.id, &filter, page, PER_PAGE)
         .await
         .map_err(internal)?;
     for job in &list {
         dbhosts.ensure_following(job);
     }
+    let actions = records::actions(dbhosts.db(), row.id)
+        .await
+        .map_err(internal)?;
     Ok(ok(json!({
-        "jobs": list,
+        "jobs": started_by(&state, &list).await?,
         "total": total,
         "page": page,
         "per_page": PER_PAGE,
+        "actions": actions,
     }))
     .into_response())
 }
@@ -464,6 +605,115 @@ async fn job(
         .map_err(internal)?;
     let next = lines.last().map_or(after, |l| l.seq);
     Ok(ok(json!({ "job": job, "lines": lines, "next": next })).into_response())
+}
+
+/// The longest log a download holds; a task writes far less.
+const MAX_LOG_LINES: i64 = 1_000_000;
+
+/// A task's whole log as a text file: one line per entry, with its time, level and component. The lines were redacted
+/// on the host before coolify-rs copied them, so every member may read them, as on the Activity page.
+async fn job_log(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path((uuid, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let dbhosts = hosts(&state)?;
+    let row = server(&state, &ctx, &uuid).await?;
+    let not_found = || message(StatusCode::NOT_FOUND, "Task not found.");
+    if !coolify_dbhost::protocol::is_id(&id) {
+        return Err(not_found());
+    }
+    let job = records::find(dbhosts.db(), &id)
+        .await
+        .map_err(internal)?
+        .filter(|j| j.server_id == row.id)
+        .ok_or_else(not_found)?;
+    let mut text = String::new();
+    let mut after = 0;
+    loop {
+        let lines = records::lines(dbhosts.db(), &id, after, 5000)
+            .await
+            .map_err(internal)?;
+        let Some(last) = lines.last() else { break };
+        after = last.seq;
+        for l in &lines {
+            text.push_str(&format!(
+                "{}  {:<5}  {}  {}\n",
+                l.ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                l.level.as_str(),
+                l.component,
+                l.msg
+            ));
+        }
+        if i64::from(after) >= MAX_LOG_LINES {
+            break;
+        }
+    }
+    let file = format!("coolify-dbhost-{}-{}.log", job.action, &job.id[..8]);
+    let mut response = Response::builder()
+        .header(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; charset=utf-8",
+        )
+        .header(
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{file}\""),
+        )
+        .body(axum::body::Body::from(text))
+        .map_err(|_| ApiError::Internal)?;
+    response.headers_mut().insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
+}
+
+/// The largest CA certificate coolify-rs passes on; an RSA 4096 certificate is about 2 KiB.
+const MAX_CA_BYTES: usize = 64 * 1024;
+
+/// The certificate of the host's CA as a file: public material that clients verify the database servers with, so
+/// every member may download it. The host is untrusted input: only a certificate in PEM is passed on.
+async fn ca(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(uuid): Path<String>,
+) -> Result<Response, ApiError> {
+    let dbhosts = hosts(&state)?;
+    let row = server(&state, &ctx, &uuid).await?;
+    let host = host_of(dbhosts, &row).await?;
+    set_up(&host)?;
+    let answer = dbhosts
+        .read(row.id, &Request::new(new_id(), Action::Ca))
+        .await
+        .map_err(call_error)?;
+    let pem = answer["pem"]
+        .as_str()
+        .filter(|p| {
+            p.len() <= MAX_CA_BYTES
+                && p.trim_start().starts_with("-----BEGIN CERTIFICATE-----")
+                && p.trim_end().ends_with("-----END CERTIFICATE-----")
+                && p.bytes()
+                    .all(|b| b == b'\n' || b == b'\r' || (0x20..0x7f).contains(&b))
+        })
+        .ok_or_else(|| {
+            message(
+                StatusCode::BAD_GATEWAY,
+                "The server's answer is not a certificate.",
+            )
+        })?;
+    let mut response = Response::builder()
+        .header(axum::http::header::CONTENT_TYPE, "application/x-pem-file")
+        .header(
+            axum::http::header::CONTENT_DISPOSITION,
+            "attachment; filename=\"coolify-dbhost-ca.pem\"",
+        )
+        .body(axum::body::Body::from(pem.to_owned()))
+        .map_err(|_| ApiError::Internal)?;
+    response.headers_mut().insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
 }
 
 fn actor(ctx: &AuthCtx, meta: Meta) -> Actor {

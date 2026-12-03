@@ -1,0 +1,3 @@
+#!/bin/sh
+# modprobe in the SSH lab: the Docker VM's kernel has what it has.
+exit 0

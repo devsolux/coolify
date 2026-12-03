@@ -1,0 +1,7 @@
+#!/bin/sh
+# sysctl in the SSH lab: reads are real; loading a file or setting a value would change the Docker VM's kernel, so
+# it succeeds and changes nothing.
+for a in "$@"; do
+  case $a in --load* | -p* | --system | -w | *=*) exit 0 ;; esac
+done
+exec /usr/sbin/sysctl "$@"

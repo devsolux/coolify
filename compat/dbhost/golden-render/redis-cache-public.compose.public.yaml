@@ -1,0 +1,6 @@
+# Access from outside for the addresses opened in coolify-rs. TLS only; DB-GUARD in DOCKER-USER drops
+# every other address.
+services:
+  redis:
+    ports:
+      - "26380:6380"

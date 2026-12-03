@@ -1,0 +1,1 @@
+{"ram":64300,"cpus":8,"disk":640,"system":600,"mysql":18782,"pool":18432,"postgresql":13410,"shared_buffers":12860,"cache":6430,"left":25078,"redis_limit":2048,"redis_count":12,"disk_data":498,"disk_backups":0}

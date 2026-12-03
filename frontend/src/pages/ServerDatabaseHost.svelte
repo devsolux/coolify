@@ -7,6 +7,7 @@
   import { tick } from 'svelte';
   import Modal from '../components/Modal.svelte';
   import Callout from '../components/Callout.svelte';
+  import Listbox from '../components/Listbox.svelte';
   import Reicon from '../components/Reicon.svelte';
   import ServerFrame from '../components/ServerFrame.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
@@ -34,6 +35,7 @@
     taskDetail,
     taskName,
     type Job,
+    type JobsFilter,
     type JobsPage,
     type ServerStatus,
   } from '../lib/databaseHosts.svelte';
@@ -142,15 +144,74 @@
     }
   }
 
+  // The tasks shown: every one, or those of one state or kind. Only the newest read counts, so a filter changed
+  // while a read is under way never shows the older answer.
+  let filter = $state<JobsFilter>({ state: '', action: '' });
+  const filtered = $derived(filter.state !== '' || filter.action !== '');
+  /** The filter the list on the page was read with: what it says follows the answer, not a choice still loading. */
+  let shown = $state<JobsFilter>({ state: '', action: '' });
+  const shownFiltered = $derived(shown.state !== '' || shown.action !== '');
+  let jobsSeq = 0;
+  /** Reads under way: the refresh waits for them, so it never overtakes a page or filter just chosen. */
+  let jobsLoading = 0;
   async function loadJobs(n: number) {
+    const mine = ++jobsSeq;
+    const asked = { ...filter };
+    jobsLoading++;
     try {
-      list = await databaseHostsUi.jobs(uuid, n);
-      page = list.page;
+      const r = await databaseHostsUi.jobs(uuid, n, asked);
+      if (mine !== jobsSeq) return;
+      list = r;
+      shown = asked;
+      page = r.page;
       problem = null;
     } catch (e) {
-      failed(e);
+      if (mine === jobsSeq) failed(e);
+    } finally {
+      jobsLoading--;
     }
   }
+
+  const stateOptions: { value: JobsFilter['state']; label: string }[] = [
+    { value: '', label: 'All States' },
+    { value: 'active', label: 'In Progress' },
+    { value: 'succeeded', label: 'Succeeded' },
+    { value: 'failed', label: 'Failed' },
+  ];
+  const actionOptions = $derived([
+    { value: '', label: 'All Tasks' },
+    ...(list?.actions ?? []).map((a) => ({ value: a, label: taskName(a) })),
+  ]);
+
+  function refilter() {
+    loadJobs(1);
+  }
+
+  /** A filter that closes, or the Clear Filters button that goes away, leaves focus on a filter's button, never
+   * on the page itself. */
+  async function refocus(id: string) {
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) document.getElementById(`${id}-trigger`)?.focus();
+  }
+
+  async function clearFilters() {
+    filter = { state: '', action: '' };
+    // The filters stay on screen while the list reloads (the task kinds keep them), so focus goes there at once.
+    await tick();
+    document.getElementById('activity-state-trigger')?.focus();
+    await loadJobs(1);
+  }
+
+  /** What the Activity list holds, for assistive technology: one region that stays, so each change is spoken. */
+  const jobsAnnouncement = $derived(
+    !list
+      ? ''
+      : list.jobs.length === 0
+        ? shownFiltered
+          ? 'No tasks match these filters.'
+          : 'No tasks yet.'
+        : `${list.total} ${list.total === 1 ? 'task' : 'tasks'}${shownFiltered ? (list.total === 1 ? ' matches these filters' : ' match these filters') : ''}.`,
+  );
 
   // While a task changes the host (setup, recovery, an update of the agent, a removal), its state is read again until
   // the task has ended, also after its sheet was closed.
@@ -165,8 +226,9 @@
   const running = $derived(list?.jobs.some((j) => !isFinal(j.state)) ?? false);
   $effect(() => {
     if (!loaded || !activity || !running) return;
-    const n = page;
-    const timer = setInterval(() => loadJobs(n), 3000);
+    const timer = setInterval(() => {
+      if (jobsLoading === 0) loadJobs(page);
+    }, 3000);
     return () => clearInterval(timer);
   });
 
@@ -271,16 +333,45 @@
 
       {#if activity && list}
         <SettingsSection title="Activity" description="What coolify-rs did on this server in the last 14 days, newest first.">
+          {#if list.actions.length > 0 || list.jobs.length > 0 || filtered}
+            <div class="mb-3 flex flex-wrap items-end gap-3" role="group" aria-label="Filter tasks">
+              <!-- An option chosen (even the one already chosen) or Escape closes the list: focus goes back to its
+                   button. -->
+              <div
+                class="w-44"
+                role="presentation"
+                onclick={() => refocus('activity-state')}
+                onkeydown={(e) => ['Escape', 'Enter', ' '].includes(e.key) && refocus('activity-state')}
+              >
+                <Listbox id="activity-state" label="State" options={stateOptions} bind:value={filter.state} onchange={refilter} />
+              </div>
+              <div
+                class="w-56"
+                role="presentation"
+                onclick={() => refocus('activity-task')}
+                onkeydown={(e) => ['Escape', 'Enter', ' '].includes(e.key) && refocus('activity-task')}
+              >
+                <Listbox id="activity-task" label="Task" options={actionOptions} bind:value={filter.action} onchange={refilter} />
+              </div>
+              {#if filtered}
+                <button type="button" class="button" onclick={clearFilters}>Clear Filters</button>
+              {/if}
+            </div>
+          {/if}
+          <p class="sr-only" role="status">{jobsAnnouncement}</p>
           {#if list.jobs.length === 0}
-            <p class="text-[13px] text-neutral-500 dark:text-fg-dim">No tasks yet.</p>
+            <p class="text-[13px] text-neutral-600 dark:text-fg-dim" aria-hidden="true">
+              {shownFiltered ? 'No tasks match these filters.' : 'No tasks yet.'}
+            </p>
           {:else}
             <div class="relative overflow-x-auto rounded-xl border border-neutral-200 dark:border-white/[0.08]">
               <div
-                class="grid min-w-[520px] grid-cols-[minmax(0,1fr)_8rem_9rem_6rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint"
+                class="grid min-w-[660px] grid-cols-[minmax(0,1fr)_8rem_9rem_8rem_6rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-dim"
                 aria-hidden="true"
               >
                 <div>Task</div>
                 <div>State</div>
+                <div>Started By</div>
                 <div>Started</div>
                 <div>Duration</div>
               </div>
@@ -291,7 +382,7 @@
                     <button
                       type="button"
                       onclick={(e) => show(j, e)}
-                      class="grid min-h-12 w-full min-w-[520px] grid-cols-[minmax(0,1fr)_8rem_9rem_6rem] items-center px-4 py-2 text-left text-[12px] transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-coollabs dark:hover:bg-white/[0.025]"
+                      class="grid min-h-12 w-full min-w-[660px] grid-cols-[minmax(0,1fr)_8rem_9rem_8rem_6rem] items-center px-4 py-2 text-left text-[12px] transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-coollabs dark:hover:bg-white/[0.025]"
                     >
                       <span class="min-w-0">
                         <span class="block truncate text-[13px] font-medium text-black dark:text-fg">
@@ -302,6 +393,10 @@
                         {/if}
                       </span>
                       <span><span class="sr-only">State:</span> <DatabaseHostState job={j.state} /></span>
+                      <span class="min-w-0 truncate pr-3 text-neutral-600 dark:text-fg-dim" title={j.by ?? 'coolify-rs'}>
+                        <span class="sr-only">Started by</span>
+                        {j.by ?? 'coolify-rs'}
+                      </span>
                       {#if j.started_at}
                         <span class="text-neutral-600 dark:text-fg-dim" title={localDateTime(j.started_at)}>
                           <span class="sr-only">Started</span>

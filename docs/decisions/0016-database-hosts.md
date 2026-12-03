@@ -100,6 +100,10 @@ COOLIFY_DBHOST_EOF
   The agent writes a heartbeat on every change of state and at least every 15 s, so 45 s without an event means the
   connection is gone. coolify-rs then reconnects after 1 s, doubling up to 30 s. After 12 failures in a row it stops
   until someone opens the server's Activity, which starts following again.
+- Every 60 s coolify-rs reads the `overview` of each Ready or Degraded host (a read: the figures, the engines with
+  their versions and connections, the timers and the containers) and stores it. A host it cannot reach becomes
+  Degraded; one that answers again becomes Ready. The hosts list and the Overview show this reading.
+- The `ca` read answers the host's CA certificate, which is public material, so every member may download it.
 
 The request and answer:
 

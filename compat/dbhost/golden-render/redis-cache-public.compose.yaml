@@ -1,0 +1,59 @@
+# Redis of project sessions, written by coolify-dbhost. Change it in coolify-rs, not here.
+# Containers on this server use redis-sessions:6379 (or 6380 with TLS) on the network "databases". No port is published
+# unless outside access was opened for certain addresses (compose.public.yaml, TLS only).
+name: redis-sessions
+
+services:
+  redis:
+    image: redis:8-alpine
+    container_name: redis-sessions
+    hostname: redis-sessions
+    restart: unless-stopped
+    user: "999:999"
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    # Without swap: a Redis that outgrows its limit must be noticed, not slowed down.
+    mem_limit: 128m
+    memswap_limit: 128m
+    oom_score_adj: -500
+    stop_grace_period: 2m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /data/redis/sessions/data:/data
+      - /data/redis/sessions/conf/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - /data/redis/sessions/tls:/tls:ro
+    expose:
+      - "6379"
+      - "6380"
+    networks:
+      databases:
+        aliases:
+          - redis-sessions
+    sysctls:
+      net.core.somaxconn: 1024
+    # An unauthenticated PING answers NOAUTH: the server is up and accepts commands. No password lives in the container.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 6379 PING 2>&1 | grep -qE '^(PONG|NOAUTH)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5m
+      start_interval: 2s
+    labels:
+      - coolify-dbhost.managed=true
+      - coolify-dbhost.engine=redis
+      - coolify-dbhost.project=sessions
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  databases:
+    name: databases
+    external: true

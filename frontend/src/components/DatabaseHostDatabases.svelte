@@ -4,7 +4,8 @@
   // belongs to. Owners and admins create projects, read the connection details (audited, never cached), run the
   // test suite, give a project a new password and delete it; a project's Redis gets its own memory limit and outside
   // access. A MySQL or PostgreSQL database exports to a file to download, and imports a dump after a safety copy. A
-  // delete keeps a safety copy of whatever goes. Every value is the agent's.
+  // delete keeps a safety copy of whatever goes. Every member downloads the CA certificate that clients verify the
+  // server with. Every value is the agent's.
   import Callout from './Callout.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Dropdown from './Dropdown.svelte';
@@ -25,8 +26,10 @@
   import { focusAfterUpdate } from '../lib/focus';
   import { link } from '../lib/router.svelte';
   import {
+    caHref,
     containerStateView,
     databaseHostsUi,
+    downloadFile,
     engineTitle,
     sentence,
     sizeText,
@@ -88,6 +91,20 @@
   let job = $state<Job | null>(null);
   let jobDone = $state('');
   let actionProblem = $state<{ title: string; message: string } | null>(null);
+
+  let fetchingCa = $state(false);
+  async function downloadCa() {
+    if (fetchingCa) return;
+    actionProblem = null;
+    fetchingCa = true;
+    try {
+      await downloadFile(caHref(uuid), 'coolify-dbhost-ca.pem');
+    } catch (err) {
+      actionProblem = { title: 'The CA certificate could not be downloaded', message: err instanceof Error ? err.message : String(err) };
+    } finally {
+      fetchingCa = false;
+    }
+  }
   const busy = $derived(!!job || starting);
 
   function remember(e: Event) {
@@ -399,6 +416,15 @@
         <button type="button" class="button" onclick={() => (all = !all)}>
           {all ? 'Show Projects Only' : 'Show All Databases'}
         </button>
+        {#if d.available.length && read?.live}
+          <!-- Every member may: clients need the CA to verify the server, and it is public material. The server is
+               asked for it, so the button needs the server reachable. -->
+          <!-- aria-disabled, not disabled, while it downloads: a disabled button would drop the focus. -->
+          <button type="button" class="button aria-disabled:cursor-default aria-disabled:opacity-60" aria-disabled={fetchingCa} onclick={downloadCa}>
+            <Reicon name="download" class="size-3.5" />
+            {fetchingCa ? 'Downloading…' : 'Download CA Certificate'}
+          </button>
+        {/if}
         {#if can}
           <button type="button" class="button button-highlighted" disabled={busy || d.available.length === 0} onclick={openNew}>
             <Reicon name="plus" class="size-3.5" />

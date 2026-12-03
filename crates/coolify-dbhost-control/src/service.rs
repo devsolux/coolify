@@ -39,6 +39,9 @@ const COMPONENT: &str = "agent";
 
 pub const STOPPED_UNFINISHED: &str = "The task stopped without finishing.";
 
+/// The observation the poller keeps fresh, and the Overview page reads.
+pub const OVERVIEW: &str = "overview";
+
 /// Why a host whose agent is not a build of this coolify-rs refuses everything but its tasks, an update and a removal.
 pub const AGENT_MISMATCH: &str = "The agent on this server is not the build this coolify-rs ships. Update it with Update Agent on the Overview.";
 
@@ -55,6 +58,8 @@ pub struct Timing {
     /// While a task may change SSH or the firewall, coolify-rs connects again this often, so the host's lockout
     /// guard sees that it still can.
     pub ping: Duration,
+    /// How often the poller reads the overview of every host that is set up.
+    pub poll: Duration,
 }
 
 impl Default for Timing {
@@ -65,6 +70,7 @@ impl Default for Timing {
             max_backoff: Duration::from_secs(30),
             max_failures: 12,
             ping: Duration::from_secs(20),
+            poll: Duration::from_secs(60),
         }
     }
 }
@@ -157,6 +163,7 @@ fn op(action: Action) -> &'static str {
         Action::Capacity => "dbhost.capacity",
         Action::Firewall => "dbhost.firewall",
         Action::Overview => "dbhost.overview",
+        Action::Ca => "dbhost.ca",
         Action::Preflight => "dbhost.preflight",
         Action::Databases => "dbhost.databases",
         Action::DatabaseShow => "dbhost.database_show",
@@ -917,6 +924,43 @@ impl DbHosts {
                 drop(hold);
             });
         }
+    }
+
+    /// Reads the overview of every host that is set up, all at once, and keeps it as the host's observation: the
+    /// list of hosts and the pages show a read at most a minute old, and a host coolify-rs cannot reach becomes
+    /// degraded without anyone opening its page. Deletes the tasks past their retention too. Returns how many hosts
+    /// it read.
+    pub async fn poll_once(&self) -> Result<usize, sqlx::Error> {
+        records::delete_expired(self.db(), Utc::now()).await?;
+        let hosts =
+            records::hosts_in(self.db(), &[host_state::READY, host_state::DEGRADED]).await?;
+        let mut reads = tokio::task::JoinSet::new();
+        for host in &hosts {
+            let me = self.clone();
+            let server_id = host.server_id;
+            reads.spawn(async move {
+                let request = Request::new(new_id(), Action::Overview);
+                if let Err(e) = me.observe(server_id, OVERVIEW, &request).await {
+                    tracing::debug!(target: "dbhost", server_id, error = %e, "the overview could not be read");
+                }
+            });
+        }
+        while reads.join_next().await.is_some() {}
+        Ok(hosts.len())
+    }
+
+    /// Starts the poller: [`DbHosts::poll_once`] every [`Timing::poll`], for as long as coolify-rs runs. It is not one
+    /// of Coolify's scheduled jobs, so upstream's scheduler tables get no rows.
+    pub fn spawn_poller(&self) -> tokio::task::JoinHandle<()> {
+        let hosts = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(hosts.0.timing.poll).await;
+                if let Err(e) = hosts.poll_once().await {
+                    tracing::warn!(target: "dbhost", error = %e, "database hosts: the poller could not read the hosts");
+                }
+            }
+        })
     }
 
     /// After a start: follows every task that had not ended, and deletes the ones past their retention.

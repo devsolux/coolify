@@ -52,6 +52,8 @@ pub enum Action {
     Firewall,
     /// The host at a glance.
     Overview,
+    /// The certificate of the host's CA, which clients verify the servers with. Public material.
+    Ca,
     /// Writes the settings and runs the components they touch.
     SettingsSet,
     /// Runs one setup component again.
@@ -148,6 +150,7 @@ impl Action {
         Action::Capacity,
         Action::Firewall,
         Action::Overview,
+        Action::Ca,
         Action::SettingsSet,
         Action::Module,
         Action::FirewallAllow,
@@ -194,6 +197,7 @@ impl Action {
             | Action::Capacity
             | Action::Firewall
             | Action::Overview
+            | Action::Ca
             | Action::Databases
             | Action::DatabaseShow
             | Action::Backups
@@ -245,6 +249,7 @@ impl Action {
             Action::Capacity => "capacity",
             Action::Firewall => "firewall",
             Action::Overview => "overview",
+            Action::Ca => "ca",
             Action::SettingsSet => "settings_set",
             Action::Module => "module",
             Action::FirewallAllow => "firewall_allow",
@@ -378,6 +383,21 @@ pub enum ErrorCode {
     AgentMismatch,
     /// The action ran and failed.
     Failed,
+}
+
+impl ErrorCode {
+    /// The code as it travels.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::Invalid => "invalid",
+            ErrorCode::Conflict => "conflict",
+            ErrorCode::NotFound => "not_found",
+            ErrorCode::Refused => "refused",
+            ErrorCode::Busy => "busy",
+            ErrorCode::AgentMismatch => "agent_mismatch",
+            ErrorCode::Failed => "failed",
+        }
+    }
 }
 
 impl AgentError {

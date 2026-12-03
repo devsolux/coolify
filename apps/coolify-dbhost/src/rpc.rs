@@ -134,6 +134,7 @@ impl Agent<'_> {
             Action::Capacity => crate::ops::read_capacity(self.host).map(Answer::data),
             Action::Firewall => crate::ops::read_firewall(self.host).map(Answer::data),
             Action::Overview => crate::ops::read_overview(self.host).map(Answer::data),
+            Action::Ca => crate::ops::read_ca(self.host).map(Answer::data),
             Action::Databases => crate::ops::read_databases(self.host, r).map(Answer::data),
             Action::DatabaseShow => crate::ops::read_database_show(self.host, r).map(Answer::data),
             Action::Backups => crate::ops::read_backups(self.host).map(Answer::data),

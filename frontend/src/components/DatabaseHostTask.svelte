@@ -1,12 +1,15 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): one task on a database host, followed live. coolify-rs copies the server's log
   // into its database as the task runs; this asks every second for the lines it has not shown yet, until the
-  // task has ended. Only the state is announced to screen readers, not every log line.
+  // task has ended. Only the state is announced to screen readers, not every log line. The log copies to the
+  // clipboard as shown, and downloads whole as a text file.
   import Reicon from './Reicon.svelte';
   import DatabaseHostState from './DatabaseHostState.svelte';
   import { ApiError } from '../lib/api';
+  import { copyTextToClipboard } from '../lib/clipboard';
   import { duration } from '../lib/format';
-  import { databaseHostsUi, isFinal, taskName, type Job, type Level, type Line } from '../lib/databaseHosts.svelte';
+  import { notify } from '../lib/toast.svelte';
+  import { databaseHostsUi, downloadFile, isFinal, jobLogHref, taskName, type Job, type Level, type Line } from '../lib/databaseHosts.svelte';
 
   let {
     server,
@@ -111,6 +114,33 @@
     warn: { icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400', word: 'Warning' },
     error: { icon: 'alert-circle', tone: 'text-red-600 dark:text-red-400', word: 'Error' },
   };
+  // The same lines as the download: time, level, part, message.
+  const asText = (ls: Line[]) =>
+    ls.map((l) => `${l.ts.replace(/\.\d+/, '')}  ${l.level.padEnd(5)}  ${l.component}  ${l.msg}`).join('\n') + '\n';
+
+  async function copyLog() {
+    try {
+      await copyTextToClipboard(asText(lines));
+      notify.ok(lines.length === 1 ? 'Copied 1 line of the log' : `Copied ${lines.length} lines of the log`);
+    } catch {
+      notify.error('The clipboard is not available', 'Download the log instead.');
+    }
+  }
+
+  /** The whole log, as the server keeps it; a failure says why in a toast. The name is the one the server gives. */
+  let downloading = $state(false);
+  async function downloadLog() {
+    if (downloading) return;
+    downloading = true;
+    try {
+      await downloadFile(jobLogHref(server, id), `coolify-dbhost-${job?.action ?? 'task'}-${id.slice(0, 8)}.log`);
+    } catch (e) {
+      notify.error('The log could not be downloaded', e instanceof Error ? e.message : String(e));
+    } finally {
+      downloading = false;
+    }
+  }
+
   const time = (ts: string) =>
     new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 </script>
@@ -178,5 +208,17 @@
         </ol>
       {/if}
     </div>
+    {#if lines.length > 0}
+      <div class="flex flex-wrap justify-end gap-2">
+        <button type="button" class="button" onclick={copyLog}>
+          <Reicon name="copy" class="size-3.5" />
+          Copy Log
+        </button>
+        <button type="button" class="button aria-disabled:cursor-default aria-disabled:opacity-60" aria-disabled={downloading} onclick={downloadLog}>
+          <Reicon name="download" class="size-3.5" />
+          {downloading ? 'Downloading…' : 'Download Log'}
+        </button>
+      </div>
+    {/if}
   </div>
 {/if}

@@ -1,0 +1,19 @@
+#!/bin/bash
+# systemd-run in the SSH lab: the command runs in the background in a session of its own, as a transient unit would.
+# --unit=NAME records it for systemctl is-active and stop; --on-active=SECONDS waits first (the lockout timer).
+set -u
+unit='' delay=0
+while (($#)); do
+  case $1 in
+    --unit=*) unit=${1#--unit=} ;;
+    --on-active=*) delay=${1#--on-active=} ;;
+    -p | --property | -E | --setenv) shift ;;
+    -*) ;;
+    *) break ;;
+  esac
+  shift
+done
+mkdir -p /run/lab-units
+setsid bash -c 'sleep "$1"; shift; exec "$@"' lab "$delay" "$@" </dev/null >/dev/null 2>&1 &
+if [[ -n $unit ]]; then echo $! >"/run/lab-units/${unit%.service}.pid"; fi
+exit 0

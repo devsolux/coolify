@@ -7,9 +7,17 @@
   import Callout from '../components/Callout.svelte';
   import DatabaseHostState from '../components/DatabaseHostState.svelte';
   import { ApiError } from '../lib/api';
-  import { monthDayYear } from '../lib/format';
+  import { diffForHumans } from '../lib/format';
   import { link, router } from '../lib/router.svelte';
-  import { databaseHostsUi, hostNav, type Host } from '../lib/databaseHosts.svelte';
+  import {
+    databaseHostsUi,
+    engineTitle,
+    hostNav,
+    shortTime,
+    shortVersion,
+    type Host,
+    type HostSummary,
+  } from '../lib/databaseHosts.svelte';
 
   let hosts = $state<Host[] | null>(null);
   let admin = $state(false);
@@ -33,8 +41,60 @@
 
   $effect(() => {
     load();
+    // coolify-rs reads each host every minute; the list follows without a reload. A failed refresh keeps the list.
+    const timer = setInterval(async () => {
+      if (document.hidden || problem) return;
+      try {
+        const r = await databaseHostsUi.list();
+        hosts = r.hosts;
+        admin = r.admin;
+      } catch {
+        /* the next minute tries again */
+      }
+    }, 60_000);
+    return () => clearInterval(timer);
   });
 
+  const iso = (unix: number) => new Date(unix * 1000).toISOString();
+
+  /** The engines and their versions: "MySQL 8.4.7", "PostgreSQL 18.1", "3 Redis". */
+  function engines(s: HostSummary | undefined): string {
+    const list = (s?.engines ?? []).map((e) =>
+      e.engine === 'redis'
+        ? `${e.instances ?? 0} Redis`
+        : [engineTitle(e.engine), shortVersion(e.version)].filter(Boolean).join(' '),
+    );
+    return list.length ? list.join(', ') : 'None yet';
+  }
+
+  /** How the host reads beside its state, in words with an icon: never by color alone. Nothing before the first
+   * read; a failed read claims nothing about health; an old reading says how old it is. */
+  function health(s: HostSummary | undefined): { text: string; warn: boolean } | null {
+    if (!s || s.live == null) return null;
+    const age = s.observed_at ? diffForHumans(s.observed_at) : '';
+    if (!s.live) return { text: age ? `Not reachable · as of ${age}` : 'Not reachable', warn: true };
+    const asOf = s.stale && age ? ` · as of ${age}` : '';
+    if (s.problems == null) return asOf ? { text: `As of ${age}`, warn: false } : null;
+    if (s.problems === 0) return { text: `No open problems${asOf}`, warn: false };
+    return { text: `${s.problems} open ${s.problems === 1 ? 'problem' : 'problems'}${asOf}`, warn: true };
+  }
+
+  /** The last backup; backups off and no backup yet are the risky states, so they warn. */
+  function lastBackup(s: HostSummary | undefined): { text: string; compact: string; warn: boolean } {
+    if (!s?.backups) return { text: '—', compact: '', warn: false };
+    if (!s.backups.on) return { text: 'Backups off', compact: 'Backups off', warn: true };
+    if (!s.backups.last) return { text: 'Never', compact: 'No backup yet', warn: true };
+    const ago = diffForHumans(iso(s.backups.last));
+    return { text: ago, compact: `Last backup ${ago}`, warn: false };
+  }
+
+  function nextWindow(s: HostSummary | undefined): string {
+    return s?.next_window ? shortTime(new Date(s.next_window * 1000)) : '—';
+  }
+
+  /** One column on phones, the state beside the name from `sm`, all five columns from `xl`, where they fit. */
+  const columns = 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_11rem] xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_12rem_8.5rem_9rem]';
+  const warnTone = 'text-warning-700 dark:text-warning-400';
   const glyph = 'resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500';
 </script>
 
@@ -83,32 +143,73 @@
       contents={admin ? newHost : undefined}
     />
   {:else}
-    <div class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
+    <div class="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
       <div
-        class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_8rem_9.5rem] md:gap-x-0 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint"
+        class="grid gap-x-4 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 {columns} dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-dim"
         aria-hidden="true"
       >
         <div>Server</div>
-        <div class="hidden md:block">Added</div>
-        <div>State</div>
+        <div class="hidden xl:block">Engines</div>
+        <div class="hidden sm:block">State</div>
+        <div class="hidden xl:block">Last Backup</div>
+        <div class="hidden xl:block">Next Maintenance</div>
       </div>
-      {#each hosts as h (h.uuid)}
-        <a
-          href="/server/{h.server.uuid}/database-host"
-          use:link
-          class="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_8rem_9.5rem] md:gap-x-0 dark:border-white/[0.07] dark:hover:bg-white/[0.025]"
-        >
-          <div class="flex min-w-0 items-center gap-3">
-            <div class={glyph}><Reicon name="database" class="size-4" /></div>
-            <div class="min-w-0">
-              <p class="truncate text-[13px] font-semibold text-black dark:text-fg" title={h.server.name ?? h.server.uuid}>{h.server.name ?? h.server.uuid}</p>
-              <p class="truncate text-[11px] text-neutral-500 dark:text-fg-faint" title={h.server.ip ?? undefined}>{h.server.ip ?? ''}</p>
-            </div>
-          </div>
-          <div class="hidden text-[12px] text-neutral-600 md:block dark:text-fg-dim">{monthDayYear(h.created_at)}</div>
-          <div><DatabaseHostState host={h.state} /></div>
-        </a>
-      {/each}
+      <ul aria-label="Database hosts">
+        {#each hosts as h (h.uuid)}
+          {@const s = h.summary}
+          {@const hl = health(s)}
+          {@const b = lastBackup(s)}
+          <li class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
+            <a
+              href="/server/{h.server.uuid}/database-host"
+              use:link
+              class="grid min-h-14 items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-[12px] transition-colors hover:bg-neutral-50 hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-coollabs {columns} dark:hover:bg-white/[0.025]"
+            >
+              <div class="flex min-w-0 items-center gap-3">
+                <div class={glyph}><Reicon name="database" class="size-4" /></div>
+                <div class="min-w-0">
+                  <p class="truncate text-[13px] font-semibold text-black dark:text-fg" title={h.server.name ?? h.server.uuid}>{h.server.name ?? h.server.uuid}</p>
+                  <p class="truncate text-[12px] text-neutral-600 dark:text-fg-dim" title={h.server.ip ?? undefined}>{h.server.ip ?? ''}</p>
+                  <!-- At compact widths the other columns read as lines under the name. -->
+                  <p class="truncate text-[12px] text-neutral-600 xl:hidden dark:text-fg-dim">{engines(s)}</p>
+                  {#if b.compact}
+                    <p class="flex min-w-0 items-center gap-1 text-[12px] text-neutral-600 xl:hidden dark:text-fg-dim">
+                      {#if b.warn}<Reicon name="alert-triangle" class="size-3 shrink-0 {warnTone}" />{/if}
+                      <span class="min-w-0 truncate">{b.compact}</span>
+                    </p>
+                  {/if}
+                </div>
+              </div>
+              <div class="hidden min-w-0 pr-3 xl:block">
+                <span class="sr-only">Engines: </span>
+                <span class="line-clamp-2 tabular-nums text-neutral-700 dark:text-fg">{engines(s)}</span>
+              </div>
+              <!-- On phones under the name, lined up with its text; from `sm` a column of its own. -->
+              <div class="min-w-0 pl-11 sm:pl-0">
+                <span class="sr-only">State: </span>
+                <DatabaseHostState host={h.state} />
+                {#if hl}
+                  <p class="mt-0.5 flex items-center gap-1 text-[12px] {hl.warn ? 'text-neutral-700 dark:text-fg' : 'text-neutral-600 dark:text-fg-dim'}">
+                    {#if hl.warn}<Reicon name="alert-triangle" class="size-3 shrink-0 {warnTone}" />{/if}
+                    {hl.text}
+                  </p>
+                {/if}
+              </div>
+              <div class="hidden xl:block">
+                <span class="sr-only">Last backup: </span>
+                <span class="flex items-center gap-1 tabular-nums text-neutral-700 dark:text-fg">
+                  {#if b.warn}<Reicon name="alert-triangle" class="size-3 shrink-0 {warnTone}" />{/if}
+                  {b.text}
+                </span>
+              </div>
+              <div class="hidden xl:block">
+                <span class="sr-only">Next maintenance window: </span>
+                <span class="tabular-nums text-neutral-700 dark:text-fg">{nextWindow(s)}</span>
+              </div>
+            </a>
+          </li>
+        {/each}
+      </ul>
     </div>
   {/if}
 </div>

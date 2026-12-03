@@ -1,7 +1,8 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the Restore page of a database host, in five steps. What: a database, a Redis, every
   // MySQL database, the whole PostgreSQL server, or everything, as the server lists them for the backup. From: a
-  // backup (the newest at first), or a point in time within the restorable period. Into: in place, or a copy with a
+  // backup (the newest at first), or a point in time within the restorable period, picked on its timeline or typed to
+  // the second. Into: in place, or a copy with a
   // new name; every MySQL database may bring the projects' accounts back. Review: the server says what is replaced,
   // the safety copy, how long it may take and how to undo it. Confirm: the typed name and the password. The activity
   // sheet then follows the restore and offers "Restore Safety Copy" when it ends. The page starts at the first step it
@@ -11,6 +12,7 @@
   import Checkbox from './Checkbox.svelte';
   import Empty from './Empty.svelte';
   import Reicon from './Reicon.svelte';
+  import DatabaseHostTimePicker from './DatabaseHostTimePicker.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import DatabaseHostTaskSheet from './DatabaseHostTaskSheet.svelte';
   import { ApiError } from '../lib/api';
@@ -484,6 +486,7 @@
           </label>
           {#if how === 'time'}
             <div class="ml-7 flex flex-col gap-2">
+              <DatabaseHostTimePicker {windows} value={when} onpick={(t) => (until = t)} />
               <label for="restore-until" class="text-[12px] font-medium text-neutral-700 dark:text-fg-dim">Point in time (your time zone)</label>
               <input
                 id="restore-until"
@@ -494,7 +497,7 @@
                 min={toLocalInput(earliest) || undefined}
                 max={toLocalInput(latest) || undefined}
                 oninput={(e) => (until = toUtcText(e.currentTarget.value))}
-                aria-describedby="restore-until-help"
+                aria-describedby="restore-until-help restore-until-gap"
               />
               <p id="restore-until-help" class="text-[12px] text-neutral-600 dark:text-fg-dim">
                 {#if when}<span class="font-mono">{when} UTC</span>. {/if}Restorable:

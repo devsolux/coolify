@@ -1,0 +1,72 @@
+#!/bin/bash
+# systemctl in the SSH lab, where no systemd runs. It does what the agent relies on:
+#   start, restart, reload…  docker.service restarts dockerd; ssh.service reloads sshd; any other service with a unit
+#                            file runs its ExecStart= (in the foreground for Type=oneshot, else in the background);
+#                            timers are only armed, and never fire
+#   stop UNIT[.timer]        ends what systemd-run --unit=UNIT started (a job, the lockout timer)
+#   is-active UNIT           for what systemd-run --unit=UNIT started: whether it still runs; any other unit is active
+#   is-enabled               enabled
+# fail2ban, earlyoom, journald and the transparent huge pages unit are left alone: they would act on the Docker VM, or
+# need systemd. Everything else succeeds and changes nothing (show and list-unit-files print nothing).
+set -u
+units=/run/lab-units
+quiet=false block=true args=()
+for a in "$@"; do
+  case $a in
+    --quiet | -q) quiet=true ;;
+    --no-block) block=false ;;
+    --*) ;;
+    *) args+=("$a") ;;
+  esac
+done
+cmd=${args[0]:-}
+name() { local u=${1%.service}; printf '%s' "${u%.timer}"; }
+unit_file() {
+  local d
+  for d in /etc/systemd/system /usr/lib/systemd/system /lib/systemd/system; do
+    if [[ -f $d/$(name "$1").service ]]; then printf '%s' "$d/$(name "$1").service"; return 0; fi
+  done
+  return 1
+}
+case $cmd in
+  start | restart | reload | reload-or-restart | try-restart | reload-or-try-restart)
+    for u in "${args[@]:1}"; do
+      # Starting a timer arms it; its service runs when the timer fires, which it never does in the lab.
+      case $u in *.timer | *.socket | *.path | *.target) continue ;; esac
+      case $(name "$u") in
+        docker) /usr/local/lib/lab/dockerd-restart || exit 1 ;;
+        ssh | sshd) kill -HUP "$(cat /run/sshd.pid)" ;;
+        fail2ban | earlyoom | systemd-journald | chrony | unattended-upgrades | coolify-dbhost-thp) ;;
+        *)
+          file=$(unit_file "$u") || continue
+          line=$(sed -n 's/^ExecStart=[-@]\{0,1\}//p' "$file" | head -n 1)
+          [[ -n $line ]] || continue
+          if $block && grep -qx 'Type=oneshot' "$file"; then
+            bash -c "$line" || exit 1
+          else
+            setsid bash -c "$line" </dev/null >/dev/null 2>&1 &
+          fi
+          ;;
+      esac
+    done
+    ;;
+  stop | kill)
+    for u in "${args[@]:1}"; do
+      f="$units/$(name "$u").pid"
+      if [[ -f $f ]]; then
+        kill -- "-$(cat "$f")" 2>/dev/null || kill "$(cat "$f")" 2>/dev/null || :
+        rm -f "$f"
+      fi
+    done
+    ;;
+  is-active)
+    f="$units/$(name "${args[1]:-}").pid"
+    if [[ -f $f ]] && ! kill -0 "$(cat "$f")" 2>/dev/null; then
+      $quiet || echo inactive
+      exit 3
+    fi
+    $quiet || echo active
+    ;;
+  is-enabled) $quiet || echo enabled ;;
+esac
+exit 0

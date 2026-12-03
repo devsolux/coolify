@@ -2,7 +2,8 @@
   // coolify-rs's own (ADR 0016): the Overview of a database host. What needs attention comes first (a rollback of
   // the lockout guard, problems the health checks found, a restart that waits for the maintenance window, health
   // checks that are not set up, a server restart, backups off, a backup key without a copy, figures that are not
-  // live), then the recovery timeline, the server's figures, the health checks, the capacity plan and the port guard.
+  // live), then the recovery timeline, the server's figures, its engines, the health checks, the schedule of its
+  // timers, the capacity plan, the port guard and its containers.
   // Every figure is the agent's; when the server cannot be reached the page shows the last reading and says how old
   // it is. Apply Now, Set Up Health Checks and Send Test Alert start tasks; their sheet follows them.
   import Callout from './Callout.svelte';
@@ -18,15 +19,22 @@
   import { link } from '../lib/router.svelte';
   import {
     KEY_NOTICE,
+    containerStateView,
     databaseHostsUi,
+    dockerStateView,
+    engineTitle,
     localDateTime,
+    shortVersion,
+    timerTitle,
     sentence,
     uptime,
     type BackupsData,
     type Job,
     type Observed,
     type OverviewData,
+    type EngineStatus,
     type PitrData,
+    type TimerStatus,
     type WaitingRestart,
     type WatchdogData,
   } from '../lib/databaseHosts.svelte';
@@ -197,6 +205,39 @@
     return `There is no maintenance window on this server yet, so ${now}.`;
   });
   const base = $derived(`/server/${encodeURIComponent(uuid)}/database-host`);
+
+  /** An engine's health in words: Redis counts its healthy instances. */
+  function engineHealth(e: EngineStatus) {
+    if (e.engine !== 'redis') return containerStateView(e.health ?? 'missing');
+    const all = e.instances ?? 0;
+    const ok = e.healthy ?? 0;
+    if (all === 0) return { ...containerStateView('off'), label: 'None yet' };
+    if (ok === all) return { ...containerStateView('healthy'), label: all === 1 ? 'Healthy' : `All ${all} healthy` };
+    return { ...containerStateView('unhealthy'), label: `${all - ok} of ${all} not healthy` };
+  }
+
+  const connectionsText = (e: EngineStatus) =>
+    e.connections != null && e.max_connections != null
+      ? `${e.connections} of ${e.max_connections}`
+      : e.connections != null
+        ? String(e.connections)
+        : '—';
+
+  /** A timer's state: on and waiting, on but stopped (it will not fire), or off. Never by color alone. */
+  const timerView = (t: TimerStatus) =>
+    t.enabled && t.active
+      ? { label: 'On', icon: 'check-circle', tone: 'text-emerald-600 dark:text-emerald-400' }
+      : t.enabled
+        ? { label: 'Stopped', icon: 'alert-triangle', tone: 'text-warning-700 dark:text-warning-400' }
+        : { label: 'Off', icon: 'stop', tone: 'text-neutral-500 dark:text-fg-dim' };
+
+  /** How the last run ended, when it did not succeed: systemd's result in words. */
+  const failedRun = (t: TimerStatus) =>
+    t.last && t.result && t.result !== 'success'
+      ? ({ 'exit-code': 'failed', timeout: 'timed out', signal: 'was stopped', 'core-dump': 'crashed' } as Record<string, string>)[
+          t.result
+        ] ?? `ended with ${t.result}`
+      : '';
   const percent = (part: number | null, whole: number | null) =>
     part != null && whole ? Math.round((part / whole) * 100) : null;
   const memoryUsed = $derived(
@@ -390,6 +431,55 @@
       {/if}
     </SettingsSection>
 
+    {#if d.engines}
+      <SettingsSection title="Engines" description="The database servers on this host, with their health and connections.">
+        {#if d.engines.length === 0}
+          <p class="text-[13px] text-neutral-600 dark:text-fg-dim">
+            No engine is on yet.
+            {#if read.admin}<a href="{base}/settings" use:link class="underline">Turn one on in Settings</a>.{:else}An owner or admin turns one on in Settings.{/if}
+          </p>
+        {:else}
+          <ul class="flex flex-col divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-white/[0.07] dark:border-white/[0.08]" aria-label="Engines">
+            {#each d.engines as e (e.engine)}
+              {@const h = engineHealth(e)}
+              <li class="grid grid-cols-1 gap-x-4 gap-y-1 px-4 py-3 text-[13px] sm:grid-cols-[minmax(0,1fr)_10rem_10rem] sm:items-center">
+                <div class="min-w-0">
+                  <p class="font-semibold text-black dark:text-fg">{engineTitle(e.engine)}</p>
+                  <p class="truncate text-[12px] text-neutral-600 dark:text-fg-dim" title={e.version ?? undefined}>
+                    {#if e.engine === 'redis'}
+                      {#if e.instances}
+                        {e.instances} {e.instances === 1 ? 'instance' : 'instances'}, one per project
+                      {:else}
+                        One instance for each project that asks for one
+                      {/if}
+                    {:else if e.version}
+                      Version {shortVersion(e.version)}
+                    {:else if e.health === 'healthy'}
+                      The version could not be read
+                    {:else}
+                      Version unknown while it is not healthy
+                    {/if}
+                  </p>
+                </div>
+                <p class="flex items-center gap-1.5 text-neutral-700 dark:text-fg">
+                  <Reicon name={h.icon} class="size-3.5 shrink-0 {h.tone}" />
+                  <span><span class="sr-only">Health: </span>{h.label}</span>
+                </p>
+                {#if e.engine !== 'redis'}
+                  <p class="text-neutral-700 tabular-nums dark:text-fg">
+                    <span class="text-[12px] text-neutral-600 dark:text-fg-dim">Connections</span>
+                    <span class="block">{connectionsText(e)}</span>
+                  </p>
+                {:else}
+                  <span class="hidden sm:block"></span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </SettingsSection>
+    {/if}
+
     <div id="dbh-health" tabindex="-1" class="scroll-mt-28 outline-none">
       <SettingsSection
         title="Health Checks"
@@ -505,6 +595,53 @@
       </SettingsSection>
     </div>
 
+    {#if d.timers !== undefined}
+      <SettingsSection title="Schedule" description="The timers on the server that run backups, checks and the maintenance window.">
+        {#if d.timers === null || d.timers.length === 0}
+          <p class="flex items-center gap-1.5 text-[13px] text-neutral-700 dark:text-fg">
+            <Reicon name="alert-triangle" class="size-3.5 shrink-0 text-warning-700 dark:text-warning-400" />
+            systemd did not answer, so the timers could not be read.
+          </p>
+        {:else}
+        <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-white/[0.08]">
+          <table class="w-full min-w-[560px] text-left text-[12px]">
+            <thead class="border-b border-neutral-200 bg-neutral-50 dark:border-white/[0.08] dark:bg-white/[0.05]">
+              <tr>
+                <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">Timer</th>
+                <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">State</th>
+                <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">Next Run</th>
+                <th scope="col" class="px-4! py-2.5! font-medium text-neutral-600! dark:text-fg-dim!">Last Run</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each d.timers as t (t.unit)}
+                {@const v = timerView(t)}
+                {@const failed = failedRun(t)}
+                <tr class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
+                  <th scope="row" class="px-4! py-2.5! text-[13px] font-medium text-black! dark:text-fg!">{timerTitle(t.unit)}</th>
+                  <td class="px-4! py-2.5!">
+                    <span class="flex items-center gap-1.5 text-neutral-700 dark:text-fg"><Reicon name={v.icon} class="size-3.5 shrink-0 {v.tone}" />{v.label}</span>
+                  </td>
+                  <td class="px-4! py-2.5! text-neutral-700 tabular-nums dark:text-fg">{when(t.next) || 'Not scheduled'}</td>
+                  <td class="px-4! py-2.5! text-neutral-700 dark:text-fg">
+                    {ago(t.last)}
+                    {#if t.last}<span class="block text-[11px] tabular-nums text-neutral-600 dark:text-fg-dim">{when(t.last)}</span>{/if}
+                    {#if failed}
+                      <span class="mt-0.5 flex items-center gap-1 text-warning-700 dark:text-warning-400">
+                        <Reicon name="alert-triangle" class="size-3 shrink-0" />
+                        It {failed}
+                      </span>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {/if}
+      </SettingsSection>
+    {/if}
+
     <SettingsSection title="Capacity Plan" description="How the memory and disk of this server are shared out with the current settings.">
       <DatabaseHostCapacity capacity={d.capacity} />
     </SettingsSection>
@@ -530,6 +667,39 @@
         </ul>
       {/if}
     </SettingsSection>
+
+    {#if d.containers !== undefined}
+      <SettingsSection title="Containers" description="The containers coolify-rs runs on this server, as Docker lists them.">
+        {#if d.containers === null}
+          <p class="flex items-center gap-1.5 text-[13px] text-warning-700 dark:text-warning-400">
+            <Reicon name="alert-triangle" class="size-3.5 shrink-0" />
+            Docker did not answer, so the containers could not be listed.
+          </p>
+        {:else if d.containers.length === 0}
+          <p class="text-[13px] text-neutral-600 dark:text-fg-dim">No containers yet.</p>
+        {:else}
+          <ul class="flex flex-col divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-white/[0.07] dark:border-white/[0.08]" aria-label="Containers">
+            {#each d.containers as c (c.name)}
+              {@const v = dockerStateView(c)}
+              <li class="grid grid-cols-1 gap-x-4 gap-y-1 px-4 py-2.5 text-[12px] sm:grid-cols-[minmax(0,1fr)_12rem_minmax(0,1fr)] sm:items-center">
+                <span class="min-w-0 truncate font-mono text-[12px] text-black dark:text-fg" title={c.name}>{c.name}</span>
+                <span class="flex min-w-0 items-start gap-1.5 text-neutral-700 dark:text-fg">
+                  <Reicon name={v.icon} class="mt-px size-3.5 shrink-0 {v.tone}" />
+                  <span class="min-w-0">
+                    <span class="sr-only">State: </span>{v.label}
+                    <!-- Docker's own line: the exit code, the uptime. -->
+                    <span class="block truncate text-[11px] text-neutral-600 dark:text-fg-dim">{c.status}</span>
+                  </span>
+                </span>
+                <span class="min-w-0 truncate font-mono text-[11px] text-neutral-600 dark:text-fg-dim" title={c.image}>
+                  <span class="sr-only">Image: </span>{c.image}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </SettingsSection>
+    {/if}
   {/if}
 </div>
 

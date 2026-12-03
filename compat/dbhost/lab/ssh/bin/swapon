@@ -1,0 +1,4 @@
+#!/bin/sh
+# swapon in the SSH lab: a swap the Docker VM would share is not made; --show reports one, so the hardening keeps it.
+case "$*" in *--show*) echo "/swapfile file 1G 0B -2" ;; esac
+exit 0

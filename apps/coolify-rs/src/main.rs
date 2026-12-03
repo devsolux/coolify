@@ -728,6 +728,8 @@ async fn run() -> Result<()> {
                         tracing::warn!(error = %e, "database hosts: could not read the unfinished tasks")
                     }
                 }
+                // Each host's overview, every minute, so a host that cannot be reached shows as degraded.
+                hosts.spawn_poller();
             }
             if seeded.is_some()
                 && let Err(e) = coolify_api::ui_auth::seed_root_user(&state).await

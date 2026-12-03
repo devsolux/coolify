@@ -267,6 +267,7 @@ pub fn read_overview(host: &dyn Host) -> Result<Value, AgentError> {
         "/etc/systemd/system/{}",
         crate::harden::FIREWALL_UNIT
     ));
+    let containers = crate::status::container_list(host);
     Ok(json!({
         "enrolled": enrolled(host),
         "facts": facts,
@@ -282,7 +283,26 @@ pub fn read_overview(host: &dyn Host) -> Result<Value, AgentError> {
         "monitoring": monitoring_status(host, &config),
         "lockout_rollback": lockout::last_rollback(host),
         "available": AVAILABLE,
+        "engines": crate::status::engine_list(host, &config, containers.as_ref()),
+        "timers": crate::status::timer_list(host),
+        "containers": containers,
     }))
+}
+
+/// `ca`: the certificate of the host's CA, which clients verify the database servers with. It is public: the same file
+/// every project's connection details point to.
+pub fn read_ca(host: &dyn Host) -> Result<Value, AgentError> {
+    match host.read_file(coolify_dbhost::paths::CA_HOST_PATH) {
+        Ok(pem) if pem.contains("-----BEGIN CERTIFICATE-----") => Ok(json!({ "pem": pem })),
+        Ok(_) => Err(AgentError::failed(
+            "The CA certificate on this server is not valid.",
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err(AgentError::new(
+            ErrorCode::NotFound,
+            "This server has no CA yet: setting up MySQL, PostgreSQL or a Redis makes it.",
+        )),
+        Err(e) => Err(failed(e)),
+    }
 }
 
 /// Where backups go, when the last one and the last check passed (Unix seconds, 0 for never), and whether a copy of
@@ -1147,6 +1167,18 @@ mod tests {
             disk_gb: 150,
         };
         Config::resolve(&HostEnv::parse(text).unwrap(), &facts)
+    }
+
+    #[test]
+    fn the_ca_is_read_from_the_clients_copy_and_only_when_it_is_a_certificate() {
+        let h = Fake::default();
+        let missing = read_ca(&h).unwrap_err();
+        assert_eq!(missing.code, ErrorCode::NotFound);
+        h.file(paths::CA_HOST_PATH, "not a certificate");
+        assert_eq!(read_ca(&h).unwrap_err().code, ErrorCode::Failed);
+        let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        h.file(paths::CA_HOST_PATH, pem);
+        assert_eq!(read_ca(&h).unwrap(), json!({ "pem": pem }));
     }
 
     #[test]

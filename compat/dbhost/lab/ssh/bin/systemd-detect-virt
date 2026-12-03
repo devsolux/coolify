@@ -1,0 +1,3 @@
+#!/bin/sh
+# systemd-detect-virt in the SSH lab: the server check wants a KVM VPS.
+echo kvm

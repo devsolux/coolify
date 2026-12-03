@@ -53,7 +53,13 @@ Each script in `compat/diff/` says at the top what it needs and compares.
    server from a copy of the backup directory, `coolify-dbhost status`, a removal after which the databases still
    answered, and two attacks of a project on the server that fail: a `search_path` set to hand its functions to the
    agent's superuser, and imported dumps with root as definer or a `BINLOG` statement. It stubs systemd, ufw and
-   journald, so the timers and `OnFailure=` alerts are checked on a real server.
+   journald, so the timers and `OnFailure=` alerts are checked on a real server. The SSH lab
+   (`compat/dbhost/lab/ssh`, an Ubuntu 24.04 server in a container that coolify-rs reaches as root over SSH) passed on
+   2026-12-03 through coolify-rs itself (`COOLIFY_RS_TEST_DBHOST=1`): adding and validating the server with its host
+   key pinned, the check and the setup from scratch, a project with every engine and its self-tests, a backup, MySQL
+   restores to a point in time and from the backup, export and import, a setting, an agent update, and a PostgreSQL
+   point-in-time restore during which coolify-rs was restarted, after which the new coolify-rs followed the task to
+   its end. It also stubs systemd, so it leaves the same checks to a real server.
 3. `cargo audit` flags chrono and chrono-tz as unmaintained (RUSTSEC-2026-0543, RUSTSEC-2026-0555).
    [ADR 0017](decisions/0017-dates-and-times-on-jiff.md) (proposed) moves dates and times to jiff with jiff-sqlx,
    behind a crate of our own. Its first step is still open: checking PHP's time zone data on the reference instance.

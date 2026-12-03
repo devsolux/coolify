@@ -1,7 +1,7 @@
 // Database host endpoints of the web UI (crates/coolify-api/src/ui_database_hosts.rs, ADR 0016). coolify-rs's
 // own: Coolify has no database hosts, so nothing here is a port. While the feature is off every endpoint
 // answers 404 and the UI adds nothing.
-import { csrf, request } from './api';
+import { ApiError, csrf, request, sessionLost } from './api';
 import { parseTimestamp } from './format';
 
 export type JobState = 'queued' | 'waiting' | 'running' | 'succeeded' | 'failed';
@@ -27,6 +27,24 @@ export interface Host {
   created_at: string;
   updated_at: string;
   server: HostServer;
+  /** What the list shows of the host's last overview; only in the list. */
+  summary?: HostSummary;
+}
+
+/** The list's summary of a host's last overview, which coolify-rs reads every minute. `observed_at` is RFC 3339;
+ * the other times are Unix seconds. */
+export interface HostSummary {
+  /** When the overview was last read successfully; `null` while no read has worked. */
+  observed_at: string | null;
+  /** `null` before any read; `false` when the last read failed, so the figures are older; `true` when it worked. */
+  live: boolean | null;
+  /** A reading that worked but is old: the host is in a state the poller does not read, or the poller stopped. */
+  stale?: boolean;
+  engines: { engine: string; version: string | null; health: string | null; instances?: number | null }[];
+  /** Open problems of the health checks. */
+  problems: number | null;
+  backups: { on: boolean; last: number | null } | null;
+  next_window: number | null;
 }
 
 /** A backup in S3 that a recovery can start from (`recover_runs`). */
@@ -68,6 +86,9 @@ export interface Job {
   finished_at: string | null;
   /** What the host's task reported when it ended: a restore's safety copies, an export's file. */
   result?: unknown;
+  /** Who started it: a name ("A removed user" once the user is gone), or `null` when no user did, as coolify-rs's
+   * own checks. Only in the Activity list. */
+  by?: string | null;
 }
 
 export interface Line {
@@ -90,6 +111,14 @@ export interface JobsPage {
   total: number;
   page: number;
   per_page: number;
+  /** The kinds of task the server has run, for the filter. */
+  actions: string[];
+}
+
+/** The Activity list's filter: `active` is queued, waiting or running. */
+export interface JobsFilter {
+  state: '' | 'active' | 'succeeded' | 'failed';
+  action: string;
 }
 
 export interface JobLog {
@@ -242,6 +271,46 @@ export interface OverviewData {
   /** Restarts that wait for the maintenance window; "Apply Now" runs the module with `apply_now`. */
   restarts?: WaitingRestart[];
   monitoring?: MonitoringStatus;
+  engines?: EngineStatus[];
+  /** `null` when systemd did not answer; missing from an older agent. */
+  timers?: TimerStatus[] | null;
+  /** `null` when Docker could not list them. */
+  containers?: ContainerStatus[] | null;
+}
+
+/** An engine on the Overview: MySQL and PostgreSQL with their health, version and connections; Redis counted. */
+export interface EngineStatus {
+  engine: string;
+  /** Docker's health of the container: healthy, unhealthy, starting, none, stopped or missing. */
+  health?: string;
+  version?: string | null;
+  connections?: number | null;
+  max_connections?: number | null;
+  instances?: number;
+  healthy?: number;
+}
+
+/** A timer of the host; times are Unix seconds, 0 for never or not scheduled. */
+export interface TimerStatus {
+  unit: string;
+  enabled: boolean;
+  active: boolean;
+  next: number;
+  last: number;
+  /** How its service ended last, as systemd says it: success, exit-code, … */
+  result: string;
+}
+
+/** A container of the host, as Docker lists it. */
+export interface ContainerStatus {
+  name: string;
+  /** running, exited, restarting, … */
+  state: string;
+  /** Docker's own line, such as "Up 2 hours (healthy)". */
+  status: string;
+  image: string;
+  /** The health check's verdict while it runs: healthy, unhealthy or starting; `null` without one. */
+  health?: string | null;
 }
 
 export interface WaitingRestart {
@@ -514,6 +583,59 @@ export function restoreHref(uuid: string, spec: Partial<RestoreSpec> = {}): stri
   return `/server/${encodeURIComponent(uuid)}/database-host/restore${query ? `?${query}` : ''}`;
 }
 
+/** Where the browser downloads the host's CA certificate from. Every member may. */
+export function caHref(uuid: string): string {
+  return `/ui/database-hosts/${encodeURIComponent(uuid)}/ca.pem`;
+}
+
+/** Where the browser downloads a task's whole log from. */
+export function jobLogHref(uuid: string, id: string): string {
+  return `/ui/database-hosts/${encodeURIComponent(uuid)}/jobs/${encodeURIComponent(id)}/log`;
+}
+
+/** Downloads `href` as `filename`. A refusal or an unreachable server throws its message as an `ApiError`, so the
+ * page shows it instead of the browser saving an error page. */
+export async function downloadFile(href: string, filename: string): Promise<void> {
+  const res = await fetch(href, { credentials: 'same-origin' });
+  if (res.status === 401) sessionLost(href);
+  if (!res.ok) {
+    const text = await res.text();
+    let message = `Request failed (${res.status})`;
+    try {
+      const d = JSON.parse(text) as { message?: string };
+      if (d.message) message = d.message;
+    } catch {
+      /* not JSON: the status says it */
+    }
+    throw new ApiError(res.status, message);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A server version as a short label: "18.1 (Debian 18.1-1)" reads "18.1". */
+export function shortVersion(version: string | null | undefined): string {
+  return (version ?? '').trim().split(/\s+/)[0] ?? '';
+}
+
+/** A timer's unit as the Overview names it. */
+export function timerTitle(unit: string): string {
+  return (
+    (
+      {
+        'coolify-dbhost-backup': 'Backups',
+        'coolify-dbhost-backup-verify': 'Backup Check',
+        'coolify-dbhost-watchdog': 'Health Checks',
+        'coolify-dbhost-maintenance': 'Maintenance Window',
+      } as Record<string, string>
+    )[unit] ?? unit
+  );
+}
+
 /** Where the browser downloads an export from. */
 export function exportHref(uuid: string, file: string): string {
   return `/ui/database-hosts/${encodeURIComponent(uuid)}/exports/${encodeURIComponent(file)}`;
@@ -543,7 +665,12 @@ export const databaseHostsUi = {
   eligible: () => request<{ servers: EligibleServer[] }>('GET', '/ui/database-hosts/eligible-servers'),
   preflight: (uuid: string) => request<{ job: Job }>('POST', '/ui/database-hosts/preflight', { server: uuid }),
   status: (uuid: string) => request<ServerStatus>('GET', `${server(uuid)}/status`),
-  jobs: (uuid: string, page: number) => request<JobsPage>('GET', `${server(uuid)}/jobs?page=${page}`),
+  jobs: (uuid: string, page: number, filter: JobsFilter = { state: '', action: '' }) => {
+    const q = new URLSearchParams({ page: String(page) });
+    if (filter.state) q.set('state', filter.state);
+    if (filter.action) q.set('action', filter.action);
+    return request<JobsPage>('GET', `${server(uuid)}/jobs?${q}`);
+  },
   job: (uuid: string, id: string, after: number) =>
     request<JobLog>('GET', `${server(uuid)}/jobs/${encodeURIComponent(id)}?after=${after}`),
   form: () => request<{ groups: FormGroup[]; fields: FormField[] }>('GET', '/ui/database-hosts/form'),
@@ -876,6 +1003,20 @@ export function containerStateView(state: string): { label: string; icon: string
     off: { label: 'Off', icon: 'stop', tone: neutral },
   };
   return views[state] ?? { label: state, icon: 'info-circle', tone: neutral };
+}
+
+/** How a container reads on the Overview, from Docker's state and the health the agent read from it. */
+export function dockerStateView(c: ContainerStatus): { label: string; icon: string; tone: string } {
+  if (c.state === 'running') return containerStateView(c.health ?? 'none');
+  const red = 'text-red-600 dark:text-red-400';
+  const views: Record<string, { label: string; icon: string; tone: string }> = {
+    restarting: { label: 'Restarting', icon: 'refresh', tone: 'text-warning-700 dark:text-warning-400' },
+    exited: { label: 'Exited', icon: 'stop', tone: red },
+    dead: { label: 'Dead', icon: 'alert-circle', tone: red },
+    created: { label: 'Created', icon: 'info-circle', tone: 'text-neutral-500 dark:text-fg-dim' },
+    paused: { label: 'Paused', icon: 'stop', tone: 'text-neutral-500 dark:text-fg-dim' },
+  };
+  return views[c.state] ?? { label: c.state, icon: 'info-circle', tone: 'text-neutral-500 dark:text-fg-dim' };
 }
 
 /** How a host state reads. */

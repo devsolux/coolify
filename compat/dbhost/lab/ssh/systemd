@@ -1,0 +1,19 @@
+#!/bin/bash
+# PID 1 of the SSH lab. It is named systemd because the agent's server check reads /proc/1/comm. It does what the lab
+# needs of an init: the cgroup nesting dockerd needs, dockerd, sshd, and waiting.
+set -u
+
+# cgroup v2 nesting (moby's hack/dind): move this group's processes to a child, then hand every controller down.
+if [[ -f /sys/fs/cgroup/cgroup.controllers ]]; then
+  mkdir -p /sys/fs/cgroup/init
+  xargs -rn1 </sys/fs/cgroup/cgroup.procs >/sys/fs/cgroup/init/cgroup.procs 2>/dev/null || :
+  sed -e 's/ / +/g' -e 's/^/+/' </sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control || :
+fi
+mount --make-rshared / 2>/dev/null || :
+
+/usr/local/lib/lab/dockerd-restart
+/usr/sbin/sshd -E /var/log/sshd.log
+trap 'exit 0' TERM INT
+while :; do
+  wait -n 2>/dev/null || sleep 1
+done

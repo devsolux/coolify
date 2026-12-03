@@ -1,0 +1,5 @@
+#!/bin/sh
+# ufw in the SSH lab: active, as the hardening leaves it, and changing nothing. The port guard (iptables in DOCKER-USER)
+# is real.
+[ "${1:-}" = status ] && echo "Status: active"
+exit 0

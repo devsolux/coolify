@@ -2348,3 +2348,206 @@ async fn a_host_is_forgotten_without_its_server() {
     );
     h.finish().await;
 }
+
+#[tokio::test]
+async fn members_see_the_hosts_summary_the_activity_with_its_filters_and_download_the_ca_and_logs()
+{
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) = Harness::with_database_host_lab(SERVERS, lab.path()).await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    lab_ready(&alice).await;
+
+    // Before any overview the list knows only how the host was set up.
+    let list = bob.send("GET", "/ui/database-hosts", None).await.json();
+    let summary = &list["hosts"][0]["summary"];
+    assert_eq!(summary["observed_at"], Value::Null, "{list:#}");
+    assert_eq!(summary["live"], Value::Null);
+    assert_eq!(summary["stale"], false);
+    assert_eq!(summary["engines"], json!([]));
+
+    // MySQL on and healthy: the overview reads its version and connections, and the list shows them.
+    let env = server
+        .host
+        .content(coolify_dbhost::paths::HOST_ENV)
+        .unwrap()
+        .replace("MANAGED_MYSQL_ENABLED=false", "MANAGED_MYSQL_ENABLED=true");
+    server
+        .host
+        .file(coolify_dbhost::paths::HOST_ENV, &env)
+        .answer("docker container inspect -f", 0, "healthy\n")
+        .answer(
+            "timeout 10 docker exec managed-mysql mysql",
+            0,
+            "8.4.7\nThreads_connected\t3\nmax_connections\t108\n",
+        );
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/overview", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let overview = r.json();
+    assert_eq!(
+        overview["data"]["engines"][0],
+        json!({"engine": "mysql", "health": "healthy", "version": "8.4.7", "connections": 3, "max_connections": 108})
+    );
+    assert_eq!(overview["data"]["timers"].as_array().map(Vec::len), Some(4));
+    let list = bob.send("GET", "/ui/database-hosts", None).await.json();
+    let summary = &list["hosts"][0]["summary"];
+    assert_eq!(summary["live"], true, "{list:#}");
+    assert!(summary["observed_at"].is_string());
+    assert_eq!(
+        summary["engines"],
+        json!([{"engine": "mysql", "version": "8.4.7", "health": "healthy", "instances": null}])
+    );
+    assert_eq!(summary["backups"]["on"], false);
+    assert_eq!(summary["next_window"], Value::Null);
+    assert_eq!(summary["stale"], false);
+
+    // A reading the poller has not renewed for minutes is stale, though it worked; so is one of a host the poller
+    // does not read.
+    exec(
+        &h,
+        "UPDATE coolify_rs_dbhosts.observations SET observed_at = now() - interval '1 hour' WHERE kind = 'overview'",
+    )
+    .await;
+    let list = bob.send("GET", "/ui/database-hosts", None).await.json();
+    let summary = &list["hosts"][0]["summary"];
+    assert_eq!(
+        (summary["live"].clone(), summary["stale"].clone()),
+        (json!(true), json!(true)),
+        "{list:#}"
+    );
+    exec(
+        &h,
+        "UPDATE coolify_rs_dbhosts.observations SET observed_at = now() WHERE kind = 'overview'",
+    )
+    .await;
+    exec(
+        &h,
+        "UPDATE coolify_rs_dbhosts.hosts SET state = 'error' WHERE server_id = 900",
+    )
+    .await;
+    let list = bob.send("GET", "/ui/database-hosts", None).await.json();
+    assert_eq!(list["hosts"][0]["summary"]["stale"], true, "{list:#}");
+    exec(
+        &h,
+        "UPDATE coolify_rs_dbhosts.hosts SET state = 'ready' WHERE server_id = 900",
+    )
+    .await;
+    // A read that fails keeps the last figures and their time: the list says the host could not be reached since.
+    coolify_dbhost_control::records::observe_error(
+        &h.tdb.db,
+        900,
+        coolify_dbhost_control::service::OVERVIEW,
+        "ssh: connect to host 192.0.2.10 port 22: Connection refused",
+    )
+    .await
+    .unwrap();
+    let list = bob.send("GET", "/ui/database-hosts", None).await.json();
+    let summary = &list["hosts"][0]["summary"];
+    assert_eq!(summary["live"], false, "{list:#}");
+    assert!(summary["observed_at"].is_string(), "{list:#}");
+    assert_eq!(summary["stale"], false);
+    assert_eq!(summary["engines"][0]["version"], "8.4.7");
+
+    // The CA certificate is public: members download it, once the server has one, and only a certificate passes.
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/ca.pem", None)
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    assert!(r.json()["message"].as_str().unwrap().contains("no CA yet"));
+    let pem = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ\n-----END CERTIFICATE-----\n";
+    server.host.file(coolify_dbhost::paths::CA_HOST_PATH, pem);
+    let r = bob
+        .send("GET", "/ui/database-hosts/ready/ca.pem", None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.ctype, "application/x-pem-file");
+    assert_eq!(r.body, pem);
+    server.host.file(
+        coolify_dbhost::paths::CA_HOST_PATH,
+        "-----BEGIN CERTIFICATE-----\n<script>\u{7}\n-----END CERTIFICATE-----\n",
+    );
+    assert_eq!(
+        bob.send("GET", "/ui/database-hosts/ready/ca.pem", None)
+            .await
+            .status,
+        502
+    );
+    assert_eq!(
+        bob.send("GET", "/ui/database-hosts/busy/ca.pem", None)
+            .await
+            .status,
+        404
+    );
+
+    // Activity: who started each task, the kinds of tasks the server ran, and filters by state and kind.
+    let all = bob
+        .send("GET", "/ui/database-hosts/ready/jobs", None)
+        .await
+        .json();
+    assert_eq!(all["total"], 2, "{all:#}");
+    assert!(
+        all["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|j| j["by"] == "Alice Owner")
+    );
+    assert_eq!(all["actions"], json!(["enroll", "preflight"]));
+    let enroll = bob
+        .send("GET", "/ui/database-hosts/ready/jobs?action=enroll", None)
+        .await
+        .json();
+    assert_eq!(enroll["total"], 1);
+    assert_eq!(enroll["jobs"][0]["action"], "enroll");
+    for (query, total) in [
+        ("state=succeeded", 2),
+        ("state=failed", 0),
+        ("state=active", 0),
+    ] {
+        let r = bob
+            .send(
+                "GET",
+                &format!("/ui/database-hosts/ready/jobs?{query}"),
+                None,
+            )
+            .await
+            .json();
+        assert_eq!(r["total"], total, "{query}");
+    }
+    for query in ["state=lost", "action=rm"] {
+        let r = bob
+            .send(
+                "GET",
+                &format!("/ui/database-hosts/ready/jobs?{query}"),
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 422, "{query}: {}", r.body);
+    }
+
+    // A task's whole log as a file.
+    let id = enroll["jobs"][0]["id"].as_str().unwrap().to_owned();
+    let r = bob
+        .send(
+            "GET",
+            &format!("/ui/database-hosts/ready/jobs/{id}/log"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.ctype, "text/plain; charset=utf-8");
+    assert!(r.body.contains("the database host is set up"), "{}", r.body);
+    assert!(r.body.lines().all(|l| l.contains("Z  ")), "{}", r.body);
+    assert!(!r.body.contains("very-secret"));
+    let r = bob
+        .send(
+            "GET",
+            "/ui/database-hosts/ready/jobs/00000000-0000-4000-8000-000000000000/log",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 404);
+    h.finish().await;
+}

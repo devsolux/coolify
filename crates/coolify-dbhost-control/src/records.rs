@@ -114,6 +114,15 @@ pub async fn find(db: &Db, id: &str) -> Result<Option<Job>, sqlx::Error> {
     .transpose()
 }
 
+/// Which tasks the Activity page lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// Only tasks in one of these states; every state when empty.
+    pub states: Vec<JobState>,
+    /// Only tasks of this action.
+    pub action: Option<String>,
+}
+
 /// A server's tasks, newest first, and how many there are.
 pub async fn list(
     db: &Db,
@@ -121,21 +130,50 @@ pub async fn list(
     page: i64,
     per_page: i64,
 ) -> Result<(Vec<Job>, i64), sqlx::Error> {
+    list_filtered(db, server_id, &Filter::default(), page, per_page).await
+}
+
+/// A server's tasks that pass `filter`, newest first, and how many there are.
+pub async fn list_filtered(
+    db: &Db,
+    server_id: i64,
+    filter: &Filter,
+    page: i64,
+    per_page: i64,
+) -> Result<(Vec<Job>, i64), sqlx::Error> {
+    const WHERE: &str = "server_id = $1 AND (cardinality($2::text[]) = 0 OR state = ANY($2)) \
+                         AND ($3::text IS NULL OR action = $3)";
+    let states: Vec<&str> = filter.states.iter().map(|s| s.as_str()).collect();
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM coolify_rs_dbhosts.jobs WHERE server_id = $1 \
-         ORDER BY created_at DESC, id LIMIT $2 OFFSET $3"
+        "SELECT {COLUMNS} FROM coolify_rs_dbhosts.jobs WHERE {WHERE} \
+         ORDER BY created_at DESC, id LIMIT $4 OFFSET $5"
     )))
     .bind(server_id)
+    .bind(&states)
+    .bind(&filter.action)
     .bind(per_page)
     .bind(page.saturating_sub(1).saturating_mul(per_page))
     .fetch_all(db.pool())
     .await?;
-    let total =
-        sqlx::query_scalar("SELECT count(*) FROM coolify_rs_dbhosts.jobs WHERE server_id = $1")
-            .bind(server_id)
-            .fetch_one(db.pool())
-            .await?;
+    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM coolify_rs_dbhosts.jobs WHERE {WHERE}"
+    )))
+    .bind(server_id)
+    .bind(&states)
+    .bind(&filter.action)
+    .fetch_one(db.pool())
+    .await?;
     Ok((rows.iter().map(job).collect::<Result<_, _>>()?, total))
+}
+
+/// The actions of a server's tasks, for the Activity page's filter.
+pub async fn actions(db: &Db, server_id: i64) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT action FROM coolify_rs_dbhosts.jobs WHERE server_id = $1 ORDER BY action",
+    )
+    .bind(server_id)
+    .fetch_all(db.pool())
+    .await
 }
 
 /// Every task that has not ended, oldest first.
@@ -359,6 +397,20 @@ pub async fn hosts(db: &Db, team_id: i64) -> Result<Vec<Host>, sqlx::Error> {
         "SELECT {HOST_COLUMNS} FROM coolify_rs_dbhosts.hosts WHERE team_id = $1 ORDER BY created_at, id"
     )))
     .bind(team_id)
+    .fetch_all(db.pool())
+    .await?
+    .iter()
+    .map(host)
+    .collect()
+}
+
+/// Every team's hosts in one of `states`, oldest first.
+pub async fn hosts_in(db: &Db, states: &[&str]) -> Result<Vec<Host>, sqlx::Error> {
+    let states: Vec<String> = states.iter().map(|s| (*s).to_owned()).collect();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {HOST_COLUMNS} FROM coolify_rs_dbhosts.hosts WHERE state = ANY($1) ORDER BY created_at, id"
+    )))
+    .bind(&states)
     .fetch_all(db.pool())
     .await?
     .iter()

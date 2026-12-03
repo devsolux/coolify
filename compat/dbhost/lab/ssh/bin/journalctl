@@ -1,0 +1,3 @@
+#!/bin/sh
+# journalctl in the SSH lab: there is no journal.
+exit 0

@@ -1,0 +1,3 @@
+#!/bin/sh
+# chronyc in the SSH lab: the container's clock is the Docker VM's, which is synchronised.
+echo "Leap status     : Normal"

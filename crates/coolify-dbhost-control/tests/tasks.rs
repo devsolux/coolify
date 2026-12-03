@@ -33,6 +33,7 @@ fn fast() -> Timing {
         max_backoff: Duration::from_millis(50),
         max_failures: 3,
         ping: Duration::from_millis(50),
+        poll: Duration::from_millis(50),
     }
 }
 
@@ -1186,5 +1187,52 @@ async fn an_import_uploads_its_dump_and_an_export_streams_back() {
         .err()
         .unwrap();
     assert!(gone.to_string().starts_with("The export is gone"), "{gone}");
+    lab.test.drop_db().await;
+}
+
+#[tokio::test]
+async fn the_poller_keeps_each_hosts_overview_fresh_and_marks_an_unreachable_one_degraded() {
+    let lab = Lab::new().await;
+    let server = FakeServer::new(&lab.server_root);
+    let hosts = lab.hosts(&server, fast());
+    let job = hosts
+        .start(&actor(), SERVER, enroll_task(engines_off()))
+        .await
+        .unwrap();
+    assert_eq!(
+        lab.wait_until_ended(&job.id).await.state,
+        JobState::Succeeded
+    );
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+
+    // One round reads the overview of every host that is set up, and keeps it.
+    assert_eq!(hosts.poll_once().await.unwrap(), 1);
+    let first = records::observation(&lab.test.db, SERVER, "overview")
+        .await
+        .unwrap()
+        .expect("the overview is kept");
+    let overview = first.payload.unwrap();
+    assert!(overview["timers"].is_array(), "{overview}");
+    assert!(overview["engines"].is_array(), "{overview}");
+    assert!(overview.get("containers").is_some(), "{overview}");
+
+    // The host cannot be reached: the poller alone moves it to degraded, and the last read stays.
+    server.down.store(true, Ordering::SeqCst);
+    let poller = hosts.spawn_poller();
+    assert_eq!(
+        host_becomes(&lab, "degraded").await.as_deref(),
+        Some("degraded")
+    );
+    let kept = records::observation(&lab.test.db, SERVER, "overview")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(kept.payload.is_some());
+    assert!(kept.error.is_some_and(|e| e.contains("Connection refused")));
+
+    // It answers again: ready.
+    server.down.store(false, Ordering::SeqCst);
+    assert_eq!(host_becomes(&lab, "ready").await.as_deref(), Some("ready"));
+    poller.abort();
     lab.test.drop_db().await;
 }

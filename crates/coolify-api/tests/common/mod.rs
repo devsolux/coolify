@@ -262,6 +262,7 @@ impl Harness {
                 max_backoff: std::time::Duration::from_millis(50),
                 max_failures: 3,
                 ping: std::time::Duration::from_millis(50),
+                poll: std::time::Duration::from_millis(50),
             },
         );
         hosts.set_targets(std::sync::Arc::new(coolify_dbhost_control::testing::Pinned));
@@ -269,6 +270,37 @@ impl Harness {
             Self::build_full(tdb, None, None, None, Some(hosts)).await,
             server,
         )
+    }
+
+    /// A harness with database hosts switched on and reached through `transport` with the agents in `builds`, as
+    /// coolify-rs runs them: remote execution on, each server's own SSH target (ADR 0016). For the SSH lab
+    /// (`tests/database_hosts_ssh.rs`).
+    #[allow(dead_code)]
+    pub async fn with_database_hosts_over(
+        remote: coolify_remote::Remote,
+        transport: std::sync::Arc<dyn coolify_dbhost_control::transport::Transport>,
+        builds: Result<coolify_dbhost_control::bundle::Bundle, String>,
+        timing: coolify_dbhost_control::Timing,
+    ) -> Self {
+        let tdb = TestDb::new(SEED).await;
+        coolify_dbhost_control::schema::migrate(&tdb.db)
+            .await
+            .unwrap();
+        let hosts =
+            coolify_dbhost_control::DbHosts::with_timing(tdb.db.clone(), transport, builds, timing);
+        Self::build_full(tdb, None, Some(remote), None, Some(hosts)).await
+    }
+
+    /// coolify-rs started again on the same database, as after a restart: a new state and router with `remote` and
+    /// `dbhosts`. The old ones are left behind; logins are needed again.
+    #[allow(dead_code)]
+    pub fn restart(
+        &mut self,
+        remote: coolify_remote::Remote,
+        dbhosts: coolify_dbhost_control::DbHosts,
+    ) {
+        self.state = state_for(&self.tdb, None, Some(remote), None, Some(dbhosts));
+        self.app = coolify_api::router(self.state.clone());
     }
 
     async fn build_with(
@@ -305,23 +337,7 @@ impl Harness {
             .unwrap();
             tokens.push((name.to_string(), format!("{id}|{plain}")));
         }
-        let state = AppState::with_options(
-            tdb.db.clone(),
-            VERSION.into(),
-            TrustedProxies::default(),
-            Options {
-                encrypter: Some(Encrypter::new(APP_KEY).unwrap()),
-                ui_dir,
-                remote,
-                allow_unverified_plugins: plugins.as_ref().is_some_and(|(_, a)| *a),
-                plugins: plugins.map(|(h, _)| h),
-                dbhosts,
-                // The suites send many requests that must fail; `ThrottleFailedApiRequests`
-                // has its own tests.
-                failed_api_request_limit: Some(0),
-                ..Options::default()
-            },
-        );
+        let state = state_for(&tdb, ui_dir, remote, plugins, dbhosts);
         let app = coolify_api::router(state.clone());
         Self {
             tdb,
@@ -430,10 +446,15 @@ impl Harness {
             .headers()
             .get("cache-control")
             .map(|v| v.to_str().unwrap().to_string());
+        let ctype = res
+            .headers()
+            .get("content-type")
+            .map(|v| v.to_str().unwrap().to_string())
+            .unwrap_or_default();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         Resp {
             status,
-            ctype: String::new(),
+            ctype,
             allow: None,
             set_cookie,
             csp,
@@ -472,6 +493,33 @@ impl Harness {
     pub async fn finish(self) {
         self.tdb.drop_db().await;
     }
+}
+
+/// The state every harness runs with.
+fn state_for(
+    tdb: &TestDb,
+    ui_dir: Option<std::path::PathBuf>,
+    remote: Option<coolify_remote::Remote>,
+    plugins: Option<(coolify_plugins::Host, bool)>,
+    dbhosts: Option<coolify_dbhost_control::DbHosts>,
+) -> AppState {
+    AppState::with_options(
+        tdb.db.clone(),
+        VERSION.into(),
+        TrustedProxies::default(),
+        Options {
+            encrypter: Some(Encrypter::new(APP_KEY).unwrap()),
+            ui_dir,
+            remote,
+            allow_unverified_plugins: plugins.as_ref().is_some_and(|(_, a)| *a),
+            plugins: plugins.map(|(h, _)| h),
+            dbhosts,
+            // The suites send many requests that must fail; `ThrottleFailedApiRequests`
+            // has its own tests.
+            failed_api_request_limit: Some(0),
+            ..Options::default()
+        },
+    )
 }
 
 #[derive(Debug)]

@@ -49,6 +49,12 @@ export function setKeepPageWithoutSession(keep: boolean): void {
   keepPageWithoutSession = keep;
 }
 
+/** A request found the session gone: the page goes to the login, unless it is a session request itself or the page
+ * waits for a restart. For requests made without `request`, such as a download. */
+export function sessionLost(path: string): void {
+  if (!path.startsWith('/ui/session') && !keepPageWithoutSession) onUnauthenticated();
+}
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -68,7 +74,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   }
   if (!res.ok) {
     const d = (data ?? {}) as { message?: string; errors?: Record<string, string[]>; details?: string };
-    if (res.status === 401 && !path.startsWith('/ui/session') && !keepPageWithoutSession) onUnauthenticated();
+    if (res.status === 401) sessionLost(path);
     const whole = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : undefined;
     throw new ApiError(res.status, d.message ?? `Request failed (${res.status})`, d.errors ?? {}, d.details, whole);
   }
