@@ -242,6 +242,8 @@ set. With both, a run writes to the server, then copies the backup to S3.
   The MySQL dump is checked as it is stored: a dump that a restore would refuse fails here and is not kept. The usual
   cause is a stored routine, trigger or event holding a `-- Current Database:` line, which the restore would read
   as the start of another database's section; the error names that line and the database it sits in.
+  A MySQL database whose name has a line break or starts with a dash is left out of the dump, with a warning in the
+  run's log; copy it to a database with a plain name to back it up.
 - **When**: `coolify-dbhost-backup.timer` at `BACKUP_ONCALENDAR`, catching up after the server was off. A setup with
   no recent backup starts one at once.
 - **Retention**: after a complete run that reached every target, the oldest runs go: every run of the last 48 hours

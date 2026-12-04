@@ -427,7 +427,7 @@ impl<'a> Backup<'a> {
         }
         let version = mysql::root(h, "SELECT VERSION()")?;
         let exclude = c.get("BACKUP_EXCLUDE");
-        let databases: Vec<String> = mysql::user_databases(h)?
+        let databases: Vec<String> = mysql::dump_databases(h, log)?
             .into_iter()
             .filter(|db| !rules::excluded(db, exclude))
             .collect();

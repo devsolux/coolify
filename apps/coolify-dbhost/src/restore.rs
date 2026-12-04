@@ -773,7 +773,7 @@ impl<'a> Restore<'a> {
             log.info("the backup contains no database of the managed MySQL")?;
         } else {
             self.check_full(&sel)?;
-            let databases = mysql::user_databases(h)?;
+            let databases = mysql::dump_databases(h, log)?;
             if !databases.is_empty() {
                 let meta = self.b.mysql_meta(&databases)?;
                 let argv = Backup::mysqldump(&["--add-drop-database"], &databases);

@@ -131,16 +131,75 @@ fn socket(h: &dyn Host, sql: &str) -> io::Result<String> {
     Ok(out.stdout)
 }
 
-/// `mysql_user_databases`: every database a project could own.
+/// Matches a character beyond letters, digits, `_`, `$` and `-`: a name made of those alone reads as it is, since
+/// batch mode escapes none of them and none is [`HEX_MARK`].
+const PLAIN_NAME: &str = "[^A-Za-z0-9_$-]";
+/// Starts the line of a name that [`user_databases`] reads as hexadecimal.
+const HEX_MARK: char = '#';
+
+/// `mysql_user_databases`: every database a project could own, by its exact name. Batch mode escapes a tab, a line
+/// break and a backslash, and without it a line break would split a name over two lines; so a name with any character
+/// beyond letters, digits, `_`, `$` and `-` comes back as hexadecimal after [`HEX_MARK`] and is decoded.
 pub fn user_databases(h: &dyn Host) -> io::Result<Vec<String>> {
-    Ok(root(
+    let out = root(
         h,
-        "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema','performance_schema','sys','mysql','managed') ORDER BY schema_name",
-    )?
-    .lines()
-    .filter(|l| !l.is_empty())
-    .map(str::to_owned)
-    .collect())
+        &format!(
+            "SELECT IF(REGEXP_LIKE(CONVERT(schema_name USING utf8mb4), '{PLAIN_NAME}', 'c'), CONCAT('{HEX_MARK}', HEX(schema_name)), CONVERT(schema_name USING utf8mb4)) \
+             FROM (SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema','performance_schema','sys','mysql','managed')) AS s \
+             ORDER BY schema_name"
+        ),
+    )?;
+    database_names(&out)
+}
+
+/// The names of [`user_databases`]'s answer.
+fn database_names(out: &str) -> io::Result<Vec<String>> {
+    out.lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| match l.strip_prefix(HEX_MARK) {
+            Some(hex) => hex::decode(hex)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .ok_or_else(|| {
+                    io::Error::other("MySQL listed a database name that cannot be read")
+                }),
+            None => Ok(l.to_owned()),
+        })
+        .collect()
+}
+
+/// Whether a full dump can carry the database. mysqldump splits a name with a line break over two lines of the dump,
+/// so the dump's check would find no section for it and refuse every backup of the server; a name that starts with a
+/// dash would reach mysqldump as an option. A tenant database has such a name only when its project chose one.
+pub fn dumpable(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('-') && !name.contains('\n')
+}
+
+/// A database name for a message: control characters escaped, at most 64 characters.
+pub fn shown_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().take(64) {
+        if c.is_control() {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// [`user_databases`] that a full dump takes: one that [`dumpable`] refuses is left out with a warning, so the dump
+/// of every other database still runs.
+pub fn dump_databases(h: &dyn Host, log: &dyn Sink) -> io::Result<Vec<String>> {
+    let (keep, skip): (Vec<String>, Vec<String>) =
+        user_databases(h)?.into_iter().partition(|db| dumpable(db));
+    for db in &skip {
+        log.warn(&format!(
+            "the database `{}` is left out of the dump: its name has a line break or starts with a dash; copy it to a database with a plain name to back it up",
+            shown_name(db)
+        ))?;
+    }
+    Ok(keep)
 }
 
 /// `mysql_compose`: the compose files the settings enable.
@@ -1052,6 +1111,77 @@ mod tests {
             client_cnf("deployer_backup", "abc", ADMIN),
             "[client]\nuser=deployer_backup\npassword=\"abc\"\nhost=127.0.0.1\nport=33062\nprotocol=TCP\nssl-mode=VERIFY_CA\nssl-ca=/etc/mysql/tls/ca.pem"
         );
+    }
+
+    #[test]
+    fn database_names_come_back_exactly_and_a_dump_leaves_out_what_it_cannot_carry() {
+        use crate::log::tests::Lines;
+        use crate::testing::Fake;
+        use coolify_dbhost::jobs::Level;
+
+        // A tenant may create any name under its prefix. Batch mode would print `shop_t_a\tb` as `shop_t_a\\tb`,
+        // which mysqldump does not find; the query hands such names over as hexadecimal instead.
+        let odd = [
+            "shop_t_a\tb",
+            "shop_t_a\\b",
+            "shop_t_x\ny",
+            "shop_t_é",
+            "-shop",
+        ];
+        let mut answer = String::from("crm\nshop\n");
+        for name in odd {
+            answer.push_str(&format!("{HEX_MARK}{}\n", hex::encode(name)));
+        }
+        let h = Fake::default();
+        h.answer_stdin(
+            "SELECT schema_name FROM information_schema.schemata",
+            0,
+            &answer,
+            "",
+        );
+        let all = user_databases(&h).unwrap();
+        assert_eq!(
+            all,
+            [
+                "crm",
+                "shop",
+                "shop_t_a\tb",
+                "shop_t_a\\b",
+                "shop_t_x\ny",
+                "shop_t_é",
+                "-shop"
+            ]
+        );
+        let sql = h
+            .stdin_of("docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/root.cnf")
+            .unwrap();
+        assert!(sql.contains(
+            "REGEXP_LIKE(CONVERT(schema_name USING utf8mb4), '[^A-Za-z0-9_$-]', 'c'), CONCAT('#', HEX(schema_name))"
+        ));
+        assert!(sql.contains(
+            "NOT IN ('information_schema','performance_schema','sys','mysql','managed')"
+        ));
+
+        // The dump takes every other database, and says which one it leaves out and why.
+        let log = Lines::default();
+        let dumped = dump_databases(&h, &log).unwrap();
+        assert_eq!(
+            dumped,
+            ["crm", "shop", "shop_t_a\tb", "shop_t_a\\b", "shop_t_é"]
+        );
+        assert!(log.has(
+            Level::Warn,
+            "the database `shop_t_x\\ny` is left out of the dump"
+        ));
+        assert!(log.has(Level::Warn, "the database `-shop` is left out of the dump"));
+        assert_eq!(log.0.borrow().len(), 2);
+
+        // An answer that is not hexadecimal after the mark is an error, not a name.
+        assert!(database_names("#zz\n").is_err());
+        assert!(database_names(&format!("#{}\n", hex::encode([0xff_u8, 0xfe]))).is_err());
+        assert_eq!(database_names("").unwrap(), Vec::<String>::new());
+        assert!(dumpable("shop_t_a b") && !dumpable("") && !dumpable("a\nb") && !dumpable("-a"));
+        assert_eq!(shown_name(&"x".repeat(100)).len(), 64);
     }
 
     #[test]
