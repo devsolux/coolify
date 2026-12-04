@@ -202,6 +202,10 @@ in `/data/managed-mysql/projects/<name>/`, `/data/managed-postgresql/projects/<n
   create roles of its own, which can reach the project's database only.
 - **Redis options**: a memory limit (10 MB to 999,999 MB; empty for `REDIS_MEMORY_MB`) and **Cache Only**. The check
   says how many more of that size fit in the memory the capacity plan leaves for Redis, or warns when it does not fit.
+- **New names only**: a new project's account and PostgreSQL role are always created, never adopted. If something
+  else created the name in the meantime (another project's role may create roles), the creation fails, the
+  project's registry entry is removed, and nothing is taken over. The MySQL procedures end any open transaction
+  before they read, and claim a name only after its `CREATE USER` succeeded.
 - **Accounts** of MySQL and PostgreSQL connect over TLS only, have the privileges of database-deployer's projects on
   their own databases, and nothing on the others or on the server.
 - **Self-test**: after a project is created and on **Test**, the agent connects as the project's account from a

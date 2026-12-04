@@ -21,6 +21,12 @@ pub struct Fake {
     /// Answers for command lines that contain a part, for programs whose start varies (restic's container name):
     /// the longest matching part answers before any prefix.
     pub inner: Mutex<Vec<(String, Output)>>,
+    /// Answers for calls whose stdin contains a part, for one statement among many that share a command line (every
+    /// SQL of the superuser): the longest matching part answers before anything else.
+    pub by_stdin: Mutex<Vec<(String, Output)>>,
+    /// Like `by_stdin`, but each answers one call only, in the order scripted, before any other answer: for the same
+    /// statement answering differently before and after another one.
+    pub once_by_stdin: Mutex<Vec<(String, Output)>>,
     /// Every command line, `program arg arg`, in order.
     pub calls: Mutex<Vec<String>>,
     /// The stdin of each call that had one, by command line.
@@ -65,6 +71,32 @@ impl Fake {
     /// Scripts the answer of every command line that contains `part`.
     pub fn answer_inner(&self, part: &str, code: i32, stdout: &str) -> &Self {
         self.inner.lock().unwrap().push((
+            part.to_owned(),
+            Output {
+                code: Some(code),
+                stdout: stdout.to_owned(),
+                stderr: String::new(),
+            },
+        ));
+        self
+    }
+
+    /// Scripts the answer of every call whose stdin contains `part`.
+    pub fn answer_stdin(&self, part: &str, code: i32, stdout: &str, stderr: &str) -> &Self {
+        self.by_stdin.lock().unwrap().push((
+            part.to_owned(),
+            Output {
+                code: Some(code),
+                stdout: stdout.to_owned(),
+                stderr: stderr.to_owned(),
+            },
+        ));
+        self
+    }
+
+    /// Scripts the answer of the next call whose stdin contains `part`, once.
+    pub fn answer_stdin_once(&self, part: &str, code: i32, stdout: &str) -> &Self {
+        self.once_by_stdin.lock().unwrap().push((
             part.to_owned(),
             Output {
                 code: Some(code),
@@ -142,10 +174,26 @@ impl Host for Fake {
             .join(" ");
         self.calls.lock().unwrap().push(line.clone());
         if let Some(input) = stdin {
-            self.stdin
+            let input = String::from_utf8_lossy(input).into_owned();
+            let once = {
+                let mut once = self.once_by_stdin.lock().unwrap();
+                once.iter()
+                    .position(|(part, _)| input.contains(part.as_str()))
+                    .map(|i| once.remove(i).1)
+            };
+            let by_stdin = self
+                .by_stdin
                 .lock()
                 .unwrap()
-                .push((line.clone(), String::from_utf8_lossy(input).into_owned()));
+                .iter()
+                .enumerate()
+                .filter(|(_, (part, _))| input.contains(part.as_str()))
+                .max_by_key(|(i, (part, _))| (part.len(), *i))
+                .map(|(_, (_, out))| out.clone());
+            self.stdin.lock().unwrap().push((line.clone(), input));
+            if let Some(out) = once.or(by_stdin) {
+                return Ok(out);
+            }
         }
         let inner = self
             .inner

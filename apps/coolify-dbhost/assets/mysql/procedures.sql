@@ -23,6 +23,10 @@ BEGIN
   DECLARE v_database VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
   DECLARE v_prefix VARCHAR(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
   DECLARE v_owner VARCHAR(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+  -- A transaction the caller left open would let the reads below see managed.accounts and mysql.user as they were
+  -- when it started, before an account was dropped and its name went to a new project. Every procedure ends it
+  -- anyway with its CREATE USER, GRANT, REVOKE or DROP USER; here it ends before anything is read.
+  COMMIT;
   SET p_project = NULL;
   -- USER() is the account that signed in, not the definer.
   SELECT name, database_name, database_prefix INTO p_project, v_database, v_prefix
@@ -68,10 +72,17 @@ BEGIN
   DECLARE v_project VARCHAR(24) CHARACTER SET utf8mb4;
   DECLARE v_password VARCHAR(128) CHARACTER SET utf8mb4;
   DECLARE v_rights VARCHAR(400) CHARACTER SET utf8mb4;
+  DECLARE v_owned BOOLEAN DEFAULT FALSE;
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
     SET @managed_statement = NULL;
     RESIGNAL;
+  END;
+  -- ER_CANNOT_USER: the CREATE USER of a new name found it taken.
+  DECLARE EXIT HANDLER FOR 1396
+  BEGIN
+    SET @managed_statement = NULL;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'managed: the account name is not available';
   END;
   SET v_rights = managed.rights_list(p_rights);
   IF v_rights IS NULL THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'managed: rights are data, read or all'; END IF;
@@ -81,13 +92,21 @@ BEGIN
   END IF;
   CALL managed.check_request(p_account, p_database, v_project);
   SET v_password = COALESCE(p_password, LOWER(HEX(RANDOM_BYTES(20))));
-  -- The primary key decides between two projects that claim the same name at the same time.
-  IF NOT EXISTS (SELECT 1 FROM managed.accounts WHERE account = p_account COLLATE utf8mb4_bin AND project = v_project COLLATE utf8mb4_bin) THEN
-    INSERT INTO managed.accounts (account, project) VALUES (p_account, v_project);
+  SET v_owned = EXISTS (SELECT 1 FROM managed.accounts WHERE account = p_account COLLATE utf8mb4_bin AND project = v_project COLLATE utf8mb4_bin);
+  IF v_owned THEN
+    -- An account of this project: made again if it went missing.
+    SET @managed_statement = CONCAT('CREATE USER IF NOT EXISTS ', QUOTE(p_account), '@''%'' IDENTIFIED BY ', QUOTE(v_password), ' REQUIRE SSL');
+  ELSE
+    -- A new name. CREATE USER without IF NOT EXISTS decides between everyone who wants it at the same time, the
+    -- creation of a new project's own account included, which coolify-dbhost makes the same way: the name is claimed
+    -- only after the account was created here, so an account somebody else created is never taken over.
+    SET @managed_statement = CONCAT('CREATE USER ', QUOTE(p_account), '@''%'' IDENTIFIED BY ', QUOTE(v_password), ' REQUIRE SSL');
   END IF;
-  SET @managed_statement = CONCAT('CREATE USER IF NOT EXISTS ', QUOTE(p_account), '@''%'' IDENTIFIED BY ', QUOTE(v_password), ' REQUIRE SSL');
   PREPARE managed_prepared FROM @managed_statement;
   EXECUTE managed_prepared;
+  IF NOT v_owned THEN
+    INSERT INTO managed.accounts (account, project) VALUES (p_account, v_project);
+  END IF;
   SET @managed_statement = CONCAT('ALTER USER ', QUOTE(p_account), '@''%'' IDENTIFIED BY ', QUOTE(v_password), ' REQUIRE SSL');
   PREPARE managed_prepared FROM @managed_statement;
   EXECUTE managed_prepared;

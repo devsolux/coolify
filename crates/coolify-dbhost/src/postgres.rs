@@ -185,6 +185,32 @@ impl PgProject {
         out
     }
 
+    /// What creates a project that is new: the role with its password, then the database. Unlike [`Self::sql`], which
+    /// takes over a role or database that exists, both statements fail on a name that exists. Project roles may create
+    /// roles, and since PostgreSQL 16 the creator of a role holds ADMIN OPTION on it, so a role another project created
+    /// under this name after the check must stop the creation instead of becoming the new project's login. The role is
+    /// one statement, so it exists with all its attributes or not at all; the statement with the password must not
+    /// reach the server log, not even as a failed one.
+    pub fn create_sql(&self, password: &str) -> (String, String) {
+        let limit = self
+            .connections
+            .map_or_else(|| "-1".to_owned(), |n| n.to_string());
+        let (u, d) = (&self.username, &self.database);
+        (
+            format!(
+                "SET log_statement = 'none';\n\
+                 SET log_min_duration_statement = -1;\n\
+                 SET log_min_error_statement = panic;\n\
+                 CREATE ROLE \"{u}\" WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS INHERIT CONNECTION LIMIT {limit} PASSWORD '{password}';\n"
+            ),
+            format!(
+                "CREATE DATABASE \"{d}\" OWNER \"{u}\";\n\
+                 ALTER DATABASE \"{d}\" CONNECTION LIMIT {limit};\n\
+                 REVOKE ALL ON DATABASE \"{d}\" FROM PUBLIC;\n"
+            ),
+        )
+    }
+
     /// `_pg_write_connection`: `connection.env`, without the final line break that `write_if_changed` adds.
     pub fn connection_env(&self, password: &str, c: &Config) -> String {
         let (u, d) = (&self.username, &self.database);
@@ -355,6 +381,36 @@ mod tests {
         let again = PgProject::new("blog", &[], None).unwrap().sql(&pw, false);
         assert!(!again.contains("PASSWORD"));
         assert!(again.contains("CONNECTION LIMIT -1;"));
+    }
+
+    #[test]
+    fn a_new_project_creates_its_role_and_database_and_never_takes_one_over() {
+        let pw = "0".repeat(48);
+        let (role, database) = PgProject::new("shop", &[], Some(20))
+            .unwrap()
+            .create_sql(&pw);
+        assert_eq!(
+            role,
+            format!(
+                "SET log_statement = 'none';\nSET log_min_duration_statement = -1;\nSET log_min_error_statement = panic;\n\
+                 CREATE ROLE \"shop\" WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS INHERIT CONNECTION LIMIT 20 PASSWORD '{pw}';\n"
+            )
+        );
+        assert_eq!(
+            database,
+            "CREATE DATABASE \"shop\" OWNER \"shop\";\n\
+             ALTER DATABASE \"shop\" CONNECTION LIMIT 20;\n\
+             REVOKE ALL ON DATABASE \"shop\" FROM PUBLIC;\n"
+        );
+        // No statement that tolerates an existing name: a role created meanwhile makes the creation fail.
+        for sql in [&role, &database] {
+            assert!(
+                !sql.contains("NOT EXISTS") && !sql.contains("gexec"),
+                "{sql}"
+            );
+        }
+        let (bare, _) = PgProject::new("blog", &[], None).unwrap().create_sql(&pw);
+        assert!(bare.contains("CONNECTION LIMIT -1 PASSWORD"));
     }
 
     #[test]

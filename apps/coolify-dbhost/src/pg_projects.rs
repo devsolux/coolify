@@ -21,7 +21,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::host::{Host, Output};
 use crate::log::Sink;
-use crate::projects::Secret;
+use crate::projects::{Secret, forget};
 use crate::{docker, mysql, postgresql};
 
 /// The registry's directory, created by the PostgreSQL module.
@@ -129,8 +129,7 @@ fn apply(
     p: &PgProject,
     password: &Secret,
 ) -> io::Result<()> {
-    let dir = project_dir(&p.name);
-    let state = format!("{dir}/.applied");
+    let state = format!("{}/.applied", project_dir(&p.name));
     let wanted = fingerprint(&p.username, &password.0);
     let applied = h
         .read_file(&state)
@@ -143,7 +142,24 @@ fn apply(
     )?;
     let set_password = applied != wanted || role.trim().is_empty();
     postgresql::psql(h, "postgres", &p.sql(&password.0, set_password))?;
-    h.write_file(&state, format!("{wanted}\n").as_bytes(), 0o600)?;
+    settle(h, log, c, p, password)
+}
+
+/// What follows the SQL of a project: the record of the password the server got, the extensions, `connection.env`.
+fn settle(
+    h: &dyn Host,
+    log: &dyn Sink,
+    c: &Config,
+    p: &PgProject,
+    password: &Secret,
+) -> io::Result<()> {
+    let dir = project_dir(&p.name);
+    let wanted = fingerprint(&p.username, &password.0);
+    h.write_file(
+        &format!("{dir}/.applied"),
+        format!("{wanted}\n").as_bytes(),
+        0o600,
+    )?;
     // Extensions are created by the superuser only when missing: it does not act in a project database otherwise.
     let mut missing = Vec::new();
     for ext in &p.extensions {
@@ -241,7 +257,17 @@ pub fn create(h: &dyn Host, log: &dyn Sink, c: &Config, wanted: &PgProject) -> i
     mysql::ensure_secret(h, log, &format!("{dir}/password"), 24, 0o400, "root:root")?;
     h.write_if_changed(&format!("{dir}/project.conf"), 0o600, &wanted.render())?;
     let (p, password) = load(h, name)?;
-    apply(h, log, c, &p, &password)?;
+    // The checks above are not the last word: a project's role may create a role of this name in the meantime. The
+    // creation itself fails then, and the registry entry goes, so no later run of the component takes that role over.
+    let (role_sql, database_sql) = p.create_sql(&password.0);
+    if let Err(e) = postgresql::psql(h, "postgres", &role_sql) {
+        forget(h, &dir)?;
+        return Err(io::Error::other(format!(
+            "the role {base} could not be created, so the project was not created: {e}"
+        )));
+    }
+    postgresql::psql(h, "postgres", &database_sql)?;
+    settle(h, log, c, &p, &password)?;
     let mut extras = String::new();
     if !p.extensions.is_empty() {
         extras.push_str(&format!(", extensions {}", p.extensions.join(",")));
@@ -902,10 +928,14 @@ mod tests {
             .map(|(_, s)| s.clone())
             .collect::<Vec<_>>()
             .join("");
+        // A new project's role and database are created, never taken over.
         assert!(sql.contains(&format!(
-            "ALTER ROLE \"shop\" PASSWORD '{}';",
+            "CREATE ROLE \"shop\" WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS INHERIT CONNECTION LIMIT 20 PASSWORD '{}';",
             "ab".repeat(24)
         )));
+        assert!(sql.contains("CREATE DATABASE \"shop\" OWNER \"shop\";"));
+        assert!(!sql.contains("gexec"));
+        assert!(h.content(&format!("{dir}/.applied")).is_some());
         assert!(sql.contains("CREATE EXTENSION IF NOT EXISTS \"vector\" SCHEMA public;"));
         assert!(log.text().contains(
             "shop: PostgreSQL database shop, role shop, extensions vector, at most 20 connections"
@@ -918,6 +948,43 @@ mod tests {
                 .iter()
                 .all(|c| !c.contains(&"ab".repeat(24)))
         );
+    }
+
+    #[test]
+    fn a_role_another_project_created_meanwhile_stops_the_creation_and_is_not_taken_over() {
+        let h = Fake::default();
+        // The check finds no role; then another project's role creates one of the name before the agent does.
+        h.answer(HEALTH, 0, "healthy\n")
+            .answer("openssl rand -hex 24", 0, &format!("{}\n", "ab".repeat(24)))
+            .answer_stdin(
+                "CREATE ROLE \"blog\"",
+                3,
+                "",
+                "ERROR:  role \"blog\" already exists",
+            );
+        let wanted = PgProject::new("blog", &[], None).unwrap();
+        let err = create(&h, &Lines::default(), &config(""), &wanted).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("the role blog could not be created, so the project was not created")
+                && err.to_string().contains("role \"blog\" already exists"),
+            "{err}"
+        );
+        // Nothing went on: no database for the role, no password, and no registry entry that a later run of the
+        // component would apply to the role it does not own.
+        let sql: Vec<String> = h
+            .stdin
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, s)| s.clone())
+            .collect();
+        assert_eq!(sql.len(), 1, "{sql:?}");
+        assert!(!sql[0].contains("NOT EXISTS"));
+        let dir = format!("{PG_PROJECTS}/blog");
+        assert!(!exists(&h, "blog"));
+        assert!(h.ran(&format!("rm -rf -- {dir}")));
+        assert!(h.content(&format!("{dir}/connection.env")).is_none());
     }
 
     #[test]

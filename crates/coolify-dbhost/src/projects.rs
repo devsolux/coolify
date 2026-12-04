@@ -318,6 +318,26 @@ impl MysqlProject {
         out
     }
 
+    /// What creates the account of a project that is new. Unlike [`Self::sql`], which takes over an account that
+    /// exists, `CREATE USER` without `IF NOT EXISTS` fails on a name that exists: an account another project made with
+    /// `managed.create_account` after the check stops the creation instead of becoming the new project's. That
+    /// procedure creates a new name the same way, so of the two only one gets it.
+    pub fn create_account_sql(&self, password: &str) -> String {
+        format!(
+            "SET SESSION sql_log_bin = 0;\nCREATE USER '{}'@'%' IDENTIFIED BY '{password}' REQUIRE SSL;\n",
+            self.username
+        )
+    }
+
+    /// The projects that `managed.accounts` names as the owner of this project's account name. A project's own account
+    /// is never listed there, so any answer means the name belongs to another project.
+    pub fn claims_sql(&self) -> String {
+        format!(
+            "SELECT project FROM managed.accounts WHERE account = {}",
+            sql_quote(&self.username)
+        )
+    }
+
     /// `drop_project_sql`: everything of the project except its databases: its account, the accounts it created
     /// (`created`, as `managed.accounts` lists them; a name that is not an account name is skipped), the definer's
     /// rights on its patterns, and its rows in the registry tables.
@@ -818,6 +838,23 @@ mod tests {
         let again = MysqlProject::new("blog", "").unwrap().sql(&pw, true, &[]);
         assert!(again.contains(&format!("ALTER USER 'blog'@'%' IDENTIFIED BY '{pw}';\n")));
         assert!(again.ends_with("AND (REPLACE(d.Db, '\\_', '_') = 'blog');\n"));
+    }
+
+    #[test]
+    fn a_new_project_creates_its_account_and_never_takes_one_over() {
+        let pw = "0".repeat(48);
+        let t = tenants();
+        assert_eq!(
+            t.create_account_sql(&pw),
+            format!(
+                "SET SESSION sql_log_bin = 0;\nCREATE USER 'shop_eu_admin'@'%' IDENTIFIED BY '{pw}' REQUIRE SSL;\n"
+            )
+        );
+        assert!(!t.create_account_sql(&pw).contains("IF NOT EXISTS"));
+        assert_eq!(
+            t.claims_sql(),
+            "SELECT project FROM managed.accounts WHERE account = 'shop_eu_admin'"
+        );
     }
 
     #[test]

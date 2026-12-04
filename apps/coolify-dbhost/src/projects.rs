@@ -100,6 +100,14 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+/// Removes the registry entry `dir` of a project whose creation stopped before the server held anything of it, so that
+/// no later run of the component creates or takes over what the creation refused. `project.conf` goes first: without
+/// it the project does not exist, even if the directory stays.
+pub(crate) fn forget(h: &dyn Host, dir: &str) -> io::Result<()> {
+    h.remove_file(&format!("{dir}/project.conf"))?;
+    h.must("rm", &["-rf", "--", dir]).map(|_| ())
+}
+
 fn all_projects(h: &dyn Host) -> io::Result<Vec<MysqlProject>> {
     mysql_names(h)
         .iter()
@@ -249,11 +257,33 @@ pub fn create_mysql(
             project.username
         )));
     }
+    claimed(h, &project)?;
     let dir = project_dir(name);
     h.must("install", &["-d", "-m", "0700", &dir])?;
     mysql::ensure_secret(h, log, &format!("{dir}/password"), 24, 0o400, "root:root")?;
     h.write_if_changed(&format!("{dir}/project.conf"), 0o600, &project.render())?;
     let (project, password) = load(h, name)?;
+    // The checks above are not the last word: another project may create an account of this name in the meantime.
+    // Creating the account fails then, and once it exists another project's claim on the name means it is not this
+    // project's alone; either way it is not taken over, and the registry entry goes with it.
+    if let Err(e) = mysql::root(h, &project.create_account_sql(&password.0)) {
+        forget(h, &dir)?;
+        return Err(io::Error::other(format!(
+            "the account {} could not be created, so the project was not created: {e}",
+            project.username
+        )));
+    }
+    if let Err(e) = claimed(h, &project) {
+        mysql::root(
+            h,
+            &format!(
+                "SET SESSION sql_log_bin = 0;\nDROP USER IF EXISTS {}@'%';\n",
+                sql_quote(&project.username)
+            ),
+        )?;
+        forget(h, &dir)?;
+        return Err(e);
+    }
     let mut accounts: Vec<String> = projects.iter().map(|p| p.username.clone()).collect();
     accounts.push(project.username.clone());
     apply_project(h, c, &project, &password, &accounts)?;
@@ -268,6 +298,18 @@ pub fn create_mysql(
         }
     ))?;
     Ok(())
+}
+
+/// Refuses a project's account name that `managed.accounts` gives to another project.
+fn claimed(h: &dyn Host, p: &MysqlProject) -> io::Result<()> {
+    let owners = mysql::root(h, &p.claims_sql())?;
+    match owners.lines().map(str::trim).find(|l| !l.is_empty()) {
+        Some(owner) => Err(io::Error::other(format!(
+            "the account name {} belongs to the project {owner}",
+            p.username
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// `rotate_mysql NAME`: a new password, set at once.
@@ -789,11 +831,25 @@ mod tests {
             .filter(|(c, _)| c.starts_with("docker exec -i managed-mysql mysql"))
             .map(|(_, s)| s.clone())
             .collect::<Vec<_>>();
+        // The account is created without IF NOT EXISTS before anything else uses it, and no other project claims it.
+        let created = sql
+            .iter()
+            .position(|s| s.contains("CREATE USER 'shop_admin'@'%' IDENTIFIED BY"))
+            .unwrap();
+        let claims = sql
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.contains("FROM managed.accounts WHERE account = 'shop_admin'"))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>();
+        assert_eq!(claims.len(), 2, "checked before and after the creation");
+        assert!(claims[0] < created && created < claims[1]);
         let applied = sql
             .iter()
-            .find(|s| s.contains("CREATE USER IF NOT EXISTS"))
+            .position(|s| s.contains("CREATE USER IF NOT EXISTS"))
             .unwrap();
-        assert!(applied.contains("ALTER USER 'shop_admin'@'%' IDENTIFIED BY"));
+        assert!(created < applied);
+        assert!(sql[applied].contains("ALTER USER 'shop_admin'@'%' IDENTIFIED BY"));
         assert_eq!(
             h.content(&format!("{dir}/.applied")).unwrap().trim(),
             fingerprint("shop_admin", &"ab".repeat(24))
@@ -810,6 +866,137 @@ mod tests {
                 .iter()
                 .all(|c| !c.contains(&"ab".repeat(24)))
         );
+    }
+
+    /// The answers a creation of `blog` gets until its account: a healthy server, no project yet, no account.
+    fn blog_host() -> Fake {
+        let h = Fake::default();
+        h.answer(HEALTH, 0, "healthy\n")
+            .answer("openssl rand -hex 24", 0, &format!("{}\n", "ab".repeat(24)))
+            .answer(&format!("find {MYSQL_PROJECTS}"), 0, "");
+        h
+    }
+
+    /// Every SQL of the superuser, in order.
+    fn root_sql(h: &Fake) -> Vec<String> {
+        h.stdin
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(c, _)| c.starts_with("docker exec -i managed-mysql mysql"))
+            .map(|(_, s)| s.clone())
+            .collect()
+    }
+
+    #[test]
+    fn an_account_another_project_created_meanwhile_stops_the_creation_and_is_not_taken_over() {
+        // The check finds no account; then another project's managed.create_account makes one of the name.
+        let h = blog_host();
+        h.answer_stdin(
+            "CREATE USER 'blog'@'%'",
+            1,
+            "",
+            "ERROR 1396 (HY000) at line 2: Operation CREATE USER failed for 'blog'@'%'",
+        );
+        let err = create_mysql(&h, &Lines::default(), &config(""), "blog", "").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("the account blog could not be created, so the project was not created"),
+            "{err}"
+        );
+        let sql = root_sql(&h);
+        assert!(
+            sql.iter().all(|s| !s.contains("IF NOT EXISTS 'blog'")
+                && !s.contains("ALTER USER 'blog'")
+                && !s.contains("GRANT")),
+            "nothing was done to the account: {sql:?}"
+        );
+        let dir = format!("{MYSQL_PROJECTS}/blog");
+        assert!(!mysql_exists(&h, "blog"));
+        assert!(h.ran(&format!("rm -rf -- {dir}")));
+        assert!(h.content(&format!("{dir}/connection.env")).is_none());
+    }
+
+    #[test]
+    fn an_account_name_another_project_claims_stops_the_creation_and_the_account_goes() {
+        const CLAIMS: &str = "FROM managed.accounts WHERE account = 'blog'";
+        // Before the account exists nobody claims the name; once it exists, managed.accounts gives it to shop.
+        let h = blog_host();
+        h.answer_stdin(CLAIMS, 0, "shop\n", "")
+            .answer_stdin_once(CLAIMS, 0, "");
+        let err = create_mysql(&h, &Lines::default(), &config(""), "blog", "").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the account name blog belongs to the project shop"
+        );
+        let sql = root_sql(&h);
+        let created = sql
+            .iter()
+            .position(|s| s.contains("CREATE USER 'blog'@'%'"))
+            .unwrap();
+        let dropped = sql
+            .iter()
+            .position(|s| s.contains("DROP USER IF EXISTS 'blog'@'%';"))
+            .unwrap();
+        assert!(created < dropped);
+        assert!(
+            sql.iter().all(|s| !s.contains("IF NOT EXISTS 'blog'")
+                && !s.contains("ALTER USER 'blog'")
+                && !s.contains("GRANT")),
+            "the account got nothing before it went: {sql:?}"
+        );
+        assert!(!mysql_exists(&h, "blog"));
+        assert!(h.ran(&format!("rm -rf -- {MYSQL_PROJECTS}/blog")));
+
+        // A name claimed before the creation is refused before anything is written.
+        let h = blog_host();
+        h.answer_stdin(CLAIMS, 0, "shop\n", "");
+        let err = create_mysql(&h, &Lines::default(), &config(""), "blog", "").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the account name blog belongs to the project shop"
+        );
+        assert!(root_sql(&h).iter().all(|s| !s.contains("CREATE USER")));
+        assert!(!mysql_exists(&h, "blog"));
+        assert!(
+            h.content(&format!("{MYSQL_PROJECTS}/blog/password"))
+                .is_none()
+        );
+    }
+
+    /// The account procedures never take over an account another caller created (lab-tested on MySQL 8.4 with a
+    /// session holding an old snapshot): their reads start fresh, a new name is claimed only after `CREATE USER`
+    /// without `IF NOT EXISTS` made it, and a taken name is the procedures' own error.
+    #[test]
+    fn the_account_procedures_claim_a_new_name_only_after_creating_it() {
+        let p = mysql::PROCEDURES;
+        let body = |name: &str| {
+            let start = p.find(&format!("PROCEDURE managed.{name}(")).unwrap();
+            &p[start..start + p[start..].find("END$$").unwrap()]
+        };
+        let check = body("check_request");
+        assert!(check.find("COMMIT;").unwrap() < check.find("SELECT name").unwrap());
+        let create = body("create_account");
+        assert!(create.contains("DECLARE EXIT HANDLER FOR 1396"));
+        assert!(create.contains("'managed: the account name is not available'"));
+        let new_name = create
+            .find("CONCAT('CREATE USER ', QUOTE(p_account)")
+            .unwrap();
+        let execute = create[new_name..]
+            .find("EXECUTE managed_prepared;")
+            .unwrap()
+            + new_name;
+        let claim = create.find("INSERT INTO managed.accounts").unwrap();
+        assert!(create.find("CALL managed.check_request").unwrap() < new_name);
+        assert!(
+            execute < claim,
+            "the name is claimed after the account exists"
+        );
+        assert!(claim < create.find("CONCAT('ALTER USER '").unwrap());
+        // The only CREATE USER IF NOT EXISTS is for an account the caller's project already owns.
+        let owned = create.find("IF v_owned THEN").unwrap();
+        assert!(create.find("CREATE USER IF NOT EXISTS").unwrap() > owned);
+        assert_eq!(create.matches("CREATE USER IF NOT EXISTS").count(), 1);
     }
 
     #[test]
