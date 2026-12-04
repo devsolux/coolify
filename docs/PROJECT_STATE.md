@@ -13,6 +13,8 @@ Verify these claims against the repository before relying on them.
 | Upstream analysed up to | `f55221789…`, v4.7.10 (`migration/state.json`: `last_analyzed`; run `run-fb4bf6a36-f55221789`) |
 | Upstream integrated up to | `fb4bf6a3…`, v4.7.9 (`last_integrated`); `coolify-port mark-integrated --run-id run-fb4bf6a36-f55221789` records the 4.7.10 port once it is merged |
 | Toolchain | Rust 1.100.1, MSRV 1.100 (`rust-toolchain.toml`); Node.js 24 or newer for the web UI (`.nvmrc`, `engines`) |
+| Image | `ghcr.io/devsolux/coolify-rs:<version>`, amd64 and arm64, built from `Dockerfile` (Debian 12, uid 9999, `tini`, `cloudflared` 2026.11.2); not yet published |
+| Repository | `github.com/devsolux/coolify`: private, no release yet, `registry/dist` not yet published. The install command, `upgrade.sh`, the image and the plugin registry's default address answer 404 to anyone signed out until the repository and the `coolify-rs` package are public and a release exists. Until then, [install from a local build](INSTALL.md#install-from-a-local-build) |
 
 ## Where things are documented
 
@@ -21,9 +23,11 @@ Verify these claims against the repository before relying on them.
 - Contracts: [API_COMPATIBILITY.md](API_COMPATIBILITY.md), [DATABASE_COMPATIBILITY.md](DATABASE_COMPATIBILITY.md),
   [SECURITY_MODEL.md](SECURITY_MODEL.md).
 - Upstream versions and captured artifacts: [UPSTREAM_BASELINE.md](UPSTREAM_BASELINE.md).
-- Architectural decisions: ADRs 0001–0016 in [decisions/](decisions/).
+- Architectural decisions: ADRs 0001–0018 in [decisions/](decisions/) (0017 is proposed).
 - Database hosts (coolify-rs's own, behind a flag until the check on a real server):
   [DATABASE_HOSTS.md](DATABASE_HOSTS.md); the server runbooks are in [deploy/](../deploy/README.md).
+- The container image and the Docker Compose install: [INSTALL.md](INSTALL.md#what-runs-on-the-server), and the
+  release checks in [deploy/coolify-rs/](../deploy/coolify-rs/README.md).
 - What changed in each release: [releases/](releases/).
 - Upstream migration runs: `migration/ledger/`.
 

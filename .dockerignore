@@ -1,11 +1,25 @@
-target
-.upstream
-.migration-runs
-compat/reference/secrets
-.git
-frontend/node_modules
-frontend/dist
-compat/ui/node_modules
-compat/ui/shots
-.claude
+# An allowlist: the build context holds only what the Dockerfile copies. Everything else stays on this machine,
+# including the test hosts' SSH keys (compat/*/secrets), the reference instance's tokens and any .env file.
+# A new build input is added here and in the Dockerfile together.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.cargo/config.toml
+!apps/
+!crates/
+!compat/api/upstream-routes.json
+!compat/baseline/
+!templates/service-templates-latest.json
+!scripts/dbhost-agent.sh
+!frontend/
+
+# Build output, installed packages and local files inside the allowed folders.
 **/target
+**/node_modules
+frontend/dist
+frontend/.gitignore
+**/secrets
+**/.env
+**/.env.*
+**/.DS_Store

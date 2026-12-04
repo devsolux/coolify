@@ -71,11 +71,16 @@ This is the normal coolify-rs installer. On a Coolify server it:
 
 - keeps `/data/coolify/source/.env`, with your `APP_KEY`, database password and other secrets, and saves a copy of it
   as `.env-<date>` first;
-- keeps the `coolify-db` and `coolify-redis` volumes, the SSH keys in `/data/coolify/ssh`, and the proxy;
+- keeps the `coolify-db` and `coolify-redis` volumes, `/data/coolify/ssh`, and the proxy. The private keys stay in the
+  database: coolify-rs deletes the key files in `/data/coolify/ssh/keys` when it starts, and Coolify writes them again
+  from the database before it uses one;
 - replaces the Compose files in `/data/coolify/source` with coolify-rs's, and keeps your `docker-compose.custom.yml`;
 - replaces the `coolify` container with coolify-rs, which also answers to the `coolify-realtime` name, so existing proxy
   settings keep working;
+- adds the `coolify-rs-data` volume for coolify-rs's own files;
 - adds its own settings to `.env`: the `COOLIFY_RS_*` lines.
+
+What runs afterwards, and how to change a setting, is in [INSTALL.md](INSTALL.md#what-runs-on-the-server).
 
 The switch takes a minute or two. Everyone is signed out.
 
@@ -108,7 +113,18 @@ curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash -s 4.7.10
 ```
 
 It keeps the same `.env`, database and keys, and brings back Coolify's containers. The `COOLIFY_RS_*` lines in `.env`
-are ignored by Coolify.
+are ignored by Coolify. Coolify does not use the `coolify-rs-data` volume either; once you stay with Coolify, remove it:
+
+```bash
+docker volume rm coolify-rs-data
+```
+
+coolify-rs also leaves these behind. Coolify does not read them, so they can stay or go:
+
+- `/data/coolify/ssh/known_hosts` and `/data/coolify/ssh/home`: the pinned host keys and ssh's home folder;
+- `/data/coolify/backups/coolify-rs-upgrades/`: the database dumps that `upgrade.sh` made before each upgrade;
+- `/data/coolify/source/upgrade-<date>.log`: the logs of those upgrades;
+- the `COOLIFY_RS_*` lines in `/data/coolify/source/.env`.
 
 If something went wrong with the data itself, restore your backup after going back:
 

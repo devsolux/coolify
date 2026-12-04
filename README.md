@@ -148,6 +148,8 @@ plugins/                the plugin SDK and first-party plugins (a separate wasm3
 registry/               the plugin registry: entries and the signed index
 frontend/               the web UI (Svelte 5)
 compat/                 baselines, route inventory, mapping registry, differential and screenshot tests
+scripts/install/        the installer, the upgrade script and the Compose files a server runs
+deploy/                 the image and Compose install checks, and the database host reference servers
 docs/                   architecture, compatibility, security model and decisions (docs/decisions)
 ```
 

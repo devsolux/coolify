@@ -21,7 +21,13 @@ use the databases.
 ## 1. Before you start
 
 - **coolify-rs runs on another server,** with `COOLIFY_RS_DATABASE_HOSTS=on`. It is never installed on the database
-  host, and the database host never runs Coolify resources or a proxy.
+  host, and the database host never runs Coolify resources or a proxy. On the coolify-rs server, add the line to
+  `/data/coolify/source/.env` and recreate the container
+  ([Change a setting](../../docs/INSTALL.md#change-a-setting)), then check it:
+
+  ```bash
+  docker exec coolify printenv COOLIFY_RS_DATABASE_HOSTS
+  ```
 - **Order the server.** A Cloud 8 with Ubuntu 24.04 LTS (KVM). Hostname in the order form: `db.example.com`.
 - **SSH access as root, with keys only.**
   - Add the public key of the private key coolify-rs will use (Keys & Tokens in coolify-rs) to

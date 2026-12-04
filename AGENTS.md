@@ -35,6 +35,7 @@ Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0018; 0017 is pro
 | `frontend/` | The web UI: Svelte 5, TypeScript, Vite, Tailwind 4; upstream CSS vendored in `src/upstream/` |
 | `compat/` | Upstream baseline, route and mapping registries, differential tests, reference instance, SSH test host |
 | `scripts/` | `test.sh`, reference and test-host scripts, the installer |
+| `deploy/` | The image and Compose install checks (`deploy/coolify-rs`), and the database host reference servers |
 | `docs/` | State, strategy, compatibility, security model, plugins, ADRs, release notes |
 
 The root workspace is `members = ["crates/*", "apps/*"]`. Anything under `apps/` is built with the

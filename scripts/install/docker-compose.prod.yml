@@ -1,7 +1,7 @@
 services:
-  # Placeholder for "soketi" overrides in a docker-compose.custom.yml carried over from an upstream
-  # installation. Without this entry, such an override is an incomplete service and every upgrade fails.
-  # It uses the coolify-rs image, so install and upgrade do not pull another image.
+  # Coolify's own Compose file keeps an empty "soketi" service, so that a docker-compose.custom.yml which overrides it
+  # stays a complete service and the upgrade does not fail. Zero replicas: it never starts. It names the coolify-rs
+  # image, so install and upgrade pull nothing more.
   soketi:
     image: "${COOLIFY_RS_REGISTRY:-ghcr.io}/${COOLIFY_RS_IMAGE:-devsolux/coolify-rs}:${LATEST_IMAGE:-latest}"
     deploy:
@@ -10,6 +10,9 @@ services:
     image: "${COOLIFY_RS_REGISTRY:-ghcr.io}/${COOLIFY_RS_IMAGE:-devsolux/coolify-rs}:${LATEST_IMAGE:-latest}"
     command: ["boot"]
     volumes:
+      # What coolify-rs writes at run time (pending imports, the version and changelog files, webhook receipts of
+      # server transfers), so that an upgrade, which replaces the container, keeps it.
+      - coolify-rs-data:/data/coolify-rs
       - /data/coolify/ssh:/data/coolify-rs/ssh
       - /data/coolify/images:/data/coolify-rs/images
     environment:
@@ -18,13 +21,16 @@ services:
       - /data/coolify/source/.env
     ports:
       - "${APP_PORT:-8000}:8080"
-    expose:
-      - "${APP_PORT:-8000}"
     networks:
       coolify:
-        # Realtime ran in the coolify-realtime container before upstream 4.4; existing proxy upstreams keep the name.
+        # Coolify's container answers to this name too, and proxy configurations may still point at it.
         aliases:
           - coolify-realtime
+    # The server runs as uid 9999 and needs no capability and no setuid program.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "/usr/local/bin/coolify-rs", "healthcheck"]
       interval: 5s
@@ -64,6 +70,8 @@ volumes:
     name: coolify-db
   coolify-redis:
     name: coolify-redis
+  coolify-rs-data:
+    name: coolify-rs-data
 
 networks:
   coolify:

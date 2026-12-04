@@ -1,12 +1,16 @@
 services:
     coolify:
         container_name: coolify
+        # A fixed host name. Deployments, backups and scheduled tasks record the host that runs them, and at startup
+        # coolify-rs fails the runs of its own host that a restart or an upgrade interrupted. The default, the
+        # container ID, changes with every upgrade, so those runs would stay "in progress" until their timeout.
+        hostname: coolify
         restart: always
-        working_dir: /var/www/html
         extra_hosts:
             - host.docker.internal:host-gateway
+        # 8080 serves the API and the UI; 6002 serves /terminal/ws for the proxy of an instance with a domain.
         expose:
-            - "6001"
+            - "8080"
             - "6002"
         networks:
             - coolify

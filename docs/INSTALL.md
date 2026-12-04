@@ -59,6 +59,51 @@ Set these in the environment of `bash`, for example `curl ... | sudo AUTOUPDATE=
 | `AUTOUPDATE=false` | Turn off automatic updates |
 | `DOCKER_ADDRESS_POOL_BASE`, `DOCKER_ADDRESS_POOL_SIZE`, `DOCKER_POOL_FORCE_OVERRIDE` | Docker's address pool, as in Coolify's installer |
 
+## What runs on the server
+
+`/data/coolify/source` holds `.env` and the Compose files: `docker-compose.yml`, `docker-compose.prod.yml` and, if you
+add one, `docker-compose.custom.yml`, which is kept on every upgrade. They start three containers on the `coolify`
+network:
+
+| Container | Image | What it does |
+|---|---|---|
+| `coolify` | `ghcr.io/devsolux/coolify-rs:<version>` | The API, the web UI and all background work. Its host name is `coolify` |
+| `coolify-db` | `postgres:15-alpine` | The database, in the `coolify-db` volume |
+| `coolify-redis` | `redis:7-alpine` | Part of Coolify's layout, so that its volume and a `docker-compose.custom.yml` that changes it stay valid. coolify-rs does not use it |
+
+| Port | Use |
+|---|---|
+| 8000 on the server (`APP_PORT`) | The dashboard and the API (port 8080 in the container) |
+| 6002 in the `coolify` network only | `/terminal/ws`, for the proxy of an instance with a domain. The dashboard's own port serves it too |
+
+| In the `coolify` container | From | Holds |
+|---|---|---|
+| `/data/coolify-rs/ssh` | `/data/coolify/ssh` | The pinned host keys (`known_hosts`) and ssh's home folder (`home`). Private keys stay in the database: coolify-rs deletes every file in `keys` when it starts, and writes a key there only while a command runs |
+| `/data/coolify-rs/images` | `/data/coolify/images` | Avatars and project icons |
+| `/data/coolify-rs` | the `coolify-rs-data` volume | The version file, changelogs, database imports waiting to run, webhook receipts of server transfers |
+
+The `coolify` container runs as uid 9999, with no Linux capabilities and `no-new-privileges`, and its image has no
+setuid program. Process 1 is `tini`, which stops coolify-rs cleanly and reaps the processes `ssh` leaves behind. It has
+no Docker socket: it manages this server over SSH, like every other server. Besides coolify-rs, the image holds `ssh`,
+`curl` and `cloudflared`, the last for servers reached through a Cloudflare tunnel.
+
+## Change a setting
+
+coolify-rs reads its settings (the `COOLIFY_RS_*` variables, `APP_KEY` and the others) from
+`/data/coolify/source/.env` when its container is created. `docker restart coolify` keeps the old values. After
+editing `.env`, recreate the container, as root:
+
+```bash
+cd /data/coolify/source && docker compose --env-file .env -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --force-recreate coolify
+```
+
+With a `docker-compose.custom.yml`, add `-f docker-compose.custom.yml` after the other two files. Everyone is signed out.
+To check a value:
+
+```bash
+docker exec coolify printenv COOLIFY_RS_DATABASE_HOSTS
+```
+
 ## Upgrade
 
 Use the Upgrade button in the dashboard, turn on automatic updates in Settings, or run on the server:
@@ -93,8 +138,10 @@ Images: `ghcr.io/devsolux/coolify-rs:<version>` and `:latest`, for `linux/amd64`
 
 ## Install from a local build
 
-To try a change before it is released, build the image on a machine with Docker and this repository. Its tag must match
-the version in `scripts/install/versions.json`:
+To try a change before it is released, build the image on a machine with Docker 23 or later (the Dockerfile needs
+BuildKit) and this repository. The release build of the Rust binary needs about 8 GB of memory for Docker (Docker
+Desktop: Settings, Resources); run nothing else heavy in Docker meanwhile. Give it the name and tag a release would have; the tag must match the version in
+`scripts/install/versions.json`:
 
 ```bash
 VERSION=$(python3 -c "import json; print(json.load(open('scripts/install/versions.json'))['coolify']['v4']['version'])")
@@ -111,5 +158,8 @@ grep -q host.docker.internal /etc/hosts || echo "127.0.0.1 host.docker.internal"
 curl -fsSL http://host.docker.internal:8899/install.sh |
   COOLIFY_RS_CDN=http://host.docker.internal:8899 COOLIFY_RS_IMAGE_FILE="$PWD/coolify-rs.tar" bash
 ```
+
+The image file sets `COOLIFY_RS_PULL=false`, so later upgrades use images already on the server (see
+[Installer settings](#installer-settings)).
 
 A throwaway virtual machine (Multipass, OrbStack, UTM or a cloud server) is a good place for a first try.

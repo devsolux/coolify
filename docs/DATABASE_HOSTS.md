@@ -21,6 +21,10 @@ keep running.
 | `COOLIFY_RS_DATABASE_HOSTS=on` | Turns the feature on. Any other value, or none, leaves it off. |
 | `COOLIFY_RS_DBHOST_AGENTS` | The directory with the agent builds coolify-rs installs. Default: `/usr/share/coolify-rs/dbhost`. |
 
+On a server installed with `install.sh`, add `COOLIFY_RS_DATABASE_HOSTS=on` to `/data/coolify/source/.env` and
+recreate the `coolify` container, as described in [Change a setting](INSTALL.md#change-a-setting). The image already
+holds the agent directory.
+
 The agent directory holds `coolify-dbhost-x86_64`, `coolify-dbhost-aarch64` and a `SHA256SUMS` file that lists both
 in `sha256sum` format. coolify-rs checks the hashes at startup. If the directory is missing or a hash does not match,
 the feature still starts. Every task that needs the agent is refused, and the log says why.

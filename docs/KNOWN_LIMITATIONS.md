@@ -25,11 +25,18 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **Version.** `GET /api/v1/version`, notification footers and server transfer bundles report the Coolify version a
   release implements (`4.7.10`), not the coolify-rs version: API clients and Coolify instances compare them with
   Coolify releases. The dashboard and the upgrade checks use the coolify-rs version.
-- **Install layout.** No SSH key files or multiplexing sockets on disk, ports 6001 and 6002 are not published, and
-  there are no `applications`, `databases`, `services` or `backups` mounts. The terminal websocket is served at
+- **Install layout.** No SSH key files or multiplexing sockets on disk (at start coolify-rs deletes the files in
+  `/data/coolify/ssh/keys`, which upstream writes again from the database before it uses a key), ports 6001 and 6002
+  are not published, and there are no `applications`, `databases`, `services` or `backups` mounts. The terminal websocket is served at
   `/terminal/ws` on the UI's port, and on port 6002 inside the `coolify` network, where the proxy configuration of an
   instance with a domain sends it (`COOLIFY_RS_TERMINAL_LISTEN`, `off` to turn it off). `TERMINAL_PROTOCOL`,
   `TERMINAL_HOST` and `TERMINAL_PORT` do not apply. Nothing listens on port 6001: live updates use the UI's port.
+  The `coolify` container has the fixed host name `coolify` (upstream's is the container ID, new with every upgrade),
+  so the deployments, backups and scheduled tasks an upgrade interrupts are failed when the new container starts. It
+  keeps what coolify-rs writes at run time in the `coolify-rs-data` volume, runs as uid 9999 with no capabilities and
+  `no-new-privileges`, and has `tini` as process 1. The `coolify-redis` container still runs, unused, so that its
+  volume and a `docker-compose.custom.yml` written for Coolify stay valid. See
+  [INSTALL.md](INSTALL.md#what-runs-on-the-server).
 - **Startup tasks.** Of upstream's `app:init`, coolify-rs does not run `cleanup:names`, the environment-name slash
   fix, the Coolify database backup restore, the user email update or the cleanup of unused proxy networks.
   `cleanup:stucked-resources` runs on its schedule only. The alive signal to upstream's telemetry address is left out on
