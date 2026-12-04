@@ -68,9 +68,12 @@ bash /data/coolify/source/upgrade.sh <version> <helper version>
 ```
 
 The versions are in the newest release's
-[`versions.json`](https://github.com/devsolux/coolify-rs/releases/latest/download/versions.json).
-`upgrade.sh` first dumps the database to `/data/coolify/backups/coolify-rs-upgrades/`, and stops if that fails. To
-restore a dump:
+[`versions.json`](https://github.com/devsolux/coolify/releases/latest/download/versions.json).
+`upgrade.sh` downloads the new Compose files to a temporary folder and dumps the database to
+`/data/coolify/backups/coolify-rs-upgrades/`. Only when both succeed does it put the files in `/data/coolify/source`;
+otherwise it stops and the installation stays as it was. A stopped `coolify-db` container is started for the dump. When
+the `coolify-db` volume exists but the container does not, the upgrade stops; `COOLIFY_RS_SKIP_DB_BACKUP=true` (in the
+environment of `upgrade.sh`) upgrades without a dump. To restore a dump:
 
 ```bash
 docker exec -i coolify-db pg_restore -U coolify -d coolify --clean --if-exists < <dump file>

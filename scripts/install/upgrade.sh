@@ -62,15 +62,37 @@ write_status() {
     fi
 }
 
-# Dumps the database of a running installation. Returns non-zero when no complete dump was written.
+# Dumps the database of the installation. Returns non-zero when no complete dump was written.
+# A stopped coolify-db container is started for the dump; the restart below replaces it anyway. Only a server
+# without the coolify-db volume has no database to back up. COOLIFY_RS_SKIP_DB_BACKUP=true upgrades without one.
 backup_database() {
-    if ! docker ps --format '{{.Names}}' | grep -qx coolify-db; then
-        log "No running coolify-db container, so there is nothing to back up"
-        return 0
-    fi
-    local db_user db_name target
+    local db_user db_name target waited=0
     db_user=$(existing_setting DB_USERNAME)
     db_name=$(existing_setting DB_DATABASE)
+    if [ "${COOLIFY_RS_SKIP_DB_BACKUP:-false}" = "true" ]; then
+        log "WARNING: COOLIFY_RS_SKIP_DB_BACKUP=true, so the database is not backed up"
+        return 0
+    fi
+    if ! docker ps --format '{{.Names}}' | grep -qx coolify-db; then
+        if docker ps -a --format '{{.Names}}' | grep -qx coolify-db; then
+            log "Starting the stopped coolify-db container to back up the database"
+            docker start coolify-db >>"$LOGFILE" 2>&1 || return 1
+            until docker exec coolify-db pg_isready -U "${db_user:-coolify}" -d "${db_name:-coolify}" >/dev/null 2>&1; do
+                if [ "$waited" -ge 60 ]; then
+                    log "ERROR: coolify-db did not accept connections within 60 seconds"
+                    return 1
+                fi
+                sleep 2
+                waited=$((waited + 2))
+            done
+        elif docker volume inspect coolify-db >/dev/null 2>&1; then
+            log "ERROR: The coolify-db volume exists, but there is no coolify-db container to dump it with"
+            return 1
+        else
+            log "No coolify-db volume, so there is no database to back up"
+            return 0
+        fi
+    fi
     target="${BACKUP_DIR}/pre-upgrade-${DATE}.dump"
     mkdir -p "$BACKUP_DIR"
     if ! docker exec coolify-db pg_dump -U "${db_user:-coolify}" -d "${db_name:-coolify}" -Fc >"${target}.partial" 2>>"$LOGFILE"; then
@@ -165,21 +187,36 @@ echo "============================================================" >>"$LOGFILE"
 log_section "Step 1/6: Downloading configuration files"
 write_status "1" "Downloading configuration files"
 echo "1/6 Downloading latest configuration files..."
-log "Downloading docker-compose.yml from ${CDN}/docker-compose.yml"
-curl -fsSL -L $CDN/docker-compose.yml -o /data/coolify/source/docker-compose.yml
-log "Downloading docker-compose.prod.yml from ${CDN}/docker-compose.prod.yml"
-curl -fsSL -L $CDN/docker-compose.prod.yml -o /data/coolify/source/docker-compose.prod.yml
-log "Downloading env.production from ${CDN}/env.production"
-curl -fsSL -L $CDN/env.production -o /data/coolify/source/.env.production
-log "Downloading upgrade-postgres.sh from ${CDN}/upgrade-postgres.sh"
-curl -fsSL -L $CDN/upgrade-postgres.sh -o /data/coolify/source/upgrade-postgres.sh
-chmod +x /data/coolify/source/upgrade-postgres.sh
+# The files go into place only after the database backup, so a failed download or backup leaves the installation as it was.
+if ! DOWNLOAD_DIR=$(mktemp -d /data/coolify/source/.upgrade-download.XXXXXX); then
+    log "ERROR: Could not create a directory for the downloads in /data/coolify/source"
+    write_status "error" "Could not create a directory for the downloads in /data/coolify/source"
+    echo "     ERROR: Could not create a directory for the downloads in /data/coolify/source. Aborting upgrade."
+    exit 1
+fi
+trap 'rm -rf "$DOWNLOAD_DIR"' EXIT
+
+# Downloads ${CDN}/$1 to the download directory as $2. Stops the upgrade when the download fails.
+download() {
+    log "Downloading $1 from ${CDN}/$1"
+    if ! curl -fsSL "${CDN}/$1" -o "${DOWNLOAD_DIR}/$2" 2>>"$LOGFILE"; then
+        log "ERROR: Failed to download ${CDN}/$1"
+        write_status "error" "Failed to download $1"
+        echo "     ERROR: Failed to download ${CDN}/$1. Aborting upgrade."
+        exit 1
+    fi
+}
+download docker-compose.yml docker-compose.yml
+download docker-compose.prod.yml docker-compose.prod.yml
+download env.production .env.production
+download upgrade-postgres.sh upgrade-postgres.sh
+chmod +x "${DOWNLOAD_DIR}/upgrade-postgres.sh"
 log "Configuration files downloaded successfully"
 echo "     Done."
 
-# Extract all images from docker-compose configuration
+# Extract all images from the downloaded docker-compose configuration
 log "Extracting all images from docker-compose configuration..."
-COMPOSE_FILES="-f /data/coolify/source/docker-compose.yml -f /data/coolify/source/docker-compose.prod.yml"
+COMPOSE_FILES="-f ${DOWNLOAD_DIR}/docker-compose.yml -f ${DOWNLOAD_DIR}/docker-compose.prod.yml"
 
 # Check if custom compose file exists
 if [ -f /data/coolify/source/docker-compose.custom.yml ]; then
@@ -215,6 +252,11 @@ if ! backup_database; then
     echo "     ERROR: The database backup failed. Aborting upgrade."
     exit 1
 fi
+
+for file in docker-compose.yml docker-compose.prod.yml .env.production upgrade-postgres.sh; do
+    mv -f "${DOWNLOAD_DIR}/${file}" "/data/coolify/source/${file}"
+done
+log "Configuration files moved into /data/coolify/source"
 
 # Backup existing .env file before making any changes
 if [ "$SKIP_BACKUP" != "true" ]; then

@@ -1155,15 +1155,14 @@ done
 
 if [ $WAITED -ge $MAX_WAIT ]; then
     if [ "$SEEN_STATUS_FILE" = false ]; then
-        # Never saw status file - fallback to old behavior (wait 20s + health check)
-        log "Status file not found, using fallback wait"
-        echo " - Status file not found, waiting 20 seconds..."
-        sleep 20
+        # upgrade.sh writes the status file before it returns, so the upgrade did not run.
+        log "Status file not found"
+        echo " - ERROR: The upgrade did not start: ${UPGRADE_STATUS_FILE} was never written"
     else
         echo " - ERROR: Upgrade timed out after ${MAX_WAIT}s"
-        echo " - Please check the upgrade logs: /data/coolify/source/upgrade-*.log"
-        exit 1
     fi
+    echo " - Please check the upgrade logs: /data/coolify/source/upgrade-*.log"
+    exit 1
 fi
 
 # Final health verification - wait for container to be healthy

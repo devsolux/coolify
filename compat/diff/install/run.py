@@ -131,7 +131,7 @@ def stage_deploy():
 
 def stage_abort():
     code, out = on(RS, "vm_backup_abort.sh")
-    ok = code == 0 and "exit=1" in out and "status=error|The database backup failed" in out and "container unchanged" in out
+    ok = code == 0 and "exit=1" in out and "status=error|The database backup failed" in out and "container unchanged" in out and "files unchanged" in out
     print(out.strip()[:400])
     print(("ok   " if ok else "FAIL ") + "a failed backup stops the upgrade")
     if not ok:
