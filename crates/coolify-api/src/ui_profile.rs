@@ -26,8 +26,8 @@ use crate::session::{Flash, NO_TEAM, SessionUser};
 use crate::state::AppState;
 use crate::ui_notifications::{summarize, toast_error};
 use crate::ui_teams::{
-    confirm_steps, image_response, password_incorrect, prepare_avatar, remove_image,
-    session_password_ok, toast_with_errors, valid_email, write_image,
+    confirm_steps, image_response, password_incorrect, remove_image, session_password_ok,
+    toast_with_errors, valid_email, write_image,
 };
 
 /// `constants.email_change.verification_code_expiry_minutes`.
@@ -374,7 +374,7 @@ async fn upload_avatar(
     Extension(session): Extension<SessionUser>,
     body: Bytes,
 ) -> ApiResult {
-    let contents = match prepare_avatar(&body) {
+    let contents = match crate::ui_teams::prepare_avatar_blocking(body).await {
         Ok(c) => c,
         Err(errors) => return Ok(error(summarize(&errors).unwrap_or_default())),
     };

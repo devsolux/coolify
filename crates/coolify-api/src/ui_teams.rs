@@ -113,10 +113,15 @@ pub(crate) fn images_dir() -> PathBuf {
         .join("images")
 }
 
+/// The largest side `uploadAvatar` accepts (`dimensions:max_width=6000,max_height=6000`).
+const AVATAR_MAX_SIDE: u32 = 6000;
+
 /// The rules of `uploadAvatar`, then `AvatarStorageService::compress`: a JPEG of at most 256
-/// pixels is kept; anything else is cropped to the centre and scaled to 256 JPEG.
+/// pixels is kept; anything else is cropped to the centre and scaled to 256 JPEG. Like upstream's rules, which read
+/// only the header (`getimagesize`), the size and dimensions are checked before anything is decoded, and the decoder
+/// is limited to an image of the largest size allowed: a small file must not unpack into gigabytes.
 pub(crate) fn prepare_avatar(bytes: &[u8]) -> Result<Vec<u8>, Vec<String>> {
-    use image::{GenericImageView, ImageFormat};
+    use image::{GenericImageView, ImageFormat, ImageReader, Limits};
     let mut errors = Vec::new();
     if bytes.is_empty() {
         return Err(vec!["The avatar field is required.".to_string()]);
@@ -126,10 +131,29 @@ pub(crate) fn prepare_avatar(bytes: &[u8]) -> Result<Vec<u8>, Vec<String>> {
         format,
         Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
     );
-    let decoded = allowed
-        .then(|| image::load_from_memory(bytes).ok())
+    let reader = || {
+        let mut r = ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?;
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(AVATAR_MAX_SIDE);
+        limits.max_image_height = Some(AVATAR_MAX_SIDE);
+        // RGBA of the largest image allowed, and room for the decoder's own buffers.
+        limits.max_alloc = Some(u64::from(AVATAR_MAX_SIDE).pow(2) * 4 + 64 * 1024 * 1024);
+        r.limits(limits);
+        Some(r)
+    };
+    // The header alone: its dimensions, without the limits, which would refuse an image that is too large.
+    let dimensions = allowed
+        .then(|| {
+            ImageReader::new(std::io::Cursor::new(bytes))
+                .with_guessed_format()
+                .ok()?
+                .into_dimensions()
+                .ok()
+        })
         .flatten();
-    if decoded.is_none() {
+    if dimensions.is_none() {
         errors.push("The avatar field must be an image.".to_string());
     }
     if !allowed {
@@ -138,14 +162,14 @@ pub(crate) fn prepare_avatar(bytes: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     if bytes.len() > 5120 * 1024 {
         errors.push("The avatar field must not be greater than 5120 kilobytes.".to_string());
     }
-    if decoded
-        .as_ref()
-        .is_some_and(|d| d.width() > 6000 || d.height() > 6000)
-    {
+    if dimensions.is_some_and(|(w, h)| w > AVATAR_MAX_SIDE || h > AVATAR_MAX_SIDE) {
         errors.push("The avatar field has invalid image dimensions.".to_string());
     }
-    let Some(img) = decoded.filter(|_| errors.is_empty()) else {
+    if !errors.is_empty() {
         return Err(errors);
+    }
+    let Some(img) = reader().and_then(|r| r.decode().ok()) else {
+        return Err(vec!["The avatar field must be an image.".to_string()]);
     };
     let (w, h) = img.dimensions();
     if format == Some(ImageFormat::Jpeg) && w <= 256 && h <= 256 {
@@ -168,6 +192,17 @@ pub(crate) fn prepare_avatar(bytes: &[u8]) -> Result<Vec<u8>, Vec<String>> {
         .encode_image(&canvas)
         .map_err(|_| vec!["Unable to compress the profile picture.".to_string()])?;
     Ok(out)
+}
+
+/// [`prepare_avatar`] on the blocking pool, two at a time: decoding the largest image allowed takes about 150 MB and
+/// seconds of CPU, which must not stall the server's async workers or add up across concurrent uploads.
+pub(crate) async fn prepare_avatar_blocking(bytes: Bytes) -> Result<Vec<u8>, Vec<String>> {
+    static DECODING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let failed = || vec!["Unable to compress the profile picture.".to_string()];
+    let _permit = DECODING.acquire().await.map_err(|_| failed())?;
+    tokio::task::spawn_blocking(move || prepare_avatar(&bytes))
+        .await
+        .unwrap_or_else(|_| Err(failed()))
 }
 
 pub(crate) async fn write_image(path: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
@@ -1111,7 +1146,7 @@ async fn upload_avatar(
     if !ctx.is_team_admin() {
         return Ok(unauthorized());
     }
-    let contents = match prepare_avatar(&body) {
+    let contents = match prepare_avatar_blocking(body).await {
         Ok(c) => c,
         Err(errors) => {
             return Ok(toast_error(
@@ -1462,5 +1497,54 @@ mod tests {
         assert_eq!((out.width(), out.height()), (256, 256));
         // A small JPEG stays byte for byte.
         assert_eq!(prepare_avatar(&jpeg).unwrap(), jpeg);
+    }
+
+    /// A PNG whose header says 20000 × 20000 pixels: a file of a few hundred bytes that a decoder would unpack into
+    /// 1.6 GB. It is refused from its header, as upstream's `dimensions` rule refuses it, and never decoded.
+    #[test]
+    fn an_avatar_too_large_to_decode_is_refused_from_its_header() {
+        fn crc32(data: &[u8]) -> u32 {
+            let mut crc = 0xffff_ffffu32;
+            for &b in data {
+                crc ^= u32::from(b);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 {
+                        (crc >> 1) ^ 0xedb8_8320
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            !crc
+        }
+        fn chunk(png: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            let start = png.len();
+            png.extend_from_slice(kind);
+            png.extend_from_slice(data);
+            let crc = crc32(&png[start..]);
+            png.extend_from_slice(&crc.to_be_bytes());
+        }
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&20_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&20_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        chunk(&mut png, b"IHDR", &ihdr);
+        // A zlib stream with one stored block holding the first row's filter byte.
+        chunk(
+            &mut png,
+            b"IDAT",
+            &[
+                0x78, 0x01, 0x01, 0x01, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x01, 0x00, 0x01,
+            ],
+        );
+        chunk(&mut png, b"IEND", &[]);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            prepare_avatar(&png).unwrap_err(),
+            ["The avatar field has invalid image dimensions."]
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }

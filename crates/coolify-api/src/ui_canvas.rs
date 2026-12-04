@@ -1185,7 +1185,7 @@ async fn upload_project_icon(
     if !ctx.is_team_admin() {
         return Ok(crate::ui_notifications::unauthorized());
     }
-    let contents = match crate::ui_teams::prepare_avatar(&body) {
+    let contents = match crate::ui_teams::prepare_avatar_blocking(body).await {
         Ok(c) => c,
         Err(errors) => {
             let m = errors.join(" ").replace("avatar", "icon");
