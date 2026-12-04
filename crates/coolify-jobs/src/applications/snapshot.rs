@@ -36,8 +36,9 @@ const DYNAMIC_SECTIONS: [&str; 2] = ["environment", "storage"];
 // Inputs
 // ---------------------------------------------------------------------------------------
 
-/// An `environment_variables` row as `environmentItem()` reads it (`is_preview = false`).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// An `environment_variables` row as `environmentItem()` reads it (`is_preview = false`). `Debug` leaves out the
+/// decrypted value.
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct EnvVar {
     pub key: String,
     /// `$environmentVariable->value`: decrypted and trimmed, null when empty.
@@ -76,8 +77,9 @@ pub struct FileMount {
     pub is_directory: bool,
 }
 
-/// Everything `ApplicationConfigurationSnapshot::toArray()` reads, already decrypted.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Everything `ApplicationConfigurationSnapshot::toArray()` reads, already decrypted. `Debug` leaves out the
+/// decrypted values.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct SnapshotInput {
     /// The `applications` row (`row_to_json`).
     pub application: Record,
@@ -96,6 +98,27 @@ pub struct SnapshotInput {
     /// File mounts by id.
     #[serde(default)]
     pub file_mounts: Vec<FileMount>,
+}
+
+impl std::fmt::Debug for EnvVar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EnvVar")
+            .field("key", &self.key)
+            .field("is_buildtime", &self.is_buildtime)
+            .field("is_runtime", &self.is_runtime)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for SnapshotInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SnapshotInput")
+            .field("application", &self.application.get("uuid"))
+            .field("environment_variables", &self.environment_variables)
+            .field("volumes", &self.volumes.len())
+            .field("file_mounts", &self.file_mounts.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Loads what `toArray()` reads for an application.

@@ -31,13 +31,23 @@ pub trait Sink {
     }
 }
 
-/// The log of a job. Every value in `secrets` is replaced before a line is written.
-#[derive(Debug)]
+/// The log of a job. Every value in `secrets` is replaced before a line is written. No `Debug`: it holds them.
 pub struct JobLog<'a> {
     pub store: &'a Store,
     pub id: &'a str,
     pub component: &'static str,
     pub secrets: Vec<String>,
+}
+
+impl std::fmt::Debug for JobLog<'_> {
+    /// Leaves out the secrets.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JobLog")
+            .field("id", &self.id)
+            .field("component", &self.component)
+            .field("secrets", &self.secrets.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a secret becomes in a log line.

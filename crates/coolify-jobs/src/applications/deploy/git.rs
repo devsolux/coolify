@@ -545,8 +545,8 @@ fn filled(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
-/// What `generateGitImportCommands()` returns.
-#[derive(Debug, Clone)]
+/// What `generateGitImportCommands()` returns. No `Debug`: the URL and `secrets` can hold credentials.
+#[derive(Clone)]
 pub(super) struct GitImport {
     pub commands: Vec<Cmd>,
     pub branch: String,

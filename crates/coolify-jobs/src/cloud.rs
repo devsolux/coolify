@@ -212,14 +212,24 @@ impl ProviderApiError {
     }
 }
 
-/// One provider API client.
-#[derive(Debug, Clone)]
+/// One provider API client. No `Debug`: it holds the API token.
+#[derive(Clone)]
 pub struct Client {
     provider: Provider,
     token: String,
     http: reqwest::Client,
     /// Replaces the provider's base URL (tests).
     base: Option<String>,
+}
+
+impl std::fmt::Debug for Client {
+    /// Leaves out the token.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("provider", &self.provider)
+            .field("base", &self.base)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Client {

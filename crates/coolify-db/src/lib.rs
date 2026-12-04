@@ -91,7 +91,8 @@ pub struct Db {
     schema: schema::SchemaInfo,
 }
 
-#[derive(Debug, Clone)]
+/// The connection settings. `url` holds the database password, so `Debug` leaves it out.
+#[derive(Clone)]
 pub struct DbConfig {
     pub url: String,
     pub max_connections: u32,
@@ -99,6 +100,16 @@ pub struct DbConfig {
     /// Permit writes even if the database has upstream migrations this build
     /// does not know about (COOLIFY_RS_ALLOW_UNKNOWN_SCHEMA).
     pub allow_unknown_schema: bool,
+}
+
+impl std::fmt::Debug for DbConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DbConfig")
+            .field("max_connections", &self.max_connections)
+            .field("acquire_timeout", &self.acquire_timeout)
+            .field("allow_unknown_schema", &self.allow_unknown_schema)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Db {
@@ -152,5 +163,23 @@ impl Db {
     pub async fn ping(&self) -> DbResult<()> {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn db_config_debug_leaves_out_the_password() {
+        let cfg = DbConfig {
+            url: "postgres://coolify:s3cret-pass@db:5432/coolify".into(),
+            max_connections: 4,
+            acquire_timeout: Duration::from_secs(5),
+            allow_unknown_schema: false,
+        };
+        let shown = format!("{cfg:?}");
+        assert!(!shown.contains("s3cret-pass"), "{shown}");
+        assert!(!shown.contains("postgres://"), "{shown}");
     }
 }

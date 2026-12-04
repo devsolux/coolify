@@ -268,13 +268,28 @@ async fn run_validation(
     Err(ApiError::Validation(ordered))
 }
 
-/// What `sftpLoginAttributes()` changes.
-#[derive(Debug, Default, PartialEq, Eq)]
+/// What `sftpLoginAttributes()` changes. `Debug` leaves out the password.
+#[derive(Default, PartialEq, Eq)]
 struct SftpLogin {
     /// `Some(None)` logs in with the password.
     private_key_id: Option<Option<i64>>,
     /// The new password; an empty one with a private key.
     secret: Option<String>,
+}
+
+impl std::fmt::Debug for SftpLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SftpLogin")
+            .field("private_key_id", &self.private_key_id)
+            .field(
+                "secret",
+                &self
+                    .secret
+                    .as_ref()
+                    .map(|s| if s.is_empty() { "" } else { "<redacted>" }),
+            )
+            .finish()
+    }
 }
 
 /// `sftpLoginAttributes()`: the login columns of an SFTP storage from the request: a private key

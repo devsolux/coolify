@@ -50,8 +50,7 @@ use common::{CONFIGURATION_DIR, hrtime, now};
 pub use ui_ops::{ServerFileStream, configuration_dir};
 
 /// Everything a `Start*` action reads, resolved: the database, its decrypted
-/// `encrypted` columns and runtime variables, the server and the destination.
-#[derive(Debug)]
+/// `encrypted` columns and runtime variables, the server and the destination. No `Debug`: it holds the secrets.
 pub struct StartContext<'a> {
     pub db: &'a DatabaseRow,
     /// Decrypted values of the kind's `encrypted` columns.
@@ -76,6 +75,19 @@ pub struct StartContext<'a> {
     /// of a "Pull latest" security update that this start pulls instead of the tag. Taking them
     /// uses them up.
     pub start_pins: crate::image_scan::update::image_start_pin::Pins,
+}
+
+impl std::fmt::Debug for StartContext<'_> {
+    /// Names the database and the server; leaves out the secrets, variables and commands.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StartContext")
+            .field("db", &self.db.uuid)
+            .field("server", &self.server.uuid)
+            .field("network", &self.network)
+            .field("secrets", &self.secrets.len())
+            .field("variables", &self.variables.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl StartContext<'_> {

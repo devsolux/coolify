@@ -38,7 +38,7 @@ pub struct LabelInput {
 }
 
 /// HTTP basic auth of the label generators. Each generator hashes the password once.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct BasicAuth {
     pub username: String,
     /// Decrypted.
@@ -49,6 +49,17 @@ pub struct BasicAuth {
     pub argon2id: Option<(u32, u32)>,
     /// `Server::caddySupportsBasicAuthDirective()`.
     pub supports_directive: bool,
+}
+
+impl std::fmt::Debug for BasicAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BasicAuth")
+            .field("username", &self.username)
+            .field("bcrypt_cost", &self.bcrypt_cost)
+            .field("argon2id", &self.argon2id)
+            .field("supports_directive", &self.supports_directive)
+            .finish_non_exhaustive()
+    }
 }
 
 impl BasicAuth {

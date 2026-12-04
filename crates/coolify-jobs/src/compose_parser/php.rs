@@ -704,8 +704,8 @@ pub fn parse_url(url: &str) -> Option<ParsedUrl> {
 }
 
 /// Spatie `Url` as the parsers use it: `fromString()` (with the default scheme validation),
-/// the getters and `__toString()`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// the getters and `__toString()`. `Debug` leaves out the password.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SpatieUrl {
     pub scheme: String,
     pub host: String,
@@ -715,6 +715,21 @@ pub struct SpatieUrl {
     pub path: String,
     pub query: String,
     pub fragment: String,
+}
+
+impl std::fmt::Debug for SpatieUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpatieUrl")
+            .field("scheme", &self.scheme)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("path", &self.path)
+            .field("query", &self.query)
+            .field("fragment", &self.fragment)
+            .finish()
+    }
 }
 
 impl SpatieUrl {
