@@ -65,6 +65,11 @@ static END_KEY: LazyLock<regex::Regex> = LazyLock::new(|| {
 
 const EMAIL: &str = r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}";
 
+/// PCRE's `\b` without the `u` flag before a token, which starts with a word character: the start of the text or a
+/// character that is not an ASCII word character, kept as group 1. The regex crate's `\b` also counts letters such as
+/// `é` as word characters, so a token right after one would stay in clear.
+const B: &str = r"(^|[^A-Za-z0-9_])";
+
 static PATTERNS: LazyLock<Vec<(Regex, String)>> = LazyLock::new(|| {
     let r = REDACTED;
     [
@@ -79,9 +84,12 @@ static PATTERNS: LazyLock<Vec<(Regex, String)>> = LazyLock::new(|| {
         (EMAIL.to_owned(), r.to_owned()),
         (r"(?i)Bearer[\t\n\x0B\x0C\r ]+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+".to_owned(), format!("Bearer {r}")),
         (r"(?i)Bearer[\t\n\x0B\x0C\r ]+[^\t\n\x0B\x0C\r ,;]+".to_owned(), format!("Bearer {r}")),
-        (r"\bgh[pousr]_[A-Za-z0-9.\-_]{36,}(?![A-Za-z0-9.\-_])".to_owned(), r.to_owned()),
-        (r"\b(gl(?:pat|cbt|rt)-[A-Za-z0-9\-_]{20,})\b".to_owned(), r.to_owned()),
-        (r"\b(A(?:KIA|BIA|CCA|SIA)[A-Z0-9]{16})\b".to_owned(), r.to_owned()),
+        (format!(r"{B}gh[pousr]_[A-Za-z0-9.\-_]{{36,}}(?![A-Za-z0-9.\-_])"), format!("${{1}}{r}")),
+        // `{20,}\b`: the longest run that ends in a word character, so what follows is not one. No look-around keeps
+        // these two on the regex crate's engine, which has no backtrack limit on a long line.
+        (format!(r"{B}(gl(?:pat|cbt|rt)-[A-Za-z0-9\-_]{{19,}}[A-Za-z0-9_])"), format!("${{1}}{r}")),
+        // `\b` after the key: a Unicode boundary, or a non-ASCII letter (a word character only for Unicode), put back.
+        (format!(r"{B}(A(?:KIA|BIA|CCA|SIA)[A-Z0-9]{{16}})(\b|[^\x00-\x7F])"), format!("${{1}}{r}${{3}}")),
         (
             format!(r#"(?i)(aws_secret_access_key|AWS_SECRET_ACCESS_KEY)[=:]{S}*['"]?([A-Za-z0-9/+=]{{40}})['"]?"#),
             format!("${{1}}={r}"),
@@ -167,12 +175,13 @@ fn redact_patterns(text: &str) -> Result<String, Limit> {
     let mut text = text.to_owned();
     for (re, rep) in PATTERNS.iter() {
         // PCRE fails fast on a required literal; see `redact_assignments()`.
+        let token = re.as_str().strip_prefix(B).unwrap_or_default();
         let required: &[&str] = match re.as_str() {
             p if p.starts_with("x-access-token:") => &["x-access-token:"],
             p if p.starts_with("oauth2:") => &["oauth2:"],
-            p if p.starts_with(r"\bgh") => &["ghp_", "gho_", "ghu_", "ghs_", "ghr_"],
-            p if p.starts_with(r"\b(gl") => &["glpat-", "glcbt-", "glrt-"],
-            p if p.starts_with(r"\b(A") => &["AKIA", "ABIA", "ACCA", "ASIA"],
+            _ if token.starts_with("gh") => &["ghp_", "gho_", "ghu_", "ghs_", "ghr_"],
+            _ if token.starts_with("(gl") => &["glpat-", "glcbt-", "glrt-"],
+            _ if token.starts_with("(A") => &["AKIA", "ABIA", "ACCA", "ASIA"],
             _ => &[],
         };
         if required.is_empty() || required.iter().any(|r| text.contains(r)) {
@@ -526,6 +535,50 @@ mod tests {
             r("Error: deploy@example.com: Permission denied (publickey)."),
             format!("Error: {X}: Permission denied (publickey).")
         );
+    }
+
+    /// Upstream's `\b` is ASCII: a token after a non-ASCII letter is still a token.
+    #[test]
+    fn tokens_after_non_ascii_letters() {
+        let gh = format!("ghp_{}", "a".repeat(36));
+        let gl = format!("glpat-{}", "b".repeat(20));
+        for text in [
+            format!("é{gh}"),
+            format!("ñ{gl} x"),
+            "ÄAKIAABCDEFGHIJKLMNOP".to_owned(),
+            "AKIAABCDEFGHIJKLMNOPé".to_owned(),
+            format!("token={gh}"),
+        ] {
+            let out = redact_text(&text, &[], &[]);
+            assert!(out.contains(REDACTED), "{text} -> {out}");
+            assert!(
+                !out.contains(&gh) && !out.contains(&gl) && !out.contains("AKIAABCDEFGHIJKLMNOP"),
+                "{out}"
+            );
+        }
+        // Inside a longer word it is not a token, as upstream decides.
+        for word in [format!("x{gl}"), "AKIAABCDEFGHIJKLMNOPQ".to_owned()] {
+            assert_eq!(redact_text(&word, &[], &[]), word);
+        }
+        // What follows the key stays.
+        assert_eq!(
+            redact_text("AKIAABCDEFGHIJKLMNOPé!", &[], &[]),
+            format!("{REDACTED}é!")
+        );
+    }
+
+    /// The GitLab and AWS key patterns have no look-around, so on the longest line a task stores they still finish.
+    #[test]
+    fn tokens_in_a_very_long_line() {
+        let gl = format!("glpat-{}", "b".repeat(20));
+        let line = format!(
+            "{} {gl} AKIAABCDEFGHIJKLMNOP {}",
+            "a".repeat(5 * 1024 * 1024),
+            "c".repeat(1024)
+        );
+        let out = redact_text(&line, &[], &[]);
+        assert!(!out.contains(&gl) && !out.contains("AKIAABCDEFGHIJKLMNOP"));
+        assert_eq!(out.matches(REDACTED).count(), 2);
     }
 
     #[test]
