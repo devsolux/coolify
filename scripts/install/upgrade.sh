@@ -306,45 +306,7 @@ set_env_var() {
     fi
 }
 
-# Quote a value so that Docker Compose and phpdotenv both read it back unchanged (same as install.sh).
-quote_env_value() {
-    local value="$1"
-    case "$value" in
-    *\'*)
-        value=${value//\\/\\\\}
-        value=${value//\"/\\\"}
-        value=${value//\$/\\\$}
-        printf '"%s"' "$value"
-        ;;
-    *)
-        printf "'%s'" "$value"
-        ;;
-    esac
-}
-
-# Installers before Coolify 4.5.1 (and manual edits) wrote root user credentials with spaces without quotes.
-# phpdotenv cannot parse such a line, so Coolify could not read this file back. Only quote lines that
-# phpdotenv rejects: unquoted values that contain whitespace but no comment.
-quote_root_user_env_values() {
-    local key value
-    for key in ROOT_USERNAME ROOT_USER_EMAIL ROOT_USER_PASSWORD; do
-        value=$(grep -m1 "^${key}=" "$ENV_FILE" | cut -d '=' -f2-) || continue
-        # phpdotenv ignores whitespace around an unquoted value (also the \r of CRLF line endings)
-        value="${value#"${value%%[![:space:]]*}"}"
-        value="${value%"${value##*[![:space:]]}"}"
-        case "$value" in
-        \"* | \'* | *[[:space:]]\#*) continue ;;
-        *[[:space:]]*) ;;
-        *) continue ;;
-        esac
-        # awk reads the value from the environment, so characters such as | & \ in it stay literal
-        KEY="$key" VALUE="$(quote_env_value "$value")" awk '!done && index($0, ENVIRON["KEY"] "=") == 1 { $0 = ENVIRON["KEY"] "=" ENVIRON["VALUE"]; done = 1 } { print }' "$ENV_FILE" >"$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
-        log "Quoted ${key} (its value has spaces)"
-    done
-}
-
 log "Checking environment variables..."
-quote_root_user_env_values
 set_env_var "REGISTRY_URL" "$REGISTRY_URL"
 set_env_var "COOLIFY_RS_REGISTRY" "$COOLIFY_RS_REGISTRY"
 set_env_var "COOLIFY_RS_IMAGE" "$COOLIFY_RS_IMAGE"
@@ -352,10 +314,6 @@ update_env_var "PUSHER_APP_ID" "$(openssl rand -hex 32)"
 update_env_var "PUSHER_APP_KEY" "$(openssl rand -hex 32)"
 update_env_var "PUSHER_APP_SECRET" "$(openssl rand -hex 32)"
 update_env_var "PUSHER_BACKEND_PORT" "6001"
-# The realtime container no longer exists; point older installs at the bundled Reverb server
-if grep -q '^PUSHER_BACKEND_HOST=coolify-realtime$' "$ENV_FILE"; then
-    set_env_var "PUSHER_BACKEND_HOST" "127.0.0.1"
-fi
 log "Environment variables check complete"
 echo "     Done."
 
@@ -473,8 +431,7 @@ nohup bash -c "
     }
 
     # Stop and remove containers
-    # coolify-realtime is kept for upgrades from versions that still ran the separate realtime container
-    for container in coolify coolify-db coolify-redis coolify-realtime; do
+    for container in coolify coolify-db coolify-redis; do
         if docker ps -a --format '{{.Names}}' | grep -q \"^\${container}\$\"; then
             log \"Stopping container: \${container}\"
             docker stop \"\$container\" >>\"\$LOGFILE\" 2>&1 || true
