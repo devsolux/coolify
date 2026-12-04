@@ -13,7 +13,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use coolify_db::Db;
 use coolify_dbhost::VERSION;
-use coolify_dbhost::jobs::{FollowEvent, JobState, Level, LogEntry};
+use coolify_dbhost::jobs::{FollowEvent, JobState, Level, LogEntry, Progress};
 use coolify_dbhost::protocol::{Action, AgentError, Answer, ErrorCode, Reply, Request, Secrets};
 use coolify_remote::{HostKeyCheck, Target};
 use rand::Rng as _;
@@ -23,7 +23,7 @@ use tokio::io::AsyncBufReadExt as _;
 
 use crate::agent::{self, CallError};
 use crate::bundle::Bundle;
-use crate::records::{self, Actor, Job, NewJob, host_state};
+use crate::records::{self, Actor, Job, LogBudget, LogLimits, NewJob, host_state};
 use crate::transport::{BoxFuture, Output, Transport};
 
 /// How coolify-rs reaches a server: [`Target`]s built the way every other command on it builds them.
@@ -35,7 +35,9 @@ pub trait Targets: Send + Sync {
 pub const MAX_UNFINISHED: i64 = 10;
 /// A `job_follow` line longer than this is not one the agent wrote.
 const MAX_EVENT_BYTES: usize = 1024 * 1024;
-const COMPONENT: &str = "agent";
+/// Lines past a log's limits between two saves of where the host's log is.
+const SKIPPED_PER_SAVE: u32 = 1000;
+const COMPONENT: &str = records::OWN_COMPONENT;
 
 pub const STOPPED_UNFINISHED: &str = "The task stopped without finishing.";
 
@@ -188,6 +190,7 @@ struct Inner {
     /// Tasks that a task of this process is working on: started here, or being followed.
     active: Mutex<HashSet<String>>,
     timing: Timing,
+    limits: LogLimits,
 }
 
 impl std::fmt::Debug for DbHosts {
@@ -280,6 +283,17 @@ impl DbHosts {
         bundle: Result<Bundle, String>,
         timing: Timing,
     ) -> Self {
+        Self::with_limits(db, transport, bundle, timing, LogLimits::default())
+    }
+
+    /// With other limits of a task's log, smaller in tests.
+    pub fn with_limits(
+        db: Db,
+        transport: Arc<dyn Transport>,
+        bundle: Result<Bundle, String>,
+        timing: Timing,
+        limits: LogLimits,
+    ) -> Self {
         Self(Arc::new(Inner {
             db,
             transport,
@@ -287,6 +301,7 @@ impl DbHosts {
             targets: OnceLock::new(),
             active: Mutex::new(HashSet::new()),
             timing,
+            limits,
         }))
     }
 
@@ -1037,6 +1052,16 @@ impl DbHosts {
             .await
             .map_err(|e| e.to_string())?;
         let mut state = job.state;
+        let mut budget = LogBudget::new(
+            self.0.limits,
+            records::log_size(self.db(), &job.id)
+                .await
+                .map_err(|e| e.to_string())?,
+        );
+        // Past the limits, where the host's log is after the lines not kept, with their newest progress: stored with
+        // the next heartbeat or the end, or after a run of lines, rather than once per line.
+        let mut skipped: Option<(u64, Option<Progress>)> = None;
+        let mut unsaved: u32 = 0;
         loop {
             let line =
                 match tokio::time::timeout(self.0.timing.read_timeout, read_event(&mut events))
@@ -1049,11 +1074,24 @@ impl DbHosts {
             if let Ok(event) = serde_json::from_slice::<FollowEvent>(&line) {
                 match event {
                     FollowEvent::Log { offset, entry } => {
-                        records::append(self.db(), &job.id, &[entry], Some(offset))
-                            .await
-                            .map_err(|e| e.to_string())?;
+                        let progress = entry.progress;
+                        if let Some(kept) = budget.admit(entry) {
+                            records::append(self.db(), &job.id, &[kept], Some(offset))
+                                .await
+                                .map_err(|e| e.to_string())?;
+                        } else {
+                            let newest = progress.or_else(|| skipped.and_then(|(_, p)| p));
+                            skipped = Some((offset, newest));
+                            unsaved += 1;
+                            if unsaved >= SKIPPED_PER_SAVE {
+                                self.save_skipped(&job.id, &mut skipped).await?;
+                                unsaved = 0;
+                            }
+                        }
                     }
                     FollowEvent::Heartbeat { state: now } => {
+                        self.save_skipped(&job.id, &mut skipped).await?;
+                        unsaved = 0;
                         if now != state && !now.is_final() {
                             records::set_state(self.db(), &job.id, now)
                                 .await
@@ -1065,6 +1103,7 @@ impl DbHosts {
                         if status.id != job.id {
                             return Err("The agent answered for another task.".into());
                         }
+                        self.save_skipped(&job.id, &mut skipped).await?;
                         records::finish(self.db(), &status)
                             .await
                             .map_err(|e| e.to_string())?;
@@ -1080,6 +1119,21 @@ impl DbHosts {
                 Err(e) => Err(CallError::Agent(e).to_string()),
                 Ok(_) => Err("The agent's answer is not valid.".into()),
             };
+        }
+    }
+}
+
+impl DbHosts {
+    async fn save_skipped(
+        &self,
+        id: &str,
+        skipped: &mut Option<(u64, Option<Progress>)>,
+    ) -> Result<(), String> {
+        match skipped.take() {
+            Some((offset, progress)) => records::skip(self.db(), id, offset, progress)
+                .await
+                .map_err(|e| e.to_string()),
+            None => Ok(()),
         }
     }
 }

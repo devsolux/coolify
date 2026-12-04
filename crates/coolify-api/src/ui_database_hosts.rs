@@ -17,7 +17,8 @@
 //! - `GET /ui/database-hosts/{server}/jobs?page=&state=&action=`: the server's tasks, newest first, with who started
 //!   each; `state` is `active`, `succeeded` or `failed`, `action` one task kind. With the kinds the server has run.
 //! - `GET /ui/database-hosts/{server}/jobs/{id}?after=`: one task and its log lines after line `after`.
-//! - `GET /ui/database-hosts/{server}/jobs/{id}/log`: the task's whole log as a text file.
+//! - `GET /ui/database-hosts/{server}/jobs/{id}/log`: the task's whole log as a text file, streamed, and cut after
+//!   32 MiB.
 //! - `GET /ui/database-hosts/{server}/ca.pem`: the certificate of the host's CA, which clients verify the database
 //!   servers with. Public material, so every member may download it.
 //! - `GET /ui/database-hosts/form`: how the settings appear in the forms: groups, labels, help, controls.
@@ -607,8 +608,48 @@ async fn job(
     Ok(ok(json!({ "job": job, "lines": lines, "next": next })).into_response())
 }
 
-/// The longest log a download holds; a task writes far less.
-const MAX_LOG_LINES: i64 = 1_000_000;
+/// The most a log download holds: more than coolify-rs keeps of one task (`LogLimits`) with the time, level and
+/// component of every line, so it cuts only a log that was stored before those limits existed.
+const MAX_LOG_DOWNLOAD_BYTES: usize = 32 * 1024 * 1024;
+/// Lines read from the database for one piece of a log download.
+const LOG_DOWNLOAD_PAGE: i64 = 2000;
+/// The last line of a download cut at [`MAX_LOG_DOWNLOAD_BYTES`].
+const LOG_DOWNLOAD_CUT: &str = "[the log is cut here: it is longer than a download holds]\n";
+
+/// A task's log as the body of a download, read and sent a page at a time, so its size never sits in memory. A
+/// database error ends the body with an error, so the browser does not keep a file that is cut short.
+fn log_body(db: coolify_db::Db, id: String) -> axum::body::Body {
+    axum::body::Body::from_stream(futures_util::stream::unfold(
+        Some((db, id, 0i32, 0usize)),
+        |next| async move {
+            let (db, id, after, sent) = next?;
+            let lines = match records::lines(&db, &id, after, LOG_DOWNLOAD_PAGE).await {
+                Ok(lines) => lines,
+                Err(e) => return Some((Err(std::io::Error::other(e)), None)),
+            };
+            let last = lines.last()?.seq;
+            let mut text = String::new();
+            for l in &lines {
+                text.push_str(&format!(
+                    "{}  {:<5}  {}  {}\n",
+                    l.ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    l.level.as_str(),
+                    l.component,
+                    l.msg
+                ));
+                if sent.saturating_add(text.len()) >= MAX_LOG_DOWNLOAD_BYTES {
+                    text.push_str(LOG_DOWNLOAD_CUT);
+                    return Some((Ok(axum::body::Bytes::from(text)), None));
+                }
+            }
+            let sent = sent.saturating_add(text.len());
+            Some((
+                Ok(axum::body::Bytes::from(text)),
+                Some((db, id, last, sent)),
+            ))
+        },
+    ))
+}
 
 /// A task's whole log as a text file: one line per entry, with its time, level and component. The lines were redacted
 /// on the host before coolify-rs copied them, so every member may read them, as on the Activity page.
@@ -628,27 +669,6 @@ async fn job_log(
         .map_err(internal)?
         .filter(|j| j.server_id == row.id)
         .ok_or_else(not_found)?;
-    let mut text = String::new();
-    let mut after = 0;
-    loop {
-        let lines = records::lines(dbhosts.db(), &id, after, 5000)
-            .await
-            .map_err(internal)?;
-        let Some(last) = lines.last() else { break };
-        after = last.seq;
-        for l in &lines {
-            text.push_str(&format!(
-                "{}  {:<5}  {}  {}\n",
-                l.ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                l.level.as_str(),
-                l.component,
-                l.msg
-            ));
-        }
-        if i64::from(after) >= MAX_LOG_LINES {
-            break;
-        }
-    }
     let file = format!("coolify-dbhost-{}-{}.log", job.action, &job.id[..8]);
     let mut response = Response::builder()
         .header(
@@ -659,7 +679,7 @@ async fn job_log(
             axum::http::header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{file}\""),
         )
-        .body(axum::body::Body::from(text))
+        .body(log_body(dbhosts.db().clone(), job.id.clone()))
         .map_err(|_| ApiError::Internal)?;
     response.headers_mut().insert(
         axum::http::header::X_CONTENT_TYPE_OPTIONS,

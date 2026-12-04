@@ -130,6 +130,80 @@ async fn switched_off_every_route_is_not_found_and_nothing_is_created() {
 }
 
 #[tokio::test]
+async fn a_log_download_is_read_a_page_at_a_time_and_bounded() {
+    const CUT: &str = "[the log is cut here: it is longer than a download holds]\n";
+    const MAX: usize = 32 * 1024 * 1024;
+    let h = Harness::with_database_hosts(SERVERS, Err("no builds".into())).await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    // A log larger than a download holds, as one stored before coolify-rs limited what it keeps of a task.
+    let id = "11111111-1111-4111-8111-111111111111";
+    exec(
+        &h,
+        &format!(
+            "INSERT INTO coolify_rs_dbhosts.jobs (id, server_id, team_id, action, state) VALUES ('{id}', 900, 1, 'restore', 'succeeded');
+             INSERT INTO coolify_rs_dbhosts.job_lines (job_id, seq, ts, level, component, msg)
+               SELECT '{id}', g, '2026-12-04T02:00:00Z', 'info', 'restore', 'line ' || g || ' ' || repeat('x', 4000)
+               FROM generate_series(1, 9000) g;"
+        ),
+    )
+    .await;
+    let r = bob
+        .send(
+            "GET",
+            &format!("/ui/database-hosts/ready/jobs/{id}/log"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.ctype, "text/plain; charset=utf-8");
+    assert!(r.body.ends_with(CUT), "{}", &r.body[r.body.len() - 200..]);
+    let kept = r.body.len() - CUT.len();
+    assert!((MAX..MAX + 4200).contains(&kept), "{kept}");
+    // The pages follow each other in order, with no line lost or repeated between them.
+    let lines: Vec<&str> = r.body.lines().collect();
+    let shown = lines.len() - 1;
+    assert!(shown > 2000 && shown < 9000, "{shown}");
+    for (i, l) in lines[..shown].iter().enumerate() {
+        assert!(
+            l.starts_with(&format!(
+                "2026-12-04T02:00:00Z  info   restore  line {} x",
+                i + 1
+            )),
+            "{}",
+            &l[..60]
+        );
+    }
+
+    // A log within the bound is whole.
+    let short = "22222222-2222-4222-8222-222222222222";
+    exec(
+        &h,
+        &format!(
+            "INSERT INTO coolify_rs_dbhosts.jobs (id, server_id, team_id, action, state) VALUES ('{short}', 900, 1, 'restore', 'succeeded');
+             INSERT INTO coolify_rs_dbhosts.job_lines (job_id, seq, ts, level, component, msg)
+               SELECT '{short}', g, '2026-12-04T02:00:00Z', 'warn', 'restore', 'step ' || g FROM generate_series(1, 4500) g;"
+        ),
+    )
+    .await;
+    let r = bob
+        .send(
+            "GET",
+            &format!("/ui/database-hosts/ready/jobs/{short}/log"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    let lines: Vec<&str> = r.body.lines().collect();
+    assert_eq!(lines.len(), 4500);
+    assert_eq!(
+        lines[4499],
+        "2026-12-04T02:00:00Z  warn   restore  step 4500"
+    );
+    assert!(!r.body.contains(CUT.trim_end()));
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn eligibility_names_what_keeps_a_server_from_becoming_a_host() {
     let h = Harness::with_database_hosts(SERVERS, Err("no builds".into())).await;
     let alice = Ui::login(&h, "alice@example.test").await;

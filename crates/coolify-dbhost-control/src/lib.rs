@@ -14,6 +14,7 @@ pub mod service;
 pub mod testing;
 pub mod transport;
 
+pub use records::LogLimits;
 pub use service::{DbHosts, StartError, Targets, Timing};
 
 /// The switch: `COOLIFY_RS_DATABASE_HOSTS`.

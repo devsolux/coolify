@@ -153,7 +153,7 @@ every answer from the host as untrusted input.
 | sudo rewriting the heredoc | A database host must connect as root. A non-root target is refused before any command. |
 | Talking to an impersonated host | Host key checking must be on with a pinned key. `Off` is refused, and `warn` is raised to `enforce` for these calls. |
 | A replaced or damaged agent | The binary is uploaded beside the agent, its SHA-256 is computed on the server and compared, and only a match is moved into place. Every task checks the agent's protocol and hash first. |
-| A hostile host flooding coolify-rs | Answers and log lines are size-capped, read with deadlines, and parsed strictly. A follow stream without an event for 45 s is dropped. |
+| A hostile host flooding coolify-rs | Answers and log lines are size-capped, read with deadlines, and parsed strictly. A task keeps at most 100,000 log lines or 16 MiB, each line at most 4 KiB; a log download is streamed and stops at 32 MiB. A follow stream without an event for 45 s is dropped. |
 | One project taking over another's account | A new project's MySQL account and PostgreSQL role are created without `IF NOT EXISTS`, so a name already in use fails the creation instead of being adopted, and the registry entry is removed. The MySQL procedures commit before they read, so a stale snapshot cannot hand a dropped account's name to another project, and they claim a name only after `CREATE USER` succeeded. |
 | Secrets at rest in coolify-rs | None are stored. Requests carry secrets inside the base64 body, never in argv. Task summaries hold arguments without secrets. |
 | Coolify putting a proxy or resources on a host | Placement, proxy, delete and transfer guards. They hold even while the feature is off. |

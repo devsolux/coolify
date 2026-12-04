@@ -630,6 +630,9 @@ generators. It runs them in an Ubuntu 24.04 container (with jq) without network,
   holds), Running, Succeeded and Failed.
 - coolify-rs copies the server's log as the task runs. After a dropped connection or a restart, the copy resumes
   where it stopped, so no line is lost or repeated.
+- coolify-rs keeps at most 100,000 lines or 16 MiB of one task's log. Each line is cut to 4 KiB, and a NUL becomes
+  U+FFFD. Past the limit it adds one line saying the log was cut, the task runs on, and the server keeps the whole log
+  in `/var/lib/coolify-dbhost/jobs`. A log download is streamed and stops at 32 MiB.
 - After a restart, coolify-rs follows every task it had not seen end. A task the server never received ends as Failed:
   "The task stopped without finishing."
 - If a server stays unreachable, coolify-rs stops following after 12 tries in a row. Opening the server's Activity

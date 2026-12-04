@@ -1243,3 +1243,183 @@ async fn the_poller_keeps_each_hosts_overview_fresh_and_marks_an_unreachable_one
     poller.abort();
     lab.test.drop_db().await;
 }
+
+/// A hostile host: each `job_follow` stream is the next scripted one, whatever offset coolify-rs asks for.
+struct Flood {
+    streams: std::sync::Mutex<Vec<String>>,
+}
+
+impl coolify_dbhost_control::transport::Transport for Flood {
+    fn run<'a>(
+        &'a self,
+        _: &'a coolify_remote::Target,
+        _: &'a str,
+        _: &'static str,
+        _: Duration,
+    ) -> coolify_dbhost_control::transport::BoxFuture<
+        'a,
+        Result<String, coolify_dbhost_control::transport::TransportError>,
+    > {
+        Box::pin(async {
+            Err(coolify_dbhost_control::transport::TransportError(
+                "only follows".into(),
+            ))
+        })
+    }
+
+    fn upload<'a>(
+        &'a self,
+        _: &'a coolify_remote::Target,
+        _: &'a std::path::Path,
+        _: &'a str,
+    ) -> coolify_dbhost_control::transport::BoxFuture<
+        'a,
+        Result<(), coolify_dbhost_control::transport::TransportError>,
+    > {
+        Box::pin(async {
+            Err(coolify_dbhost_control::transport::TransportError(
+                "only follows".into(),
+            ))
+        })
+    }
+
+    fn stream<'a>(
+        &'a self,
+        _: &'a coolify_remote::Target,
+        _: &'a str,
+    ) -> coolify_dbhost_control::transport::BoxFuture<
+        'a,
+        Result<
+            coolify_dbhost_control::transport::Output,
+            coolify_dbhost_control::transport::TransportError,
+        >,
+    > {
+        Box::pin(async move {
+            let mut streams = self.streams.lock().unwrap();
+            if streams.is_empty() {
+                return Err(coolify_dbhost_control::transport::TransportError(
+                    "gone".into(),
+                ));
+            }
+            let text = streams.remove(0);
+            Ok(Box::new(tokio::io::BufReader::new(std::io::Cursor::new(
+                text.into_bytes(),
+            ))) as coolify_dbhost_control::transport::Output)
+        })
+    }
+}
+
+fn log_event(offset: u64, msg: &str) -> String {
+    use coolify_dbhost::jobs::{FollowEvent, LogEntry, Progress};
+    let event = FollowEvent::Log {
+        offset,
+        entry: LogEntry {
+            ts: chrono::Utc::now(),
+            level: Level::Info,
+            component: "restore".into(),
+            msg: msg.into(),
+            progress: Some(Progress { done: 1, total: 2 }),
+        },
+    };
+    format!("{}\n", serde_json::to_string(&event).unwrap())
+}
+
+#[tokio::test]
+async fn a_host_that_floods_a_tasks_log_gets_a_cut_log_and_the_task_still_ends() {
+    use coolify_dbhost::jobs::{FollowEvent, JobStatus, Progress};
+    use coolify_dbhost_control::records::{LOG_CUT, LogLimits, MAX_LINE_BYTES};
+
+    let lab = Lab::new().await;
+    let id = coolify_dbhost_control::service::new_id();
+    records::insert(
+        &lab.test.db,
+        &NewJob {
+            id: &id,
+            server_id: SERVER,
+            team_id: 0,
+            user_id: Some(1),
+            action: "restore",
+            summary: serde_json::json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    records::set_state(&lab.test.db, &id, JobState::Running)
+        .await
+        .unwrap();
+
+    // The first stream: a line far too long with a NUL in it, then more lines than the log keeps; then it drops.
+    let mut first = log_event(10, &format!("a\0b{}", "x".repeat(200_000)));
+    for i in 1..80u64 {
+        first.push_str(&log_event(10 + i * 10, &format!("line {i}")));
+    }
+    // After a reconnect: more lines, a heartbeat, a few more, and the end.
+    let mut second = String::new();
+    for i in 0..30u64 {
+        second.push_str(&log_event(2_000 + i * 10, &format!("again {i}")));
+    }
+    second.push_str(&format!(
+        "{}\n",
+        serde_json::to_string(&FollowEvent::Heartbeat {
+            state: JobState::Running
+        })
+        .unwrap()
+    ));
+    for i in 0..5u64 {
+        second.push_str(&log_event(3_000 + i * 10, &format!("last {i}")));
+    }
+    let mut status = JobStatus::queued(id.clone(), Action::Restore, chrono::Utc::now());
+    status.state = JobState::Succeeded;
+    status.exit_code = Some(0);
+    status.progress = Some(Progress { done: 2, total: 2 });
+    second.push_str(&format!(
+        "{}\n",
+        serde_json::to_string(&FollowEvent::End { status }).unwrap()
+    ));
+
+    let flood = Arc::new(Flood {
+        streams: std::sync::Mutex::new(vec![first, second]),
+    });
+    let limits = LogLimits {
+        lines: 50,
+        bytes: 1 << 20,
+    };
+    let hosts = DbHosts::with_limits(
+        lab.test.db.clone(),
+        flood.clone(),
+        Ok(bundle(&lab.bundle_dir)),
+        fast(),
+        limits,
+    );
+    hosts.set_targets(Arc::new(Pinned));
+    assert_eq!(hosts.reconcile().await.unwrap(), 1);
+    let job = lab.wait_until_ended(&id).await;
+    assert_eq!(job.state, JobState::Succeeded);
+    assert_eq!(job.progress, Some(Progress { done: 2, total: 2 }));
+    assert!(flood.streams.lock().unwrap().is_empty(), "it reconnected");
+
+    let lines = records::lines(&lab.test.db, &id, 0, 10_000).await.unwrap();
+    // The limit holds across the reconnect: 49 of the host's lines and the line that says the log was cut.
+    assert_eq!(lines.len(), 50);
+    assert_eq!(
+        lines.iter().map(|l| l.seq).collect::<Vec<_>>(),
+        (1..=50).collect::<Vec<_>>()
+    );
+    let cut = lines.last().unwrap();
+    assert_eq!(
+        (cut.level, cut.component.as_str(), cut.msg.as_str()),
+        (Level::Warn, "agent", LOG_CUT)
+    );
+    assert_eq!(lines[48].msg, "line 48");
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.msg.starts_with("again") && !l.msg.starts_with("last"))
+    );
+    // Each line is clipped, and a NUL does not stop the copy.
+    assert!(lines[0].msg.len() <= MAX_LINE_BYTES);
+    assert!(lines[0].msg.starts_with("a\u{fffd}bxxx") && lines[0].msg.ends_with('…'));
+    // Where the host's log is after the lines it no longer kept.
+    assert_eq!(job.host_offset, 3_040);
+    lab.test.drop_db().await;
+}

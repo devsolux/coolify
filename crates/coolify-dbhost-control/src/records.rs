@@ -240,6 +240,155 @@ pub async fn finish(db: &Db, status: &JobStatus) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// How much coolify-rs keeps of one task's log. The host is untrusted input, so a log it sends cannot grow without
+/// end; the host keeps the whole log of a task for its retention. A restore of a large server, or a backup check,
+/// writes a few thousand lines of at most a few hundred bytes each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogLimits {
+    /// Lines, coolify-rs's own included.
+    pub lines: i64,
+    /// Bytes of their messages and components.
+    pub bytes: i64,
+}
+
+impl Default for LogLimits {
+    fn default() -> Self {
+        Self {
+            lines: 100_000,
+            bytes: 16 * 1024 * 1024,
+        }
+    }
+}
+
+/// The longest message of a host's line that coolify-rs keeps, in bytes; a longer one is cut.
+pub const MAX_LINE_BYTES: usize = 4096;
+/// The longest component of a host's line that coolify-rs keeps, in bytes.
+pub const MAX_COMPONENT_BYTES: usize = 64;
+/// The component of the lines coolify-rs writes itself.
+pub const OWN_COMPONENT: &str = "agent";
+/// The last line coolify-rs keeps of a log that reached its [`LogLimits`].
+pub const LOG_CUT: &str = "The log is cut here: it is longer than coolify-rs keeps of one task. The task goes on, and \
+     the server keeps its whole log in /var/lib/coolify-dbhost/jobs.";
+
+/// How much of a task's log is stored, and whether it was cut.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LogSize {
+    pub lines: i64,
+    pub bytes: i64,
+    pub cut: bool,
+}
+
+/// What `entry` may be stored as: NUL characters, which a text column refuses, are replaced, and the message and the
+/// component are cut at a character boundary.
+fn clip_entry(mut entry: LogEntry) -> LogEntry {
+    entry.msg = clip(&entry.msg, MAX_LINE_BYTES);
+    entry.component = clip(&entry.component, MAX_COMPONENT_BYTES);
+    entry
+}
+
+fn clip(s: &str, max: usize) -> String {
+    const MORE: &str = "…";
+    let s = s.replace('\0', "\u{fffd}");
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max.saturating_sub(MORE.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{MORE}", &s[..end])
+}
+
+fn bytes_of(entry: &LogEntry) -> i64 {
+    i64::try_from(entry.msg.len() + entry.component.len()).unwrap_or(i64::MAX)
+}
+
+/// Decides which of the host's lines a task's log keeps, within its [`LogLimits`]: each line clipped, and once the
+/// next line would pass a limit, the line [`LOG_CUT`] in its place and nothing after it. Room for that line is kept.
+#[derive(Debug, Clone)]
+pub struct LogBudget {
+    limits: LogLimits,
+    size: LogSize,
+}
+
+impl LogBudget {
+    /// The budget of a log that already holds `size`.
+    pub fn new(limits: LogLimits, size: LogSize) -> Self {
+        Self { limits, size }
+    }
+
+    /// What to store for the host's `entry`, if anything.
+    pub fn admit(&mut self, entry: LogEntry) -> Option<LogEntry> {
+        if self.size.cut {
+            return None;
+        }
+        let entry = clip_entry(entry);
+        let cut = LogEntry {
+            ts: entry.ts,
+            level: coolify_dbhost::jobs::Level::Warn,
+            component: OWN_COMPONENT.to_owned(),
+            msg: LOG_CUT.to_owned(),
+            progress: entry.progress,
+        };
+        let (bytes, room) = (bytes_of(&entry), bytes_of(&cut));
+        if self.size.lines.saturating_add(2) > self.limits.lines
+            || self.size.bytes.saturating_add(bytes).saturating_add(room) > self.limits.bytes
+        {
+            self.size = LogSize {
+                lines: self.size.lines.saturating_add(1),
+                bytes: self.size.bytes.saturating_add(room),
+                cut: true,
+            };
+            return Some(cut);
+        }
+        self.size.lines = self.size.lines.saturating_add(1);
+        self.size.bytes = self.size.bytes.saturating_add(bytes);
+        Some(entry)
+    }
+}
+
+/// How much of a task's log is stored.
+pub async fn log_size(db: &Db, id: &str) -> Result<LogSize, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT COALESCE(max(seq), 0)::bigint AS lines, \
+         COALESCE(sum(octet_length(msg) + octet_length(component)), 0)::bigint AS bytes, \
+         COALESCE(bool_or(component = $2 AND msg = $3), false) AS cut \
+         FROM coolify_rs_dbhosts.job_lines WHERE job_id = $1",
+    )
+    .bind(id)
+    .bind(OWN_COMPONENT)
+    .bind(LOG_CUT)
+    .fetch_one(db.pool())
+    .await?;
+    Ok(LogSize {
+        lines: row.try_get("lines")?,
+        bytes: row.try_get("bytes")?,
+        cut: row.try_get("cut")?,
+    })
+}
+
+/// Moves on in the host's log past lines a cut log does not keep, with the newest progress among them.
+pub async fn skip(
+    db: &Db,
+    id: &str,
+    host_offset: u64,
+    progress: Option<Progress>,
+) -> Result<(), sqlx::Error> {
+    let progress = progress
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| sqlx::Error::Encode(e.into()))?;
+    sqlx::query(
+        "UPDATE coolify_rs_dbhosts.jobs SET host_offset = $2, progress = COALESCE($3, progress) WHERE id = $1",
+    )
+    .bind(id)
+    .bind(i64::try_from(host_offset).unwrap_or(i64::MAX))
+    .bind(progress)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
 /// Appends lines to a task's log in one transaction. `host_offset` is where the host's log continues after
 /// them, for lines read from the host.
 pub async fn append(
@@ -626,4 +775,87 @@ pub async fn observation(
         })
     })
     .transpose()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use coolify_dbhost::jobs::Level;
+
+    fn line(msg: &str) -> LogEntry {
+        LogEntry {
+            ts: Utc::now(),
+            level: Level::Info,
+            component: "restore".into(),
+            msg: msg.into(),
+            progress: None,
+        }
+    }
+
+    #[test]
+    fn a_line_is_clipped_at_a_character_boundary_and_keeps_no_nul() {
+        let long = format!("{}é{}", "a".repeat(MAX_LINE_BYTES - 3), "b".repeat(100));
+        let kept = clip_entry(line(&long)).msg;
+        assert!(kept.len() <= MAX_LINE_BYTES, "{}", kept.len());
+        assert!(kept.ends_with('…'));
+        assert!(long.starts_with(kept.trim_end_matches('…')));
+        assert_eq!(clip_entry(line("a\0b")).msg, "a\u{fffd}b");
+        assert_eq!(clip_entry(line("short")).msg, "short");
+        let mut wide = line("x");
+        wide.component = "c".repeat(1000);
+        assert_eq!(clip_entry(wide).component.len(), MAX_COMPONENT_BYTES);
+    }
+
+    #[test]
+    fn a_log_past_its_lines_ends_with_one_line_saying_it_was_cut() {
+        let limits = LogLimits {
+            lines: 5,
+            bytes: 1 << 20,
+        };
+        let mut budget = LogBudget::new(limits, LogSize::default());
+        let kept: Vec<String> = (0..20)
+            .filter_map(|i| budget.admit(line(&format!("line {i}"))))
+            .map(|e| e.msg)
+            .collect();
+        assert_eq!(kept, ["line 0", "line 1", "line 2", "line 3", LOG_CUT]);
+        // A log that was cut before stays cut: after a restart nothing more is stored.
+        let mut again = LogBudget::new(
+            limits,
+            LogSize {
+                lines: 2,
+                bytes: 10,
+                cut: true,
+            },
+        );
+        assert!(again.admit(line("more")).is_none());
+    }
+
+    #[test]
+    fn a_log_past_its_bytes_keeps_the_newest_progress_on_the_cut_line() {
+        let limits = LogLimits {
+            lines: 1000,
+            bytes: 2 * (MAX_LINE_BYTES as i64) + 500,
+        };
+        let mut budget = LogBudget::new(limits, LogSize::default());
+        let mut stored = Vec::new();
+        for i in 0..10u32 {
+            let mut e = line(&"z".repeat(100_000));
+            e.progress = Some(Progress { done: i, total: 10 });
+            if let Some(kept) = budget.admit(e) {
+                stored.push(kept);
+            }
+        }
+        // Each line clipped to 4 KiB: two fit with room for the cut line, the third is replaced by it.
+        assert_eq!(stored.len(), 3);
+        assert!(stored[..2].iter().all(|e| e.msg.len() <= MAX_LINE_BYTES));
+        let cut = &stored[2];
+        assert_eq!(
+            (cut.level, cut.component.as_str(), cut.msg.as_str()),
+            (Level::Warn, OWN_COMPONENT, LOG_CUT)
+        );
+        assert_eq!(cut.progress, Some(Progress { done: 2, total: 10 }));
+        let total: i64 = stored.iter().map(bytes_of).sum();
+        assert!(total <= limits.bytes, "{total}");
+    }
 }
