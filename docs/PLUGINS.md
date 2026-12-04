@@ -710,13 +710,13 @@ the same code as the API's and answer the same bodies and errors.
 
 | Endpoint | Who can call it |
 |---|---|
-| `GET /ui/plugins/nav` | Any signed-in user: the menu entries and the panels of their team |
+| `GET /ui/plugins/nav` | Any signed-in user: the menu entries; the panels of their team only when their access covers the whole team (no scoped access grant, as `access.team-wide` pages) |
 | `GET /ui/plugins`, `POST /ui/plugins`, `PATCH` and `DELETE /ui/plugins/{publisher}/{name}` | Instance admins; installing from files needs development mode, uninstalling the password step |
 | `GET /ui/plugins/catalog`, `POST /ui/plugins/catalog/refresh`, `POST /ui/plugins/catalog/install`, `POST /ui/plugins/{publisher}/{name}/update` | Instance admins |
 | `GET /ui/plugins/team`, `POST /ui/plugins/{publisher}/{name}/team` | Any team member reads; team owners and admins switch with `{"enabled": ...}`. Enabling a plugin that holds `deploy` also needs `"grant_deploy": true` or `false`, as `/enable` does |
 | `GET /ui/plugins/{publisher}/{name}/settings`, `PATCH` the same | Any team member reads, team owners and admins change; the same bodies as the API's `.../settings`. Each plugin of `GET /ui/plugins/team` also carries `settings` and `needs_configuration` |
-| `GET /ui/plugins/{publisher}/{name}/panels/{slot}` | Team members, for a team that enabled the plugin, loaded by a frame of the page |
-| `/ui/ext/{publisher}/{name}/...` | Team members, for a team that enabled the plugin; writes need the CSRF token |
+| `GET /ui/plugins/{publisher}/{name}/panels/{slot}` | Team members whose access covers the whole team, for a team that enabled the plugin, loaded by a frame of the page |
+| `/ui/ext/{publisher}/{name}/...` | Team members whose access covers the whole team, for a team that enabled the plugin; writes need the CSRF token |
 
 ## Command line
 

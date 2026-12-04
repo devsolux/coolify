@@ -154,25 +154,28 @@ async fn nav(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) 
     // Every running plugin host has the registry catalogue (ADR 0010, section 7), so instance admins always
     // have Settings → Plugins while plugins are on: that is where the first plugin is installed.
     let settings = coolify_db::instance_settings::is_instance_admin(&state.db, ctx.user_id).await?;
-    let panels: Vec<Value> = host
-        .panels_for_team(ctx.team_id)
-        .await
-        .map_err(internal)?
-        .into_iter()
-        .map(|p| {
-            json!({
-                "plugin": p.plugin,
-                "name": p.name,
-                "verified": p.verified,
-                "slot": p.panel.slot,
-                "index": p.index,
-                "title": p.panel.title,
-            })
+    // Panels and the team's plugin page read the whole team: a member limited to some projects has neither.
+    let whole_team = ctx.covers_whole_team();
+    let panels: Vec<Value> = if whole_team {
+        host.panels_for_team(ctx.team_id).await.map_err(internal)?
+    } else {
+        Vec::new()
+    }
+    .into_iter()
+    .map(|p| {
+        json!({
+            "plugin": p.plugin,
+            "name": p.name,
+            "verified": p.verified,
+            "slot": p.panel.slot,
+            "index": p.index,
+            "title": p.panel.title,
         })
-        .collect();
+    })
+    .collect();
     Ok(ok(json!({
         "settings": settings,
-        "team": installed.iter().any(|p| p.enabled),
+        "team": whole_team && installed.iter().any(|p| p.enabled),
         "panels": panels,
     }))
     .into_response())

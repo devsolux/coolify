@@ -1048,10 +1048,15 @@ const TEAM_2FA_REQUIRED: &str =
 
 /// The requests behind upstream's `access.team-wide` pages (servers, keys, sources,
 /// destinations, notifications, storages, tags, settings, team pages, fleet analytics and
-/// metrics, the deploy canvas, the terminal page and the team and server shared variables), and
-/// coolify-rs's database hosts, which are servers of the team.
+/// metrics, the deploy canvas, the terminal page and the team and server shared variables), the
+/// dashboard's traffic and server charts (upstream renders them only with `showsTeamSections`), and
+/// coolify-rs's database hosts, which are servers of the team, and plugin routes, which read the
+/// whole team (`/api/v1/ext` is not a scoped route either).
 const TEAM_WIDE_UI_PREFIXES: &[&str] = &[
     "/ui/analytics",
+    "/ui/dashboard/traffic",
+    "/ui/dashboard/server-metrics",
+    "/ui/ext",
     "/ui/database-hosts",
     "/ui/metrics",
     "/ui/canvas/deploy",
@@ -1099,9 +1104,16 @@ fn is_team_wide_canvas_path(path: &str) -> bool {
         || rest.starts_with("servers/")
 }
 
+/// `/ui/plugins/{publisher}/{name}/panels/{slot}`: a plugin's panel, which reads the whole team.
+fn is_plugin_panel_path(path: &str) -> bool {
+    path.strip_prefix("/ui/plugins/")
+        .is_some_and(|rest| rest.split('/').nth(2) == Some("panels"))
+}
+
 /// `EnsureTeamWideAccess` for a JSON request of a team-level page.
 pub(crate) fn is_team_wide_ui_path(path: &str) -> bool {
     path == "/ui/team"
+        || is_plugin_panel_path(path)
         || TEAM_WIDE_UI_PREFIXES.iter().any(|p| {
             path == *p
                 || path
@@ -1859,6 +1871,31 @@ mod tests {
         }
         assert!(!is_team_wide_ui_path("/ui/database-hosts-x"));
         assert!(!is_team_wide_ui_path("/ui/projects"));
+    }
+
+    /// Plugin routes and panels read the whole team, as do the dashboard's traffic and server charts, which upstream
+    /// renders only for members who see the whole team.
+    #[test]
+    fn plugin_routes_and_dashboard_charts_need_the_whole_team() {
+        for path in [
+            "/ui/ext/coolify-rs/delivery-metrics",
+            "/ui/ext/coolify-rs/delivery-metrics/inventory.csv",
+            "/ui/plugins/coolify-rs/delivery-metrics/panels/dashboard",
+            "/ui/plugins/acme/x/panels/application",
+            "/ui/dashboard/traffic",
+            "/ui/dashboard/server-metrics/abc",
+        ] {
+            assert!(is_team_wide_ui_path(path), "{path}");
+        }
+        for path in [
+            "/ui/plugins/nav",
+            "/ui/plugins/acme/x/settings",
+            "/ui/plugins/panels",
+            "/ui/external",
+            "/ui/dashboard",
+        ] {
+            assert!(!is_team_wide_ui_path(path), "{path}");
+        }
     }
 
     #[test]
