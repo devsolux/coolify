@@ -852,6 +852,16 @@ fn old_generated_container_names(
         .collect()
 }
 
+/// `validatePathField($baseDir, 'base_directory')` in `__construct`, which skips a falsy base directory ("", "0")
+/// and "/": the message the deployment fails with, if the base directory is refused.
+fn base_directory_error(dir: Option<&str>) -> Option<String> {
+    let dir = dir.filter(|d| !matches!(*d, "" | "0" | "/"))?;
+    match build::validate_path(dir, "base_directory") {
+        Err(Fail::Error { message, .. }) => Some(message),
+        Err(Fail::Cancelled) | Ok(_) => None,
+    }
+}
+
 fn md5_hex(s: &str) -> String {
     use md5::Digest as _;
     md5::Md5::digest(s.as_bytes())
@@ -1020,6 +1030,13 @@ impl Jobs {
             run.b.preview_tag.as_deref(),
         ) {
             run.fail_undispatchable(message).await;
+            return;
+        }
+        // `__construct`: `validatePathField($baseDir, 'base_directory')` unless it is empty or "/". The work
+        // directory reaches shell commands, and a row that no form checked (a server transfer, a database taken
+        // over) must not run a command.
+        if let Some(message) = base_directory_error(run.app.str("base_directory")) {
+            run.fail_undispatchable(&message).await;
             return;
         }
         if pull_request_id != 0
@@ -3155,6 +3172,37 @@ fn version_gt(a: &str, b: &str) -> bool {
 #[allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// `__construct` refuses a base directory that `validatePathField` refuses, before any command runs.
+    #[test]
+    fn base_directory_is_validated_before_the_deployment_starts() {
+        for ok in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("/"),
+            Some("/apps/web"),
+            Some("/a_b-c.d/~e@f+g"),
+        ] {
+            assert_eq!(base_directory_error(ok), None, "{ok:?}");
+        }
+        assert_eq!(
+            base_directory_error(Some("/x;id")).as_deref(),
+            Some("Invalid base_directory: contains forbidden characters.")
+        );
+        assert_eq!(
+            base_directory_error(Some("/x $(id)")).as_deref(),
+            Some("Invalid base_directory: contains forbidden characters.")
+        );
+        assert_eq!(
+            base_directory_error(Some("/apps/../../etc")).as_deref(),
+            Some("Invalid base_directory: path traversal detected.")
+        );
+        assert_eq!(
+            base_directory_error(Some("apps")).as_deref(),
+            Some("Invalid base_directory: contains forbidden characters.")
+        );
+    }
 
     /// `addHostFlags()`: containers that come and go must not change the --add-host set.
     #[test]
