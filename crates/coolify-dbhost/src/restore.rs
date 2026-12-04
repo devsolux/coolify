@@ -673,6 +673,17 @@ fn bare(line: &[u8]) -> &[u8] {
 
 const SECTION: &[u8] = b"-- Current Database: `";
 
+/// The quoted name of a section header line (without its line break), as mysqldump writes it: the line starts with
+/// [`SECTION`] and ends with a backtick. The check of a backup and the restore of one database decide alike, so a
+/// routine body line such as ``-- Current Database: `x` `` followed by a space is content to both.
+fn section_name(l: &[u8]) -> Option<&[u8]> {
+    if l.len() > SECTION.len() && l.starts_with(SECTION) && l.ends_with(b"`") {
+        Some(&l[SECTION.len()..l.len() - 1])
+    } else {
+        None
+    }
+}
+
 /// `check_full`: the names of the dump's sections, and its last line. The dump is complete, and its sections are
 /// exactly the databases of the manifest in order (twice when it has views), or the restore is refused: a header that
 /// somebody put inside a stored procedure would otherwise count as a real one.
@@ -685,8 +696,8 @@ pub struct Sections {
 impl Sections {
     pub fn feed(&mut self, line: &[u8]) {
         let l = bare(line);
-        if l.len() > SECTION.len() && l.starts_with(SECTION) && l.ends_with(b"`") {
-            self.names.push(l[SECTION.len()..l.len() - 1].to_vec());
+        if let Some(name) = section_name(l) {
+            self.names.push(name.to_vec());
         }
         self.last.clear();
         self.last.extend_from_slice(l);
@@ -785,7 +796,7 @@ impl SectionFilter {
     /// Appends the line to `out` when it belongs to the section.
     pub fn feed(&mut self, line: &[u8], out: &mut Vec<u8>) {
         let l = bare(line);
-        if l.starts_with(SECTION) {
+        if section_name(l).is_some() {
             self.started = true;
             self.inside = l == self.header.as_slice();
             self.top = self.inside;
@@ -1862,6 +1873,25 @@ CREATE VIEW `v` AS SELECT 1;
         assert!(!crm.contains("USE `"));
         assert!(!crm.contains("Dump completed"));
         assert_eq!(filter(DUMP, "other").lines().count(), 2);
+    }
+
+    /// A line that only starts like a header is content to the restore of one database, as it is to the check of the
+    /// backup, so the rest of the section still loads.
+    #[test]
+    fn a_line_that_only_starts_like_a_header_stays_in_the_section() {
+        let line = "-- Current Database: `crm` ";
+        let dump = DUMP.replace(
+            "INSERT INTO `orders` VALUES (1),(2);\n",
+            &format!("{line}\nINSERT INTO `orders` VALUES (1),(2);\n"),
+        );
+        assert_ne!(dump, DUMP);
+        assert_eq!(sections(&dump).names, sections(DUMP).names);
+        let shop = filter(&dump, "shop");
+        assert!(
+            shop.contains(&format!("{line}\nINSERT INTO `orders` VALUES (1),(2);")),
+            "{shop}"
+        );
+        assert!(!filter(&dump, "crm").contains("orders"));
     }
 
     fn imported(dump: &str) -> String {
