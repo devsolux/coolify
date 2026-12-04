@@ -252,6 +252,16 @@ fn grouped_by_server(applications: Vec<ApplicationRow>) -> Vec<ApplicationRow> {
     out
 }
 
+/// A `webhook_secret` of a source (`GithubApp`, `GiteaApp`), which upstream casts `encrypted`:
+/// `decryptString`, never `unserialize`, so the secret is the text it was saved as, also when it
+/// reads like a serialized PHP string.
+pub(crate) fn source_webhook_secret(
+    enc: &coolify_compat::Encrypter,
+    stored: &str,
+) -> Option<String> {
+    enc.decrypt_string(stored).ok()
+}
+
 /// A decrypted `manual_webhook_secret_*` column; the attribute cast leaves a plain value as is.
 fn manual_secret(state: &AppState, a: &ApplicationRow, column: &str) -> Option<String> {
     let raw = a.str(column).filter(|s| !s.is_empty())?;
@@ -408,8 +418,28 @@ fn header(headers: &HeaderMap, name: &str) -> String {
 mod tests {
     use super::{
         event_header, failure_dedup_window, is_preview_from_same_repository, payload,
-        repository_pattern,
+        repository_pattern, source_webhook_secret,
     };
+
+    /// Upstream signs with the secret as saved: one that reads like a serialized PHP string is
+    /// not unserialized, and one that does not decrypt is no secret.
+    #[test]
+    fn source_webhook_secrets_are_the_saved_text() {
+        let enc =
+            coolify_compat::Encrypter::new("base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+                .unwrap();
+        for secret in [
+            r#"s:3:"abc";"#,
+            "plain-secret",
+            r#"s:18446744073709551615:"x";"#,
+        ] {
+            assert_eq!(
+                source_webhook_secret(&enc, &enc.encrypt_string(secret)).as_deref(),
+                Some(secret)
+            );
+        }
+        assert_eq!(source_webhook_secret(&enc, "not encrypted"), None);
+    }
 
     /// `isPreviewFromSameRepository()` (v4.7.7): only equal, non-empty repository ids match.
     #[test]

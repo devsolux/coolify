@@ -95,7 +95,7 @@ async fn find_by_signature(
         return Ok(None);
     };
     for (id, stored) in rows {
-        if let Ok(secret) = enc.decrypt_maybe_serialized(&stored)
+        if let Some(secret) = super::source_webhook_secret(enc, &stored)
             && !secret.is_empty()
             && p::hash_equals(&p::hmac_hex(body, &secret), signature)
         {

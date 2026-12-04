@@ -513,7 +513,7 @@ async fn normal_inner(
             state
                 .encrypter
                 .as_ref()
-                .and_then(|e| e.decrypt_maybe_serialized(c).ok())
+                .and_then(|e| super::source_webhook_secret(e, c))
         })
         .filter(|s| !s.is_empty() && s != "0");
     let Some(secret) = secret else {
