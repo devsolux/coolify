@@ -1,7 +1,7 @@
 //! `Team::getEnabledChannels`, the channels of `app/Notifications/Channels` and the jobs they
 //! dispatch (`SendMessageToDiscordJob`, ...), with `HandlesNotificationResponse`.
 
-use crate::git_http::SendRetry as _;
+use crate::git_http::{LimitedBody as _, SendRetry as _, parse_json};
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -297,6 +297,11 @@ where
     last
 }
 
+/// The most bytes read of a notification service's answer: Discord, Slack, Telegram and Pushover
+/// answer in a few KiB, and only the status of a generic webhook's answer matters. A longer answer
+/// is read as an empty body, like one whose reading failed.
+const NOTIFICATION_BODY_LIMIT: usize = 1 << 20;
+
 /// The HTTP response the notification jobs look at.
 struct Response {
     status: u16,
@@ -305,7 +310,7 @@ struct Response {
 
 impl Response {
     fn json(&self, key: &str) -> Option<Value> {
-        serde_json::from_str::<Value>(&self.body)
+        parse_json::<Value>(self.body.as_bytes())
             .ok()
             .and_then(|v| v.get(key).cloned())
     }
@@ -340,7 +345,10 @@ async fn post_json(
         .send_retry()
         .await?;
     let status = response.status().as_u16();
-    let body = response.text().await.unwrap_or_default();
+    let body = response
+        .text_limited(NOTIFICATION_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     Ok(Response { status, body })
 }
 
@@ -979,8 +987,11 @@ async fn resend_send(api_key: &str, body: &Value) -> Result<(), ResendFailure> {
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|t| t.contains("application/json"));
-    let text = response.text().await.unwrap_or_default();
-    let parsed: Option<Value> = serde_json::from_str(&text).ok();
+    let text = response
+        .text_limited(NOTIFICATION_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
+    let parsed: Option<Value> = parse_json(text.as_bytes()).ok();
     let from_contents = |contents: &Value| {
         let status = contents
             .get("code")

@@ -5,7 +5,7 @@
 //! `PublicGitRepository::getBranch()` (`githubApi()` with the public source) and
 //! `parseEnvFormatToArray()` for the env file import.
 
-use crate::git_http::SendRetry as _;
+use crate::git_http::{LimitedBody as _, SendRetry as _};
 use std::time::Duration;
 
 use coolify_db::servers;
@@ -522,7 +522,10 @@ pub async fn github_branch(
     };
     let status = response.status();
     if !status.is_success() {
-        let body: Value = response.json().await.unwrap_or(Value::Null);
+        let body: Value = response
+            .json_limited(crate::git_http::GIT_API_BODY_LIMIT)
+            .await
+            .unwrap_or(Value::Null);
         let message = body
             .get("message")
             .and_then(Value::as_str)

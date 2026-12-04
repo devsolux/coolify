@@ -7,7 +7,7 @@ use coolify_db::Db;
 use coolify_db::records::Record;
 use serde_json::{Value, json};
 
-use crate::git_http::{self, path_str, path_value};
+use crate::git_http::{self, GIT_API_BODY_LIMIT, LimitedBody as _, path_str, path_value};
 use crate::gitea::{TokenFlow, field, refresh};
 
 /// `GitlabApp::apiUrlBase()`.
@@ -82,14 +82,20 @@ pub async fn api(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let body = response.text().await.unwrap_or_default();
+    let body = response
+        .text_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     if !status.is_success() {
         return Err(format!(
             "GitLab API call failed: {}",
             git_http::error_text(status.as_u16(), &body, "message")
         ));
     }
-    Ok((serde_json::from_str(&body).unwrap_or(Value::Null), total))
+    Ok((
+        git_http::parse_json(body.as_bytes()).unwrap_or(Value::Null),
+        total,
+    ))
 }
 
 /// `loadGitlabRepositories($source, $page)`.
@@ -126,7 +132,10 @@ pub async fn load_repositories(
     if !response.status().is_success() {
         return Ok(json!({"total_count": 0, "has_more": false, "repositories": []}));
     }
-    let projects: Vec<Value> = response.json().await.unwrap_or_default();
+    let projects: Vec<Value> = response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     let has_more = projects.len() == 100;
     let groups: Vec<String> = field(source, "group_name")
         .unwrap_or_default()
@@ -197,5 +206,8 @@ pub async fn load_branches(
     if !response.status().is_success() {
         return Ok(json!([]));
     }
-    Ok(response.json().await.unwrap_or_else(|_| json!([])))
+    Ok(response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_else(|_| json!([])))
 }

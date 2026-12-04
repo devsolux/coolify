@@ -2048,7 +2048,12 @@ async fn oauth_redirect(
         Err(e) => return redirect_with_error("/sources", &e),
     };
     let ok_status = response.status().is_success();
-    let data: Value = response.json().await.unwrap_or(Value::Null);
+    let data: Value = coolify_jobs::git_http::LimitedBody::json_limited(
+        response,
+        coolify_jobs::git_http::GIT_API_BODY_LIMIT,
+    )
+    .await
+    .unwrap_or(Value::Null);
     if !ok_status {
         let error = data
             .get("error_description")

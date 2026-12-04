@@ -11,7 +11,7 @@ use coolify_db::Db;
 use coolify_db::records::Record;
 use serde_json::{Value, json};
 
-use crate::git_http::{self, path_str};
+use crate::git_http::{self, GIT_API_BODY_LIMIT, LimitedBody as _, path_str};
 
 /// `GITEA_PAGE_SIZE`.
 const PAGE_SIZE: usize = 50;
@@ -154,14 +154,17 @@ pub(crate) async fn refresh(
         .await
         .map_err(|e| e.to_string())?;
     let status = response.status();
-    let body = response.text().await.unwrap_or_default();
+    let body = response
+        .text_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     if !status.is_success() {
         return Err(format!(
             "Failed to refresh {provider} token: {}",
             git_http::error_text(status.as_u16(), &body, "error_description")
         ));
     }
-    let data: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    let data: Value = git_http::parse_json(body.as_bytes()).unwrap_or(Value::Null);
     let access = data
         .get("access_token")
         .and_then(Value::as_str)
@@ -259,14 +262,20 @@ pub async fn api(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let body = response.text().await.unwrap_or_default();
+    let body = response
+        .text_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     if !status.is_success() {
         return Err(format!(
             "Gitea API call failed: {}",
             git_http::error_text(status.as_u16(), &body, "message")
         ));
     }
-    Ok((serde_json::from_str(&body).unwrap_or(Value::Null), total))
+    Ok((
+        git_http::parse_json(body.as_bytes()).unwrap_or(Value::Null),
+        total,
+    ))
 }
 
 /// `Http::Gitea($source->apiUrlBase(), $token)->timeout(20)->retry(3, 200, throw: false)->get("/repos/{owner}/{name}")`
@@ -299,7 +308,13 @@ pub async fn repository_access(
     })
     .await?;
     let status = response.status().as_u16();
-    Ok((status, response.json().await.unwrap_or(Value::Null)))
+    Ok((
+        status,
+        response
+            .json_limited(GIT_API_BODY_LIMIT)
+            .await
+            .unwrap_or(Value::Null),
+    ))
 }
 
 /// `loadGiteaRepositories($source, $page)`.
@@ -331,7 +346,10 @@ pub async fn load_repositories(
     if !response.status().is_success() {
         return Ok(json!({"total_count": 0, "has_more": false, "repositories": []}));
     }
-    let list: Vec<Value> = response.json().await.unwrap_or_default();
+    let list: Vec<Value> = response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     let has_more = list.len() == PAGE_SIZE;
     let repositories: Vec<Value> = list
         .iter()
@@ -389,7 +407,10 @@ pub async fn load_branches(
     if !response.status().is_success() {
         return Ok(json!([]));
     }
-    Ok(response.json().await.unwrap_or_else(|_| json!([])))
+    Ok(response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or_else(|_| json!([])))
 }
 
 /// PHP `rawurlencode()`.

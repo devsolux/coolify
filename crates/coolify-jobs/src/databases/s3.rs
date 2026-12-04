@@ -14,6 +14,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 use crate::Jobs;
+use crate::git_http::LimitedBody as _;
+
+/// The most bytes read of an S3 answer. Only a failed request's error document is looked at, and
+/// the largest answer sent here, a `ListObjectsV2` page of 1,000 keys of up to 1 KiB each, is
+/// under 2 MiB. A longer answer is read as an empty body.
+const S3_BODY_LIMIT: usize = 16 << 20;
 
 mod connection_host;
 pub use connection_host::{
@@ -1007,7 +1013,7 @@ impl S3Target {
             .get(reqwest::header::CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse().ok());
-        let body = resp.text().await.unwrap_or_default();
+        let body = resp.text_limited(S3_BODY_LIMIT).await.unwrap_or_default();
         Ok((status, body, length))
     }
 

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use axum::http::HeaderMap;
+use coolify_jobs::git_http::{LimitedBody as _, parse_json};
 use coolify_jobs::server_transfer::{locked_metadata, mark_transferred, write_metadata};
 use serde_json::{Map, Value, json};
 
@@ -25,6 +26,10 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const STALE_MIGRATION_SECONDS: i64 = 1800;
 /// `MAX_LOG_ENTRIES`.
 const MAX_LOG_ENTRIES: usize = 100;
+/// The most bytes read of a target instance's answer. The largest is the import result (counts,
+/// warnings and the checklist), a few KiB even for a server with hundreds of resources; a longer
+/// answer is read as an empty body.
+const TARGET_BODY_LIMIT: usize = 4 << 20;
 
 fn db_error(e: sqlx::Error) -> String {
     tracing::warn!(error = %e, "server transfer query failed");
@@ -480,7 +485,10 @@ async fn target_checks(
     };
     let mut checks = vec![check_row(&reach, Some(true), None)];
     let status = response.status().as_u16();
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = response
+        .json_limited(TARGET_BODY_LIMIT)
+        .await
+        .unwrap_or(Value::Null);
     let message = dg(&body, "message")
         .filter(|m| crate::serialize::php_truthy(m))
         .map_or_else(|| "no details".to_owned(), text);
@@ -834,9 +842,12 @@ async fn post_import(
         }
     };
     let status = response.status();
-    let raw = response.text().await.unwrap_or_default();
+    let raw = response
+        .text_limited(TARGET_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
     let body: Value =
-        serde_json::from_str(&raw).unwrap_or_else(|_| json!({"raw": remove_iip(&raw)}));
+        parse_json(raw.as_bytes()).unwrap_or_else(|_| json!({"raw": remove_iip(&raw)}));
     if status.as_u16() == 404 {
         return Err(format!(
             "The target instance does not support server transfer. Upgrade it to Coolify {} or newer.",
@@ -940,7 +951,10 @@ async fn target_status(
     if !code.is_success() {
         return "unknown";
     }
-    let body: Value = r.json().await.unwrap_or(Value::Null);
+    let body: Value = r
+        .json_limited(TARGET_BODY_LIMIT)
+        .await
+        .unwrap_or(Value::Null);
     if dg(&body, "transfer.export_id").and_then(Value::as_str) != Some(export_id) {
         return "absent";
     }
@@ -987,7 +1001,10 @@ pub async fn request_transfer_back(
         })?;
     let status = response.status().as_u16();
     if status != 202 {
-        let body: Value = response.json().await.unwrap_or(Value::Null);
+        let body: Value = response
+            .json_limited(TARGET_BODY_LIMIT)
+            .await
+            .unwrap_or(Value::Null);
         let message = dg(&body, "message")
             .filter(|m| crate::serialize::php_truthy(m))
             .map_or_else(|| "no details".to_owned(), text);

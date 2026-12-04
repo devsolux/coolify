@@ -16,7 +16,7 @@ use coolify_db::database_parts as parts;
 use coolify_db::records::Record;
 use coolify_remote::sftp::{SftpError, SftpSession, SftpTarget};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::connection::rawurlencode;
 use super::s3::{self, UrlPolicy};
@@ -24,6 +24,7 @@ use super::storage_type::{
     self as st, BackupStorageType, has_control_characters, require_sftp_host_key,
 };
 use crate::Jobs;
+use crate::git_http::{BodyError, LimitedBody as _};
 
 /// `S3Storage::CONNECTION_TIMEOUT_SECONDS`.
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(15);
@@ -33,6 +34,14 @@ const FTPS_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 const STALL_SECONDS: u64 = 60;
 /// `WebdavFilesystemAdapter::METADATA_TIMEOUT_SECONDS`.
 const WEBDAV_METADATA_TIMEOUT: Duration = Duration::from_secs(15);
+/// The most bytes read of a PROPFIND answer. An entry takes under 1 KiB, so this lists a directory
+/// of tens of thousands of backups; a server that sends more is refused instead of filling memory.
+const WEBDAV_LISTING_LIMIT: usize = 32 << 20;
+/// The most bytes of curl's output an FTPS request keeps: the name list of a directory of
+/// hundreds of thousands of files. A server that streams more is refused, and curl is stopped.
+const FTPS_OUTPUT_LIMIT: usize = 16 << 20;
+/// The most bytes of curl's error output kept (one line in practice); the rest is read and dropped.
+const FTPS_ERROR_OUTPUT_LIMIT: usize = 64 << 10;
 /// `WebdavFilesystemAdapter::PROPFIND_BODY`.
 const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/></d:prop></d:propfind>"#;
 
@@ -719,7 +728,13 @@ impl Disk {
             return Ok(Vec::new());
         }
         Self::expect_success(&response)?;
-        let body = response.text().await.map_err(|e| reqwest_message(&e))?;
+        let body = response
+            .text_limited(WEBDAV_LISTING_LIMIT)
+            .await
+            .map_err(|e| match e {
+                BodyError::Read(e) => reqwest_message(&e),
+                other => other.to_string(),
+            })?;
         let base = crate::compose_parser::php::parse_url(&self.storage.endpoint)
             .and_then(|u| u.path)
             .unwrap_or_default();
@@ -746,14 +761,13 @@ impl Disk {
         }
         let output = tokio::time::timeout(
             Duration::from_secs(FTPS_REQUEST_TIMEOUT_SECONDS + 10),
-            child.wait_with_output(),
+            capped_output(child),
         )
         .await
         .map_err(|_| FtpsRequestFailed {
             code: 28,
             message: "Operation timed out".to_owned(),
-        })?
-        .map_err(|e| fail(format!("Failed to run curl: {e}")))?;
+        })??;
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
@@ -976,14 +990,13 @@ impl Disk {
             }
             let output = tokio::time::timeout(
                 Duration::from_secs(STALL_SECONDS + FTPS_REQUEST_TIMEOUT_SECONDS),
-                child.wait_with_output(),
+                capped_output(child),
             )
             .await
             .map_err(|_| FtpsRequestFailed {
                 code: 28,
                 message: "Operation timed out".to_owned(),
-            })?
-            .map_err(|e| fail(format!("Failed to run curl: {e}")))?;
+            })??;
             if output.status.success() {
                 Ok(())
             } else {
@@ -1126,6 +1139,61 @@ fn cannot_write_message(base_path: &str, error: &str) -> String {
         format!("\"{base_path}\"")
     };
     format!("Coolify cannot write to {directory} on the storage: {error}")
+}
+
+/// `wait_with_output()` with caps: more than [`FTPS_OUTPUT_LIMIT`] bytes of output is refused at
+/// once (curl is killed when the child is dropped), and error output past
+/// [`FTPS_ERROR_OUTPUT_LIMIT`] is read and dropped.
+async fn capped_output(
+    mut child: tokio::process::Child,
+) -> Result<std::process::Output, FtpsRequestFailed> {
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (stdout, stderr) = tokio::try_join!(
+        read_pipe(stdout, FTPS_OUTPUT_LIMIT, true),
+        read_pipe(stderr, FTPS_ERROR_OUTPUT_LIMIT, false),
+    )?;
+    let status = child.wait().await.map_err(curl_failed)?;
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+/// `pipe` to its end, at most `limit` bytes of it. With `refuse_more`, more is an error at once;
+/// without, the rest is read and dropped.
+async fn read_pipe<R: AsyncRead + Unpin>(
+    pipe: Option<R>,
+    limit: usize,
+    refuse_more: bool,
+) -> Result<Vec<u8>, FtpsRequestFailed> {
+    let mut kept = Vec::new();
+    let Some(mut pipe) = pipe else {
+        return Ok(kept);
+    };
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = pipe.read(&mut buf).await.map_err(curl_failed)?;
+        if n == 0 {
+            return Ok(kept);
+        }
+        let room = limit - kept.len();
+        if n > room && refuse_more {
+            return Err(FtpsRequestFailed {
+                code: -1,
+                message: format!("The server sent more than {} MiB.", limit >> 20),
+            });
+        }
+        kept.extend_from_slice(&buf[..n.min(room)]);
+    }
+}
+
+fn curl_failed(e: std::io::Error) -> FtpsRequestFailed {
+    FtpsRequestFailed {
+        code: -1,
+        message: format!("Failed to run curl: {e}"),
+    }
 }
 
 /// The curl process of one FTPS request: no local shell, a cleared environment, and the request
@@ -1787,5 +1855,37 @@ mod tests {
                 .unwrap()
                 .contains("points to a local or private address")
         );
+    }
+
+    fn piped(script: &str) -> tokio::process::Child {
+        tokio::process::Command::new("sh")
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn curl_output_is_capped() {
+        let output = capped_output(piped("printf names; printf oops >&2; exit 3"))
+            .await
+            .unwrap();
+        assert_eq!(
+            (output.stdout.as_slice(), output.stderr.as_slice()),
+            (&b"names"[..], &b"oops"[..])
+        );
+        assert_eq!(output.status.code(), Some(3));
+        // Endless output (an FTPS server streaming a listing) is refused at the cap.
+        let started = std::time::Instant::now();
+        let err = capped_output(piped("yes")).await.unwrap_err();
+        assert_eq!(err.message, "The server sent more than 16 MiB.");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // Error output past its cap is dropped, not refused.
+        let output = capped_output(piped("head -c 100000 /dev/zero >&2"))
+            .await
+            .unwrap();
+        assert_eq!(output.stderr.len(), FTPS_ERROR_OUTPUT_LIMIT);
     }
 }

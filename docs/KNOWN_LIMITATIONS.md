@@ -304,6 +304,17 @@ These differences are deliberate.
 - **Server transfer requests** check the target host again on each request and connect to the checked addresses only,
   so a DNS change after the first check cannot send the API token elsewhere. A local development target (`APP_ENV`
   local, `localhost`) is not checked, as upstream.
+- **Answers from endpoints a team chooses are capped.** Upstream reads a whole answer into memory, so an endpoint that
+  streams without end costs one PHP worker its `memory_limit`; in coolify-rs every team shares one process. Answers
+  are read up to 1 MiB from notification services (Discord, Slack, Telegram, Pushover, webhooks, Resend), 32 MiB from
+  a git source's API (GitHub, GitLab, Gitea, their OAuth token endpoints), 16 MiB from a secret manager, 16 MiB from S3,
+  32 MiB for a WebDAV listing, 16 MiB of curl's FTPS output, and 4 MiB from a server transfer target. JSON with more
+  than 1,048,576 values (`[`, `{`, `,` and `:` outside strings) is not parsed: as `serde_json` values it could take
+  up to 70 times its size. An answer over a cap is read as an unreadable body (the status still counts, as when the
+  connection drops mid-body); a WebDAV listing fails with "response body larger than 32 MiB" and an FTPS request with
+  "The server sent more than 16 MiB.". The pages of a GitHub App's repositories may hold 4,194,304 values together,
+  and a pull request's file names 12 MiB (3,000 names of 4 KiB); past that, the repository list answers `500` and the
+  file list counts as unknown.
 
 ## Minor
 

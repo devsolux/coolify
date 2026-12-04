@@ -1,7 +1,7 @@
 //! GitHub App access for private repositories: `generateGithubToken()`,
 //! `generateGithubInstallationToken()` and `githubApi()` (bootstrap/helpers/github.php).
 
-use crate::git_http::SendRetry as _;
+use crate::git_http::{GIT_API_BODY_LIMIT, LimitedBody as _, SendRetry as _};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -240,7 +240,10 @@ pub async fn installation_token_within(
     };
     let status = response.status();
     let date = date_header(&response);
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or(Value::Null);
     if !status.is_success() {
         assert_clock_in_sync(date.as_deref())?;
         let mut error = body
@@ -340,7 +343,10 @@ pub async fn repository_answer(
     .map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     let headers = response.headers().clone();
-    let body = response.json().await.unwrap_or(Value::Null);
+    let body = response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or(Value::Null);
     Ok(GithubAnswer {
         status,
         headers,
@@ -416,6 +422,11 @@ fn authed(request: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuil
         .header("Authorization", format!("Bearer {token}"))
 }
 
+/// The most JSON nodes ([`git_http::json_nodes`]) the pages of `/installation/repositories` may
+/// hold together. A repository is about 250 nodes, so GitHub's most (100 pages of 100) is about
+/// 2.5 million; past this, a source that answers with endless pages is refused.
+const INSTALLATION_REPOSITORIES_NODES: usize = 4 * git_http::MAX_JSON_NODES;
+
 /// `GithubController::load_repositories()`: every page of `/installation/repositories`; the
 /// status and error body of a failed page in `Err`-free form.
 pub async fn installation_repositories(
@@ -433,6 +444,7 @@ pub async fn installation_repositories(
     .await?;
     let url = format!("{api}/installation/repositories");
     let mut all = Vec::new();
+    let mut nodes = 0;
     for page in 1..=100 {
         let page_text = page.to_string();
         let response = git_http::retry(|| {
@@ -441,15 +453,26 @@ pub async fn installation_repositories(
         })
         .await?;
         let status = response.status().as_u16();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
+        let bytes = response
+            .bytes_limited(GIT_API_BODY_LIMIT)
+            .await
+            .unwrap_or_default();
+        // Every page is kept, so the cap of one answer does not bound them all.
+        nodes += git_http::json_nodes(&bytes);
+        if nodes > INSTALLATION_REPOSITORIES_NODES {
+            return Err(format!(
+                "The repositories of the installation are more than {INSTALLATION_REPOSITORIES_NODES} JSON values."
+            ));
+        }
+        let mut body: Value = git_http::parse_json(&bytes).unwrap_or(Value::Null);
+        drop(bytes);
         if status != 200 {
             return Ok(Err((status, body)));
         }
-        let repos = body
-            .get("repositories")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let repos = match body.get_mut("repositories").map(Value::take) {
+            Some(Value::Array(repos)) => repos,
+            _ => Vec::new(),
+        };
         if repos.is_empty() {
             break;
         }
@@ -505,7 +528,10 @@ async fn get_with_token_headers(
     let headers = response.headers().clone();
     Ok((
         status,
-        response.json().await.unwrap_or(Value::Null),
+        response
+            .json_limited(GIT_API_BODY_LIMIT)
+            .await
+            .unwrap_or(Value::Null),
         headers,
     ))
 }
@@ -575,7 +601,10 @@ impl ApiAnswer {
             status,
             rate_limit_remaining,
             rate_limit_reset,
-            data: response.json().await.unwrap_or(Value::Null),
+            data: response
+                .json_limited(GIT_API_BODY_LIMIT)
+                .await
+                .unwrap_or(Value::Null),
         }
     }
 
@@ -729,17 +758,16 @@ pub async fn commit_range_files(
     after: &str,
 ) -> Option<Vec<String>> {
     let endpoint = format!("/repos/{full_name}/compare/{before}...{after}");
-    let (status, body) = api(db, enc, source, reqwest::Method::GET, &endpoint, None)
+    let (status, mut body) = api(db, enc, source, reqwest::Method::GET, &endpoint, None)
         .await
         .ok()?;
     if !(200..300).contains(&status) {
         return None;
     }
-    let files = body
-        .get("files")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let files = match body.get_mut("files").map(Value::take) {
+        Some(Value::Array(files)) => files,
+        _ => Vec::new(),
+    };
     if files.len() >= 300 {
         return None;
     }
@@ -775,6 +803,10 @@ pub async fn commit_message(
     git_http::path_str(&body, "commit.message").map(str::to_owned)
 }
 
+/// The most bytes of file names kept from the pages of a pull request: GitHub lists at most 3,000
+/// files, and a path is at most 4 KiB. A longer list is unknown, like one of more than 30 pages.
+const PULL_REQUEST_FILE_NAMES: usize = 3000 * 4096;
+
 /// `getGithubPullRequestFiles()`: `None` when the list is unknown.
 pub async fn pull_request_files(
     db: &Db,
@@ -784,6 +816,7 @@ pub async fn pull_request_files(
     pull_request_id: i64,
 ) -> Option<Vec<String>> {
     let mut out = Vec::new();
+    let mut kept = 0;
     for page in 1..=30 {
         let endpoint =
             format!("/repos/{full_name}/pulls/{pull_request_id}/files?per_page=100&page={page}");
@@ -793,14 +826,21 @@ pub async fn pull_request_files(
         if !(200..300).contains(&status) {
             return None;
         }
-        let files = body.as_array().cloned().unwrap_or_default();
-        out.extend(
-            files
-                .iter()
-                .filter_map(|f| f.get("filename").and_then(Value::as_str))
-                .filter(|n| !n.is_empty())
-                .map(str::to_owned),
-        );
+        let files = match body {
+            Value::Array(files) => files,
+            _ => Vec::new(),
+        };
+        for name in files
+            .iter()
+            .filter_map(|f| f.get("filename").and_then(Value::as_str))
+            .filter(|n| !n.is_empty())
+        {
+            kept += name.len();
+            if kept > PULL_REQUEST_FILE_NAMES {
+                return None;
+            }
+            out.push(name.to_owned());
+        }
         if files.len() < 100 {
             return Some(out);
         }
@@ -843,7 +883,10 @@ async fn jwt_get(
     }
     Ok((
         status.as_u16(),
-        response.json().await.unwrap_or(Value::Null),
+        response
+            .json_limited(GIT_API_BODY_LIMIT)
+            .await
+            .unwrap_or(Value::Null),
     ))
 }
 
@@ -1014,7 +1057,10 @@ pub async fn app_slug(db: &Db, enc: &Encrypter, source: &Record) -> Result<Optio
         .map_err(|e| e.to_string())?;
     let ok = response.status().is_success();
     let date = date_header(&response);
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or(Value::Null);
     if !ok {
         assert_clock_in_sync(date.as_deref())?;
         return Err(body
@@ -1050,7 +1096,10 @@ pub async fn manifest_conversion(
             response.status().as_u16()
         ));
     }
-    response.json().await.map_err(|e| e.to_string())
+    response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// The answer of `GET /app/installations/{id}`: status, `Date` header and JSON body (null when the
@@ -1093,7 +1142,10 @@ pub async fn request_installation(
         .map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     let date = date_header(&response);
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = response
+        .json_limited(GIT_API_BODY_LIMIT)
+        .await
+        .unwrap_or(Value::Null);
     Ok(InstallationAnswer { status, date, body })
 }
 

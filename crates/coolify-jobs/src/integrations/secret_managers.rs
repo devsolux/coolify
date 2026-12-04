@@ -1,7 +1,7 @@
 //! `DopplerService`, `InfisicalService`, `VaultService`, `SecretManagerLink::fetchSecrets()`,
 //! `RemoteSecretReferences` and `RemoteSecretValueFormatter`. Fetched values live only in memory.
 
-use crate::git_http::SendRetry as _;
+use crate::git_http::{LimitedBody as _, SendRetry as _};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -103,8 +103,19 @@ fn request_timeout(meta: &Map<String, Value>) -> Option<u64> {
     }
 }
 
-fn parse_body(text: &str) -> Value {
-    serde_json::from_str(text).unwrap_or(Value::Null)
+/// The most bytes read of a secret manager's answer. A Vault entry or a Doppler config is a few
+/// KiB, and an Infisical listing of thousands of secrets with their metadata, imports included, is
+/// a few MiB; a longer answer is read as an empty body.
+const SECRET_MANAGER_BODY_LIMIT: usize = 16 << 20;
+
+/// The JSON of an answer, `null` when it is not JSON, too large or too dense
+/// ([`crate::git_http::parse_json`]).
+async fn read_body(response: reqwest::Response) -> Value {
+    let text = response
+        .text_limited(SECRET_MANAGER_BODY_LIMIT)
+        .await
+        .unwrap_or_default();
+    crate::git_http::parse_json(text.as_bytes()).unwrap_or(Value::Null)
 }
 
 /// `Http::...->connectTimeout($timeout ?? 5)->timeout($timeout ?? 10)` on a checked base URL.
@@ -158,7 +169,7 @@ async fn doppler_fetch(
         .await
         .map_err(|e| e.to_string())?;
     let status = response.status();
-    let body = parse_body(&response.text().await.unwrap_or_default());
+    let body = read_body(response).await;
     if !status.is_success() {
         let message = body
             .pointer("/messages/0")
@@ -188,7 +199,7 @@ async fn infisical_login(
         .await
         .map_err(|e| e.to_string())?;
     let status = response.status();
-    let body = parse_body(&response.text().await.unwrap_or_default());
+    let body = read_body(response).await;
     let access = path_str(&body, "accessToken").filter(|t| !t.trim().is_empty());
     match access {
         Some(t) if status.is_success() => Ok(t.to_owned()),
@@ -268,7 +279,7 @@ async fn infisical_fetch(
             .map_err(|e| e.to_string())?;
     }
     let status = response.status();
-    let body = parse_body(&response.text().await.unwrap_or_default());
+    let body = read_body(response).await;
     if !status.is_success() {
         return Err(format!(
             "Infisical API error: {}",
@@ -310,7 +321,7 @@ async fn vault_fetch(
     }
     let response = request.send_retry().await.map_err(|e| e.to_string())?;
     let status = response.status();
-    let body = parse_body(&response.text().await.unwrap_or_default());
+    let body = read_body(response).await;
     if !status.is_success() {
         let message = body
             .pointer("/errors/0")
