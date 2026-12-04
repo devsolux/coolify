@@ -1679,6 +1679,22 @@ async fn present_env_without(
         ),
         other => other.clone(),
     };
+    // `apiEnvironmentVariableDisplayValue()`: `displayRealValue()`, which keeps references to
+    // locked shared variables and to those the reader cannot read.
+    let readable = |kind: &str| crate::shared_refs::can_read(ctx, kind, owner.environment_id);
+    let display = coolify_jobs::databases::variables::display_real_value_of(
+        &state.db,
+        enc,
+        &owner,
+        s.server_id(),
+        value.as_deref(),
+        false,
+        false,
+        false,
+        &readable,
+    )
+    .await
+    .map_err(jobs_error)?;
     let mut out = Record::new();
     for (k, v) in r {
         match k.as_str() {
@@ -1708,7 +1724,10 @@ async fn present_env_without(
     // 4.7.7: `canReadResourceSecretsFromApi($env)`: `viewSensitive` on the service.
     if can_read_secrets(ctx, s) && !shown_once {
         out.insert("value".into(), value.map_or(Value::Null, Value::String));
-        out.insert("real_value".into(), real.map_or(Value::Null, Value::String));
+        out.insert(
+            "real_value".into(),
+            display.map_or(Value::Null, Value::String),
+        );
     }
     for k in absent {
         out.shift_remove(*k);

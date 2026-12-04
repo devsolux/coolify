@@ -32,7 +32,7 @@ pub(crate) fn references(value: Option<&str>) -> Vec<(String, String)> {
 /// resource: team and server variables need an owner or admin, and (4.7.5) a token that reads
 /// secrets on the whole team (`allowsTeamWide`); project and environment variables
 /// read-secrets access on the resource's project or environment.
-fn can_read(ctx: &AuthCtx, kind: &str, environment_id: Option<i64>) -> bool {
+pub(crate) fn can_read(ctx: &AuthCtx, kind: &str, environment_id: Option<i64>) -> bool {
     match kind {
         "team" | "server" => {
             ctx.is_team_admin() && ctx.allows_team_wide(AccessLevel::ReadSensitive)

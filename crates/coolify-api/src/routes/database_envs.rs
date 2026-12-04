@@ -196,6 +196,8 @@ async fn present(
     let server_id = d.server_id();
     // 4.7.7: `canReadResourceSecretsFromApi($env)`: `viewSensitive` on the database.
     if ctx.can_read_db_secrets(d) && !shown_once {
+        let environment_id = d.environment.get("id").and_then(Value::as_i64);
+        let readable = |kind: &str| crate::shared_refs::can_read(ctx, kind, environment_id);
         let display = jobvars::display_real_value(
             &state.db,
             enc,
@@ -213,6 +215,7 @@ async fn present(
             row.get("is_multiline")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            &readable,
         )
         .await
         .map_err(|_| ApiError::Internal)?;

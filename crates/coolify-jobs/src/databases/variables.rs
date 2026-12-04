@@ -9,8 +9,13 @@ use super::env::{
     Owner, REFERENCE, escape_env_variables, resolve_references, without_edge_whitespace,
 };
 
-/// `resolveRealValue(revealLockedSharedVariables: false)`: references to shown-once shared
-/// variables keep their text.
+/// Whether the reader may see the values of a kind of shared variable (`team`, `project`,
+/// `environment` or `server`) of the resource: `sharedVariablesReadableBy($user)`.
+pub type Readable<'a> = &'a (dyn Fn(&str) -> bool + Sync);
+
+/// `displayRealValue()`: `resolveRealValue(revealLockedSharedVariables: false, canReveal: ...)`.
+/// References to shown-once shared variables, and to shared variables the reader cannot read,
+/// keep their text.
 #[allow(clippy::too_many_arguments)]
 pub async fn display_real_value(
     db: &Db,
@@ -21,6 +26,7 @@ pub async fn display_real_value(
     legacy: bool,
     is_literal: bool,
     is_multiline: bool,
+    readable: Readable<'_>,
 ) -> Result<Option<String>, String> {
     display_real_value_of(
         db,
@@ -31,11 +37,12 @@ pub async fn display_real_value(
         legacy,
         is_literal,
         is_multiline,
+        readable,
     )
     .await
 }
 
-/// `resolveRealValue(revealLockedSharedVariables: false)` for any resource.
+/// [`display_real_value`] for any resource.
 #[allow(clippy::too_many_arguments)]
 pub async fn display_real_value_of(
     db: &Db,
@@ -46,6 +53,7 @@ pub async fn display_real_value_of(
     legacy: bool,
     is_literal: bool,
     is_multiline: bool,
+    readable: Readable<'_>,
 ) -> Result<Option<String>, String> {
     let Some(value) = value.filter(|v| !v.is_empty()) else {
         return Ok(value.map(str::to_owned));
@@ -66,6 +74,9 @@ pub async fn display_real_value_of(
             _ => continue,
         };
         let Some(owner_id) = owner_id else { continue };
+        if !readable(kind) {
+            continue;
+        }
         let shared = vars::shared(db, owner.team_id, kind, key, owner_id)
             .await
             .map_err(|e| e.to_string())?;

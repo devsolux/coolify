@@ -128,12 +128,15 @@ pub fn is_shared_reference(value: Option<&str>) -> bool {
     })
 }
 
-/// `get_real_environment_variables_internal($value, $resource, null, $reveal)`.
+/// `get_real_environment_variables_internal($value, $resource, null, $reveal, null, $canReveal)`:
+/// with a `reader`, references to shared variables the reader cannot read keep their text
+/// (`sharedVariablesReadableBy`).
 pub async fn resolve_real_value(
     state: &AppState,
     scope: &ResourceScope,
     value: Option<&str>,
     reveal_locked: bool,
+    reader: Option<&AuthCtx>,
 ) -> Result<Option<String>, ApiError> {
     let Some(value) = value.filter(|v| !v.is_empty()) else {
         return Ok(value.map(str::to_owned));
@@ -154,6 +157,10 @@ pub async fn resolve_real_value(
             _ => None,
         };
         let Some(id) = id else { continue };
+        if reader.is_some_and(|ctx| !crate::shared_refs::can_read(ctx, kind, scope.environment_id))
+        {
+            continue;
+        }
         let row = store::shared(&state.db, scope.team_id, kind, variable, id).await?;
         if let Some((cipher, shown_once)) = row
             && (reveal_locked || !shown_once)
@@ -243,7 +250,7 @@ pub async fn present_variable(
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let resolved = resolve_real_value(state, scope, value.as_deref(), true).await?;
+    let resolved = resolve_real_value(state, scope, value.as_deref(), true, None).await?;
     // `getRealValue`: the old escaping only where the resource does not use exact escaping.
     let legacy = flag(&row, "uses_legacy_escaping")
         && !scope.legacy_variable_uses_exact_escaping(
@@ -294,7 +301,8 @@ pub async fn present_variable(
     let shown_once = m.get("is_shown_once").is_some_and(php_truthy);
     if can_read_secrets(ctx, scope) && !shown_once {
         // `apiEnvironmentVariableDisplayValue`: locked shared variables keep their reference.
-        let display = finish(resolve_real_value(state, scope, value.as_deref(), false).await?);
+        let display =
+            finish(resolve_real_value(state, scope, value.as_deref(), false, Some(ctx)).await?);
         m.insert("value".into(), json!(value));
         m.insert("real_value".into(), json!(display));
     }

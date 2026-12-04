@@ -176,9 +176,10 @@ async fn real_value(
     }
 }
 
-/// `displayRealValue()`.
+/// `displayRealValue()` for the signed-in user.
 async fn display_real_value(
     state: &AppState,
+    ctx: &AuthCtx,
     res: &Res,
     value: Option<&str>,
     legacy: bool,
@@ -186,6 +187,7 @@ async fn display_real_value(
     is_multiline: bool,
 ) -> Result<Option<String>, ApiError> {
     let enc = state.encrypter.as_ref().ok_or(ApiError::Internal)?;
+    let readable = |kind: &str| crate::shared_refs::can_read(ctx, kind, res.environment_id);
     jobvars::display_real_value_of(
         &state.db,
         enc,
@@ -195,6 +197,7 @@ async fn display_real_value(
         legacy,
         is_literal,
         is_multiline,
+        &readable,
     )
     .await
     .map_err(|_| ApiError::Internal)
@@ -1758,6 +1761,7 @@ async fn values(
     let real = if is_shared {
         display_real_value(
             &state,
+            &ctx,
             &res,
             value.as_deref(),
             // `getRealValue`: the old escaping only where the resource does not use exact escaping.
@@ -1836,8 +1840,16 @@ async fn copy_value(
         value,
     )
     .await?;
-    let shown =
-        display_real_value(&state, &res, referenced.as_deref(), false, false, false).await?;
+    let shown = display_real_value(
+        &state,
+        &ctx,
+        &res,
+        referenced.as_deref(),
+        false,
+        false,
+        false,
+    )
+    .await?;
     Ok(ok(json!({"value": shown})).into_response())
 }
 
