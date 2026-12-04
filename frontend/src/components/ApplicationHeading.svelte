@@ -17,6 +17,7 @@
   import GateStatus from './imageScan/GateStatus.svelte';
   import { router, link } from '../lib/router.svelte';
   import { notify } from '../lib/toast.svelte';
+  import { escapeHtml } from '../lib/sanitize';
 
   let {
     record,
@@ -41,8 +42,9 @@
   const imageScanGate = $derived(appState?.image_scan_gate ?? null);
   /** `Heading::restartPlan()` (v4.7.9): whether the Restart button builds, and why. */
   const restartPlan = $derived(appState?.restart_plan ?? { builds: false, reasons: [] });
+  // Upstream escapes it with `e()`: the reasons hold variable names, and the warning is rendered as HTML.
   const restartReasonText = $derived(
-    restartPlan.reasons.slice(0, 3).join(', ') +
+    escapeHtml(restartPlan.reasons.slice(0, 3).join(', ')) +
       (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''),
   );
   const restartLimit = $derived.by(() => {

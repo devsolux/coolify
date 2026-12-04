@@ -34,6 +34,16 @@ function clean(node: Node, doc: Document): Node[] {
   return [out];
 }
 
+/** Laravel's `e()` (`htmlspecialchars` with `ENT_QUOTES`): text that upstream escapes before it joins markup. */
+export function escapeHtml(text: string | null | undefined): string {
+  return (text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 export function sanitizeHtml(html: string | null | undefined): string {
   if (!html) return '';
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
