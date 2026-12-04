@@ -315,6 +315,9 @@ These differences are deliberate.
   "The server sent more than 16 MiB.". The pages of a GitHub App's repositories may hold 4,194,304 values together,
   and a pull request's file names 12 MiB (3,000 names of 4 KiB); past that, the repository list answers `500` and the
   file list counts as unknown.
+- **`POST /servers/import`** takes at most 64 MiB (upstream: PHP's request limits) and at most 4,194,304 JSON values,
+  over which it answers `413` with "The bundle is too large." before parsing. A bundle of a server with hundreds of
+  resources and ten thousand variables is about 10 MiB and 500,000 values.
 
 ## Minor
 

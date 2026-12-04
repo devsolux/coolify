@@ -3151,8 +3151,9 @@ pub fn router(state: AppState) -> Router {
         (
             "POST",
             "api/v1/servers/import",
-            on_post(server_transfer::import)
-                .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024)),
+            on_post(server_transfer::import).layer(axum::extract::DefaultBodyLimit::max(
+                server_transfer::IMPORT_BODY_LIMIT,
+            )),
         ),
         (
             "POST",

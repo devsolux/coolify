@@ -419,3 +419,47 @@ async fn update_and_delete() {
         .assert(404, r#"{"message":"Server not found."}"#);
     h.finish().await;
 }
+
+/// `POST /servers/import`: a bundle dense enough to take many times its size once parsed (over
+/// 4,194,304 JSON values) is refused before parsing; an ordinary body still reaches validation.
+#[tokio::test]
+async fn import_refuses_dense_bundles_before_parsing() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let h = Harness::new().await;
+    let post = |body: String| {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/servers/import")
+            .header(
+                "Authorization",
+                format!("Bearer {}", h.token("acme_owner_root")),
+            )
+            .header("Content-Type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let app = h.app.clone();
+        async move {
+            let res = app.oneshot(req).await.unwrap();
+            let status = res.status().as_u16();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (status, String::from_utf8(bytes.to_vec()).unwrap())
+        }
+    };
+    // `{`, `:`, `[` and 4,194,303 commas: 8 MiB that would parse into 4 million values.
+    let dense = format!(r#"{{"bundle":[{}]}}"#, vec!["0"; 4 << 20].join(","));
+    assert_eq!(
+        post(dense).await,
+        (413, r#"{"message":"The bundle is too large."}"#.to_owned())
+    );
+    let (status, body) = post(r#"{"bundle":"x"}"#.to_owned()).await;
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        body.contains("The bundle field must be an array."),
+        "{body}"
+    );
+    h.finish().await;
+}

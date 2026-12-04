@@ -22,6 +22,17 @@ fn answer(code: StatusCode, value: Value) -> axum::response::Response {
 
 const NOT_FOUND: ApiError = ApiError::Message(StatusCode::NOT_FOUND, "Server not found.");
 
+/// The most bytes `POST /servers/import` takes. A bundle holds the rows of one server's
+/// resources, without logs or volume data: a few MiB for a typical server, about 10 MiB for one
+/// with hundreds of applications and ten thousand variables. Upstream has no limit of its own.
+pub const IMPORT_BODY_LIMIT: usize = 64 << 20;
+
+/// The most JSON nodes (`json_nodes`) an import may have. Parsed, every value takes 72 bytes, so
+/// 64 MiB of `[0,0,...]` would take over 2 GiB; four million nodes take under 600 MiB at most.
+/// A variable, the densest row of a bundle, is about 33 nodes, so this is over 100,000 of them,
+/// and the heavy server above has about 500,000 nodes in all.
+const IMPORT_MAX_NODES: usize = 4 << 20;
+
 fn validation_failed(errors: Map<String, Value>) -> axum::response::Response {
     answer(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -367,7 +378,14 @@ pub async fn import(
     if !ctx.is_team_admin() {
         return Err(ApiError::Unauthorized);
     }
-    let input = validated_json(&headers, &uri, &body)?;
+    if coolify_jobs::git_http::json_nodes(&body) > IMPORT_MAX_NODES {
+        return Err(ApiError::Message(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "The bundle is too large.",
+        ));
+    }
+    let mut input = validated_json(&headers, &uri, &body)?;
+    drop(body);
     let mut errors = Map::new();
     match input.get("bundle") {
         Some(Value::Object(m)) if !m.is_empty() => {}
@@ -408,17 +426,22 @@ pub async fn import(
     if !errors.is_empty() {
         return Ok(validation_failed(errors));
     }
-    let bundle_value = match input.get("bundle") {
-        Some(Value::Object(m)) => m.clone(),
+    let dry_run = request_boolean(&input, "dry_run", false);
+    let preserve_uuids = request_boolean(&input, "preserve_uuids", true);
+    let adopt_mode = request_boolean(&input, "adopt_mode", true);
+    // Moved out, not copied: the bundle is the largest thing the request holds.
+    let bundle_value = match input.0.remove("bundle") {
+        Some(Value::Object(m)) => m,
         _ => Map::new(),
     };
+    drop(input);
     let result = importer::import(
         &state,
         &bundle_value,
         ctx.team_id,
-        request_boolean(&input, "dry_run", false),
-        request_boolean(&input, "preserve_uuids", true),
-        request_boolean(&input, "adopt_mode", true),
+        dry_run,
+        preserve_uuids,
+        adopt_mode,
     )
     .await;
     match result {
