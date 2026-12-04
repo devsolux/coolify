@@ -285,6 +285,9 @@ These differences are deliberate.
   collection aliases is enough there; coolify-rs copies each alias, and a chain of anchors that each repeat the one
   before ("billion laughs") would otherwise exhaust its memory. A larger document is refused with "Aliases would copy
   more than 16 MiB of data.", where upstream parses it.
+- **Release notes** in "What's new" show HTML written in their Markdown as text, and links whose target has a scheme
+  other than `http`, `https` or `mailto` point to `#`. Upstream renders that HTML: the notes include contributors'
+  pull request titles, and the page shows the result as markup.
 
 ## Minor
 

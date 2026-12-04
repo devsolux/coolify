@@ -8,6 +8,8 @@ export interface Toast {
   type: ToastType;
   message: string;
   description?: string;
+  /** The description is shown as text, never as markup. */
+  plain?: boolean;
   copied?: boolean;
 }
 
@@ -16,10 +18,10 @@ class Toasts {
   private next = 1;
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
 
-  push(type: ToastType, message: string, description?: string): void {
+  push(type: ToastType, message: string, description?: string, plain = false): void {
     const id = this.next++;
     // `this.toasts.unshift(toast)` under `flex-col-reverse`: the newest is at the bottom.
-    this.items.unshift({ id, type, message, description });
+    this.items.unshift({ id, type, message, description, plain });
     this.schedule(id, 4000);
   }
 
@@ -51,4 +53,10 @@ export const notify = {
   warning: (message: string) => toasts.push('warning', 'Warning', message),
   /** Livewire `$this->dispatch('error', $message)` (`handleError()`): titled "Error". */
   failure: (message: string) => toasts.push('danger', 'Error', message),
+  /**
+   * `session('error')` and `session('success')` after a redirect, which coolify-rs carries in the URL.
+   * Anyone can send a link with such a parameter, so the text is never rendered as markup.
+   */
+  flashError: (message: string) => toasts.push('danger', 'Error', message, true),
+  flashSuccess: (message: string) => toasts.push('success', 'Success', message, true),
 };

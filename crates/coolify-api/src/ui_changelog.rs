@@ -86,9 +86,43 @@ fn autolink(html: &str) -> String {
     .into_owned()
 }
 
+/// Whether a link target in release notes may stay: `http`, `https`, `mailto`, or no scheme at all.
+fn safe_link(url: &str) -> bool {
+    match url.find([':', '/', '?', '#']) {
+        Some(i) if url[i..].starts_with(':') => {
+            matches!(
+                url[..i].to_ascii_lowercase().as_str(),
+                "http" | "https" | "mailto"
+            )
+        }
+        _ => true,
+    }
+}
+
 /// `ChangelogService::parseMarkdown`.
+///
+/// Upstream passes HTML in the Markdown through (CommonMark's `html_input=allow`). Release notes
+/// carry contributors' pull request titles, and the page renders the result as markup, so
+/// coolify-rs shows such HTML as text and drops link targets with any other scheme
+/// (docs/KNOWN_LIMITATIONS.md).
 fn parse_markdown(content: &str) -> String {
-    let parser = pulldown_cmark::Parser::new_ext(content, pulldown_cmark::Options::ENABLE_TABLES);
+    use pulldown_cmark::{CowStr, Event, Tag};
+    let parser = pulldown_cmark::Parser::new_ext(content, pulldown_cmark::Options::ENABLE_TABLES)
+        .map(|event| match event {
+            Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) if !safe_link(&dest_url) => Event::Start(Tag::Link {
+                link_type,
+                dest_url: CowStr::Borrowed("#"),
+                title,
+                id,
+            }),
+            other => other,
+        });
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, parser);
     apply_styling(&html)
@@ -258,5 +292,40 @@ mod tests {
         let plain = parse_markdown("see https://x.test/1 and [b](https://x.test/2)");
         assert!(plain.contains(r#"<a href="https://x.test/1" class="#));
         assert_eq!(plain.matches("<a ").count(), 2);
+    }
+
+    #[test]
+    fn html_in_release_notes_is_text() {
+        let html = parse_markdown(
+            "* fix: <form action=/x><input name=p></form> by @x\n\n<style>body{display:none}</style>\n",
+        );
+        assert!(!html.contains("<form"), "{html}");
+        assert!(!html.contains("<input"), "{html}");
+        assert!(!html.contains("<style"), "{html}");
+        assert!(
+            html.contains("&lt;form action=/x&gt;&lt;input name=p&gt;"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn release_note_links_keep_web_schemes_only() {
+        for (md, href) in [
+            ("[a](javascript:alert(1))", "#"),
+            ("[a](JavaScript:alert(1))", "#"),
+            ("[a](&#106;avascript:alert(1))", "#"),
+            ("[a](data:text/html,x)", "#"),
+            ("<vbscript:x>", "#"),
+            ("[a](https://x.test/p)", "https://x.test/p"),
+            ("[a](mailto:a@x.test)", "mailto:a@x.test"),
+            ("[a](/docs/x)", "/docs/x"),
+            ("[a](#top)", "#top"),
+        ] {
+            let html = parse_markdown(md);
+            assert!(
+                html.contains(&format!(r#"<a href="{href}""#)),
+                "{md}: {html}"
+            );
+        }
     }
 }

@@ -119,10 +119,10 @@
     load().catch((e) => notify.failure(e instanceof ApiError ? e.message : String(e)));
     const flash = router.query('error');
     // `session('error')`, once: the toast list must not become a dependency of this effect.
-    if (flash) untrack(() => notify.failure(flash));
+    if (flash) untrack(() => notify.flashError(flash));
     // `session('success')` (4.7.7): an installation on another account added a new source.
     const added = router.query('success');
-    if (added) untrack(() => notify.success(added));
+    if (added) untrack(() => notify.flashSuccess(added));
   });
 
   function body() {
