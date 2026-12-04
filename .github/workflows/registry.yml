@@ -27,7 +27,9 @@ env:
 
 jobs:
   review:
+    name: Review and rebuild
     runs-on: ubuntu-26.04
+    timeout-minutes: 120
     steps:
       - name: Refuse other refs
         if: github.ref != 'refs/heads/main'
@@ -62,11 +64,13 @@ jobs:
           done
 
   publish:
+    name: Sign and publish
     needs: review
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     environment: registry-signing
     permissions:
-      contents: write
+      contents: write # commit the signed index to main
     steps:
       # The write token stays out of .git/config while the build runs; only the push step below gets it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,7 +107,11 @@ jobs:
           # The header actions/checkout would have persisted, given to this one push through the environment.
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 \
-          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-            git push origin HEAD:main
+          if ! GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push origin HEAD:main; then
+            # The index was signed for this commit only: never rebase it onto a newer main.
+            echo "::error::main refused the index; if main moved after the workflow started, start it again (make registry-publish)"
+            exit 1
+          fi

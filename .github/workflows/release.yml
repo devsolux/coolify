@@ -3,9 +3,13 @@ name: release
 # Started by hand on a release tag v<version> on main, never by pushing the tag: `make release VERSION=x.y.z`
 # tags main and starts it, `make release-publish VERSION=x.y.z` starts it again (or
 # `gh workflow run release.yml --ref v<version>`). It publishes the image ghcr.io/devsolux/coolify-rs:<version>
-# (and :latest) for amd64 and arm64, and a GitHub release whose assets are the installer files. The installer's
-# default address is https://github.com/devsolux/coolify-rs/releases/latest/download, so the newest release is
-# what new installs and the Upgrade button get.
+# for amd64 and arm64, and a GitHub release whose assets are the installer files. The installer's default address
+# is https://github.com/devsolux/coolify/releases/latest/download, so the latest release is what new installs and
+# the Upgrade button get.
+#
+# Only the highest release tag on main becomes :latest and the latest GitHub release. A patch for an older series
+# leaves both where they are, and a pre-release (x.y.z-rc.1) is published as one and never becomes either. Started
+# again, the workflow tags the image again and refreshes the files, title and notes of the existing release.
 
 on:
   workflow_dispatch:
@@ -18,53 +22,64 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 env:
   IMAGE: ghcr.io/devsolux/coolify-rs
 
 jobs:
   check:
+    name: Check the tag
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
+      latest: ${{ steps.version.outputs.latest }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: version
-        name: tag, Cargo.toml, package.json, versions.json, release notes and branch agree
+        name: Tag on main; version files and release notes agree (make release-check)
         run: |
           if [ "$GITHUB_REF_TYPE" != "tag" ]; then
             echo "::error::start the release on its tag: gh workflow run release.yml --ref v<version>"
             exit 1
           fi
+          # Checked before make pastes the version into its recipes.
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not a release tag: v<major>.<minor>.<patch>, or with a -<pre-release>"
+            exit 1
+          fi
           version="${GITHUB_REF_NAME#v}"
-          listed=$(jq -r '.coolify.v4.version' scripts/install/versions.json)
-          if [ "$version" != "$listed" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match scripts/install/versions.json ($listed)"
-            exit 1
-          fi
-          workspace=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          if [ "$version" != "$workspace" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match the workspace version in Cargo.toml ($workspace)"
-            exit 1
-          fi
-          ui=$(jq -r '.version' frontend/package.json)
-          if [ "$version" != "$ui" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match frontend/package.json ($ui)"
-            exit 1
-          fi
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::release tags go on main"
             exit 1
           fi
-          if [ ! -s "docs/releases/$GITHUB_REF_NAME.md" ]; then
-            echo "::error::docs/releases/$GITHUB_REF_NAME.md is missing"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Cargo.toml, Cargo.lock, frontend/package.json, versions.json and docs/releases/v<version>.md, as
+          # `make release` checked them before it tagged.
+          make --no-print-directory release-check VERSION="$version"
+
+          prerelease=false
+          if [[ "$version" == *-* ]]; then prerelease=true; fi
+          # The highest release tag on main, pre-releases left out. This tag is among them unless it is one.
+          highest=$(git tag --merged origin/main --list 'v[0-9]*' |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+          latest=false
+          if [ "$prerelease" = false ] && [ "$GITHUB_REF_NAME" = "$highest" ]; then latest=true; fi
+          echo "coolify-rs $version: latest=$latest, pre-release=$prerelease (highest release tag: ${highest:-none})"
+          {
+            echo "version=$version"
+            echo "latest=$latest"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
 
   image:
+    name: Image ${{ matrix.platform }}
     needs: check
     strategy:
       matrix:
@@ -74,9 +89,10 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-26.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     permissions:
       contents: read
-      packages: write
+      packages: write # push the platform's image to ghcr.io, by digest only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,7 +109,7 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           labels: |
-            org.opencontainers.image.source=https://github.com/devsolux/coolify-rs
+            org.opencontainers.image.source=https://github.com/devsolux/coolify
             org.opencontainers.image.version=${{ needs.check.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
@@ -102,20 +118,27 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::the build reported no image digest"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.runner }}
           path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
           retention-days: 1
 
   manifest:
+    name: Multi-arch tags
     needs: [check, image]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
-      packages: write
+      packages: write # tag the multi-arch image on ghcr.io
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -132,17 +155,36 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         env:
           VERSION: ${{ needs.check.outputs.version }}
+          LATEST: ${{ needs.check.outputs.latest }}
         run: |
+          shopt -s nullglob
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
-          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "${sources[@]}"
+          # One per platform of the image job: never publish a tag that lacks an architecture.
+          if [ "${#sources[@]}" -ne 2 ]; then
+            echo "::error::expected the digests of 2 platform images, found ${#sources[@]}"
+            exit 1
+          fi
+          tags=(-t "$IMAGE:$VERSION")
+          if [ "$LATEST" = true ]; then tags+=(-t "$IMAGE:latest"); fi
+          # ghcr.io reads a multi-arch image's description and repository from the index, not from the images in
+          # it, so the index repeats the Dockerfile's LABELs.
+          docker buildx imagetools create "${tags[@]}" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/devsolux/coolify" \
+            --annotation "index:org.opencontainers.image.description=Coolify's API, web UI and server automation in one Rust binary." \
+            --annotation "index:org.opencontainers.image.version=$VERSION" \
+            --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
+            "${sources[@]}"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
 
   release:
+    name: GitHub release
     needs: [check, manifest]
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
-      contents: write
+      contents: write # create or update the GitHub release and its files
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,9 +199,18 @@ jobs:
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.check.outputs.version }}
+          LATEST: ${{ needs.check.outputs.latest }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --verify-tag \
-            --title "coolify-rs $VERSION" \
-            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          # Explicit, rather than GitHub's own choice: the check job decided which release is the latest.
+          meta=(--title "coolify-rs $VERSION" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+            --latest="$LATEST" --prerelease="$PRERELEASE")
+          if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
+            # Started again: the release exists, so its files and notes are replaced.
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" "${meta[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag "${meta[@]}"
+          fi

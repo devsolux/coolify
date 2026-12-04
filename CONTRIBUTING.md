@@ -27,7 +27,10 @@ Verify claims in those documents against the code and tests before relying on th
   `make release VERSION=<version>` checks that they agree and that `make check` passes, tags `main` as `v<version>`,
   pushes the tag and starts `.github/workflows/release.yml`. That workflow checks them again, builds and pushes the
   amd64 and arm64 image to `ghcr.io/devsolux/coolify-rs`, and publishes the GitHub release with the installer files,
-  which is where installs and upgrades fetch them from.
+  which is where installs and upgrades fetch them from. Only the highest release tag on `main` becomes `:latest` and
+  the latest GitHub release: a patch for an older series leaves both alone, and a pre-release (`1.1.0-rc.1`) is
+  published as a pre-release. `make release-publish VERSION=<version>` starts the workflow again for a pushed tag; it
+  replaces the release's files and notes.
 
 ## Porting a feature (vertical slice)
 
