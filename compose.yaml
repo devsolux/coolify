@@ -7,6 +7,11 @@ name: coolify-rs-dev
 services:
   postgres:
     image: postgres:15-alpine
+    # Loading the baseline schema into a test database holds about 1,600 locks until it commits, and
+    # the shared lock table has max_locks_per_transaction x max_connections slots (64 x 100 by
+    # default): a few loads at once filled it, and the tests failed with "out of shared memory" when
+    # two test runs shared this database. 1024 leaves room for about 60 loads at once.
+    command: ["postgres", "-c", "max_locks_per_transaction=1024"]
     environment:
       POSTGRES_USER: coolify_rs
       POSTGRES_PASSWORD: coolify_rs
