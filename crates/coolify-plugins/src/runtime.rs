@@ -1,8 +1,9 @@
 //! Loading and calling plugins (ADR 0010, section 2).
 //!
 //! Each plugin is compiled once. Each call gets a fresh instance in its own store, with a memory cap and
-//! a deadline: epoch interruption stops guest code that runs too long, and a wall-clock timeout covers
-//! time spent in host calls. Only the granted interfaces are linked, and the component's imports are
+//! a deadline: epoch interruption suspends guest code at every tick, so a wall-clock timeout ends the call
+//! whether the guest is computing or waiting for the host, and traps it at the deadline if the timeout is
+//! late. Only the granted interfaces are linked, and the component's imports are
 //! checked against the grant first, so a plugin cannot call what it was not given even by accident of
 //! linking. WASI is linked with an empty context: no files, environment, arguments or sockets.
 
@@ -16,7 +17,7 @@ use coolify_db::Db;
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::PluginError;
@@ -53,7 +54,8 @@ pub struct Limits {
     pub max_value: usize,
     /// Size of a component.
     pub max_component: usize,
-    /// Traps or timeouts in a row before the plugin is switched off.
+    /// Traps or timeouts in a row before the plugin is switched off. A call that succeeds after more than
+    /// three quarters of its deadline neither counts nor ends the row.
     pub max_failures: u32,
     /// Calls of one plugin running at once.
     pub concurrency: usize,
@@ -153,10 +155,38 @@ struct State {
     call: CallCtx,
 }
 
-/// The store's limits, remembering the largest linear memory the call reached.
+/// The store's limits, remembering the most linear memory the call reached.
+///
+/// [`StoreLimits`] caps each linear memory on its own. A component can hold several (one per core module
+/// that defines one), so this also caps them all together at the same size: a plugin gets [`Limits::memory`]
+/// in total, not that much per memory.
 struct Limiter {
     inner: StoreLimits,
+    /// [`Limits::memory`]: the most all linear memories of the store may hold together.
+    total_cap: usize,
+    /// What all linear memories of the store hold now. Memories only grow, and the store lives for one call.
+    total: usize,
     peak_memory: usize,
+}
+
+impl Limiter {
+    fn new(memory: usize) -> Self {
+        Limiter {
+            inner: StoreLimitsBuilder::new()
+                .memory_size(memory)
+                .instances(16)
+                .tables(32)
+                // Table growth commits host memory outside `memory_size`; the first-party plugins use
+                // about 150 elements.
+                .table_elements(TABLE_ELEMENTS)
+                .memories(4)
+                .trap_on_grow_failure(true)
+                .build(),
+            total_cap: memory,
+            total: 0,
+            peak_memory: 0,
+        }
+    }
 }
 
 impl wasmtime::ResourceLimiter for Limiter {
@@ -166,11 +196,20 @@ impl wasmtime::ResourceLimiter for Limiter {
         desired: usize,
         maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        let ok = self.inner.memory_growing(current, desired, maximum)?;
-        if ok {
-            self.peak_memory = self.peak_memory.max(desired);
+        if !self.inner.memory_growing(current, desired, maximum)? {
+            return Ok(false);
         }
-        Ok(ok)
+        // `current` is this memory's size, already part of `total`; a new memory starts at 0.
+        let total = self.total.saturating_sub(current).saturating_add(desired);
+        if total > self.total_cap {
+            // Like `trap_on_grow_failure` above: refusing is a trap, not a failed `memory.grow`.
+            wasmtime::bail!(
+                "forcing trap when growing memory to {desired} bytes: the plugin's memories would hold {total} bytes together"
+            );
+        }
+        self.total = total;
+        self.peak_memory = self.peak_memory.max(total);
+        Ok(true)
     }
 
     fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
@@ -231,10 +270,21 @@ fn http_reserve(deadline: Duration) -> Duration {
     deadline / 10
 }
 
-/// The shortest `http` request worth starting; with less time left, `fetch` fails at once.
 /// Elements a plugin table may hold.
 pub const TABLE_ELEMENTS: usize = 10_000;
+/// The shortest `http` request worth starting; with less time left, `fetch` fails at once.
 const MIN_FETCH: Duration = Duration::from_millis(50);
+/// The most bytes one `wasi:random` call may ask for. The host allocates the answer before copying it into
+/// the guest, so this bounds what a call makes the host allocate (wasmtime's default is 64 MiB). Seeding a
+/// hash map or making a UUID takes a few bytes; a longer call traps.
+const MAX_RANDOM: u64 = 1024 * 1024;
+
+/// A call that ran longer than this share of its deadline neither counts as a failure nor clears the
+/// failures before it: a plugin that returns just before every deadline must not keep resetting the count
+/// its timeouts build up.
+fn slow(elapsed: Duration, deadline: Duration) -> bool {
+    elapsed.saturating_mul(4) > deadline.saturating_mul(3)
+}
 
 impl WasiView for State {
     fn ctx(&mut self) -> WasiCtxView<'_> {
@@ -245,7 +295,7 @@ impl WasiView for State {
     }
 }
 
-/// How often the epoch advances; deadlines are counted in these ticks.
+/// How often the epoch advances: running guest code is suspended once per tick, and checks its deadline then.
 const TICK: Duration = Duration::from_millis(10);
 
 /// What a component may import: always these, plus the interfaces of granted capabilities.
@@ -750,23 +800,12 @@ impl Host {
         let mut wasi = WasiCtxBuilder::new();
         wasi.allow_tcp(false)
             .allow_udp(false)
-            .allow_ip_name_lookup(false);
+            .allow_ip_name_lookup(false)
+            .max_random_size(MAX_RANDOM);
         let state = State {
             wasi: wasi.build(),
             table: ResourceTable::new(),
-            limits: Limiter {
-                inner: StoreLimitsBuilder::new()
-                    .memory_size(limits.memory)
-                    .instances(16)
-                    .tables(32)
-                    // Table growth commits host memory outside `memory_size`; the first-party
-                    // plugins use about 150 elements.
-                    .table_elements(TABLE_ELEMENTS)
-                    .memories(4)
-                    .trap_on_grow_failure(true)
-                    .build(),
-                peak_memory: 0,
-            },
+            limits: Limiter::new(limits.memory),
             call: CallCtx {
                 plugin: Arc::from(id.as_str()),
                 team_id,
@@ -796,14 +835,23 @@ impl Host {
         };
         let mut store = Store::new(&self.0.engine, state);
         store.limiter(|s| &mut s.limits);
-        let ticks = (deadline.as_millis() / TICK.as_millis()).max(1) as u64;
-        store.set_epoch_deadline(ticks);
-        store.epoch_deadline_trap();
+        let started = std::time::Instant::now();
+        // Guest code is suspended at every tick and its future returns `Pending`, so a guest that never calls
+        // the host still gives its runtime thread back: other tasks run, and the timeout below can end the
+        // call. Should the timeout be late (a busy runtime), the guest traps once the deadline has passed.
+        let ends = started + deadline;
+        store.set_epoch_deadline(1);
+        store.epoch_deadline_callback(move |_| {
+            Ok(if std::time::Instant::now() >= ends {
+                UpdateDeadline::Interrupt
+            } else {
+                UpdateDeadline::Yield(1)
+            })
+        });
         let run = async {
             let plugin = p.pre.instantiate_async(&mut store).await?;
             f(&mut store, &plugin).await
         };
-        let started = std::time::Instant::now();
         let timed = tokio::time::timeout(deadline, run).await;
         let elapsed = started.elapsed();
         let peak_memory = store.data().limits.peak_memory;
@@ -822,6 +870,7 @@ impl Host {
             Err(_) => Err(CallError::Timeout(id.clone(), deadline)),
         };
         match &outcome {
+            Ok(_) if slow(elapsed, deadline) => {}
             Ok(_) => p.failures.store(0, Ordering::Relaxed),
             Err(_) if self.0.memory.is_some() => {}
             Err(e) => {
@@ -1341,5 +1390,35 @@ mod tests {
                 .to_string();
             assert!(err.contains(bad), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn memories_share_one_cap() {
+        use wasmtime::ResourceLimiter as _;
+        const MIB: usize = 1024 * 1024;
+        let mut l = Limiter::new(16 * MIB);
+        assert!(l.memory_growing(0, 10 * MIB, None).unwrap());
+        // A second memory gets what the first left, not a cap of its own.
+        let err = l.memory_growing(0, 10 * MIB, None).unwrap_err().to_string();
+        assert!(err.contains("together"), "{err}");
+        assert!(l.memory_growing(0, 4 * MIB, None).unwrap());
+        // Growing the first memory counts only the growth.
+        assert!(l.memory_growing(10 * MIB, 12 * MIB, None).unwrap());
+        assert!(l.memory_growing(12 * MIB, 13 * MIB, None).is_err());
+        assert_eq!(l.peak_memory, 16 * MIB);
+        // One memory over the cap is refused as before.
+        assert!(
+            Limiter::new(16 * MIB)
+                .memory_growing(0, 17 * MIB, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn slow_calls_are_three_quarters_of_the_deadline() {
+        let d = Duration::from_millis(1000);
+        assert!(!slow(Duration::from_millis(750), d));
+        assert!(slow(Duration::from_millis(751), d));
+        assert!(!slow(Duration::ZERO, d));
     }
 }

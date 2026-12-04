@@ -267,10 +267,20 @@ async fn sandbox_limits_hold() {
         .unwrap_err();
     assert!(over.to_string().contains("limited to 4096 bytes"), "{over}");
 
-    // A guest that never yields is stopped at the deadline.
+    // A guest that never yields is stopped at the deadline. Until then it is suspended at every epoch tick,
+    // so it does not hold its runtime thread: this test's runtime has one thread, and a timer on it still
+    // fires long before the loop's 500 ms deadline.
     let started = std::time::Instant::now();
-    let looped = run(serde_json::json!({"do": "loop"})).await.unwrap_err();
+    let (looped, other) = tokio::join!(run(serde_json::json!({"do": "loop"})), async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        started.elapsed()
+    });
+    let looped = looped.unwrap_err();
     assert!(matches!(looped, CallError::Timeout(..)), "{looped}");
+    assert!(
+        other < Duration::from_millis(400),
+        "the looping guest held the runtime thread for {other:?}"
+    );
     assert!(
         started.elapsed() < Duration::from_secs(3),
         "{:?}",
@@ -447,5 +457,83 @@ async fn slow_http_fails_the_request_not_the_call() {
     host.call_event(id, event(1, serde_json::json!({"do": "ok"})))
         .await
         .unwrap();
+    tdb.drop_db().await;
+}
+
+#[tokio::test]
+async fn slow_successes_do_not_clear_failures() {
+    // A server that answers after 1.65 s: the plugin's call succeeds, but past three quarters of its 2 s
+    // deadline (and before the 1.8 s an `http` request may take).
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                tokio::time::sleep(Duration::from_millis(1650)).await;
+                let _ = sock
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\nslow",
+                    )
+                    .await;
+            });
+        }
+    });
+    let tdb = TestDb::new("").await;
+    let limits = Limits {
+        event_deadline: Duration::from_millis(2000),
+        max_failures: 2,
+        ..Limits::default()
+    };
+    let egress = Egress {
+        allow_local: true,
+        ..Egress::default()
+    };
+    let host = host(&tdb, limits, egress).await;
+    let id = "test/hostile";
+    host.install(
+        manifest(id, hostile_caps()),
+        &wasm("hostile"),
+        "file",
+        false,
+        None,
+    )
+    .await
+    .unwrap();
+    host.set_team(id, 1, true, None).await.unwrap();
+    let run = |what: serde_json::Value| host.call_event(id, event(1, what));
+
+    let first = run(serde_json::json!({"do": "panic"})).await.unwrap_err();
+    assert!(matches!(first, CallError::Trap(..)), "{first}");
+    // A success just before the deadline does not end the row of failures...
+    let started = std::time::Instant::now();
+    let url = format!("http://localhost:{port}/slow");
+    run(serde_json::json!({"do": "fetch", "url": url}))
+        .await
+        .unwrap();
+    assert!(
+        started.elapsed() > Duration::from_millis(1500),
+        "{:?}",
+        started.elapsed()
+    );
+    let stored = coolify_plugins::store::kv_get(host.db(), id, 1, "fetched")
+        .await
+        .unwrap();
+    assert_eq!(stored.as_deref(), Some(&b"slow"[..]));
+    // ...so the next failure is the second in a row, and the plugin is switched off.
+    let second = run(serde_json::json!({"do": "panic"})).await.unwrap_err();
+    assert!(matches!(second, CallError::Trap(..)), "{second}");
+    let off = run(serde_json::json!({"do": "ok"})).await.unwrap_err();
+    assert!(matches!(off, CallError::Unavailable(_)), "{off}");
+    let p = coolify_plugins::store::find(host.db(), id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        p.disabled_reason
+            .unwrap_or_default()
+            .contains("2 failures in a row")
+    );
     tdb.drop_db().await;
 }

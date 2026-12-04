@@ -108,8 +108,14 @@ Logging (`coolify_rs_plugin::log`) is always available.
   calls. Use `storage`.
 - **One team per call.** Each call is for exactly one team. `storage` reads and writes that team's data
   only, and a route call carries the caller's team, user and token abilities.
-- **Limits.** Instances get 64 MiB of memory. Events must finish within 5 s and requests within 10 s. After
-  5 crashes or timeouts in a row, coolify-rs switches the plugin off and tells the admins.
+- **Limits.**
+  - An instance gets 64 MiB of linear memory in total, across all its memories.
+  - Events must finish within 5 s and requests within 10 s. Code that computes without calling the host is
+    paused every 10 ms, so it never holds a server thread, and is stopped at the deadline.
+  - After 5 crashes or timeouts in a row, coolify-rs switches the plugin off and tells the admins. A call
+    that succeeds after more than three quarters of its deadline neither counts as a failure nor ends the
+    row.
+  - `wasi:random` answers at most 1 MiB per call.
 - **No direct access to the system.** There are no files, no environment variables and no sockets. The
   standard library's file functions return errors.
 - **Restricted HTTP.**

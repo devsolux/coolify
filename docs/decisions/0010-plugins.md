@@ -52,15 +52,19 @@ A component suits the threat model:
   same bytes.
 - **Nothing is granted by default.** WASI interfaces are linked so ordinary standard libraries work, but
   they are backed by an empty context: no files or directories, no environment, no arguments, no sockets
-  and no name resolution. Clocks and random numbers are allowed. Network access exists only through
-  coolify-rs's own `http` interface, which enforces the allowlist.
+  and no name resolution. Clocks and random numbers are allowed (at most 1 MiB of random bytes per call).
+  Network access exists only through coolify-rs's own `http` interface, which enforces the allowlist.
 - **Limits.**
-  - Every call runs in a fresh instance with a memory cap (64 MiB by default) and a deadline enforced
-    by epoch interruption (5 s for events, 10 s for requests).
+  - Every call runs in a fresh instance with a memory cap (64 MiB by default, for all of the instance's
+    linear memories together) and a deadline (5 s for events, 10 s for requests).
+  - Epoch interruption suspends guest code every 10 ms, so a guest that computes without calling the
+    host never holds a server thread. A wall-clock timeout ends the call at the deadline, and the guest
+    traps there if the timeout is late.
   - A plugin cannot keep state in memory between calls, so one team's data cannot leak into another
     team's call.
   - A trap or timeout ends that one call. After 5 failures in a row the plugin is disabled, and the
-    audit log and the instance admins hear about it.
+    audit log and the instance admins hear about it. A call that succeeds after more than three quarters
+    of its deadline does not break the row, so a plugin cannot reset the count by returning just in time.
 - **Any language.** Rust, Go (TinyGo), JavaScript (ComponentizeJS) and Python (componentize-py) can all
   produce components. The first SDK is Rust.
 

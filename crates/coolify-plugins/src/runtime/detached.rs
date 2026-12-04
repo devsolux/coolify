@@ -18,7 +18,7 @@ pub(super) const NO_NETWORK: &str = "network requests are not made during a conf
 pub struct Probe<T> {
     pub result: Result<T, CallError>,
     pub elapsed: Duration,
-    /// The largest linear memory the call grew to, in bytes.
+    /// The most linear memory the call held, all its memories together, in bytes.
     pub peak_memory: usize,
 }
 
