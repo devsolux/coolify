@@ -981,113 +981,408 @@ pub fn file_format(head: &[u8]) -> FileFormat {
 // -------------------------------------------------------------------------------------------------------------------
 // The roles of a PostgreSQL backup
 
-static IDENT: &str = r#"("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)"#;
-static ALTER_ROLE_WITH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"^ALTER ROLE {IDENT} WITH (.*);$")).unwrap_or_else(|_| unreachable!())
-});
-static CREATE_ROLE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"^CREATE ROLE {IDENT};$")).unwrap_or_else(|_| unreachable!())
-});
-static ALTER_ROLE_SET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"^ALTER ROLE {IDENT} (?:IN DATABASE {IDENT} )?SET .*;$"
-    ))
-    .unwrap_or_else(|_| unreachable!())
-});
-static GRANT_ROLE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"^GRANT {IDENT} TO {IDENT}(?: WITH [A-Z ,]+)?(?: GRANTED BY {IDENT})?;$"
-    ))
-    .unwrap_or_else(|_| unreachable!())
-});
+/// A token of `pg_dumpall --globals-only`, which writes SQL with `standard_conforming_strings` on: words, `"..."`
+/// identifiers and `'...'` literals (a doubled quote inside stands for one), numbers and punctuation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Tok {
+    /// An unquoted word, as written (`[A-Za-z_][A-Za-z0-9_$]*`).
+    Word(String),
+    /// A `"..."` identifier, without its quotes.
+    Quoted(String),
+    /// A `'...'` literal, without its quotes.
+    Literal(String),
+    /// A number, as written (`-1`, `64`).
+    Number(String),
+    /// `,`, `.`, `=`, `(` or `)`.
+    Punct(char),
+}
 
-/// `_pg_unquote`: the name behind an identifier of `pg_dumpall` (`"a""b"` is `a"b`).
-pub fn pg_unquote(ident: &str) -> String {
-    match ident.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        Some(inner) => inner.replace("\"\"", "\""),
-        None => ident.to_owned(),
+/// The statements of a globals dump, as tokens. A value or a name that spans lines stays inside its token, so text that a
+/// role stored in its settings or its name never becomes a statement. A psql meta-command at the start of a line
+/// (`\restrict`, `\unrestrict`) is skipped. Anything else this lexer does not know refuses the whole dump: a backslash
+/// inside a line, an `E'...'` string, an unterminated quote.
+fn pg_statements(dump: &str) -> Result<Vec<Vec<Tok>>, String> {
+    let c: Vec<char> = dump.chars().collect();
+    let mut out = Vec::new();
+    let mut stmt: Vec<Tok> = Vec::new();
+    let mut line_start = true;
+    let mut i = 0;
+    // The text of a quoted token from `c[i]` (its opening quote): `None` when it does not end.
+    let quoted = |i: &mut usize, q: char| -> Option<String> {
+        let mut s = String::new();
+        *i += 1;
+        while *i < c.len() {
+            if c[*i] == q {
+                if c.get(*i + 1) == Some(&q) {
+                    s.push(q);
+                    *i += 2;
+                    continue;
+                }
+                *i += 1;
+                return Some(s);
+            }
+            s.push(c[*i]);
+            *i += 1;
+        }
+        None
+    };
+    while i < c.len() {
+        let ch = c[i];
+        match ch {
+            '\n' => {
+                line_start = true;
+                i += 1;
+                continue;
+            }
+            ' ' | '\t' | '\r' => {
+                i += 1;
+                continue;
+            }
+            '\\' if line_start && stmt.is_empty() => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            '-' if c.get(i + 1) == Some(&'-') => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        line_start = false;
+        match ch {
+            ';' => {
+                if !stmt.is_empty() {
+                    out.push(std::mem::take(&mut stmt));
+                }
+                i += 1;
+            }
+            '\'' | '"' => {
+                let text = quoted(&mut i, ch).ok_or("a quoted value does not end")?;
+                stmt.push(if ch == '"' {
+                    if text.is_empty() {
+                        return Err("an empty quoted name".to_owned());
+                    }
+                    Tok::Quoted(text)
+                } else {
+                    Tok::Literal(text)
+                });
+            }
+            ',' | '.' | '=' | '(' | ')' => {
+                stmt.push(Tok::Punct(ch));
+                i += 1;
+            }
+            '-' | '0'..='9' => {
+                let start = i;
+                i += 1;
+                while i < c.len() && (c[i].is_ascii_digit() || c[i] == '.') {
+                    i += 1;
+                }
+                let n: String = c[start..i].iter().collect();
+                if n == "-" {
+                    return Err("a lone minus sign".to_owned());
+                }
+                stmt.push(Tok::Number(n));
+            }
+            'A'..='Z' | 'a'..='z' | '_' => {
+                let start = i;
+                while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_' || c[i] == '$') {
+                    i += 1;
+                }
+                // `E'...'`, `U&'...'`, `B'...'` and the like: pg_dumpall writes none of them with standard strings.
+                if matches!(c.get(i), Some('\'' | '"' | '&')) {
+                    return Err("a prefixed string".to_owned());
+                }
+                stmt.push(Tok::Word(c[start..i].iter().collect()));
+            }
+            '\\' => return Err("a backslash outside a quoted value".to_owned()),
+            other => return Err(format!("the character {other:?} outside a quoted value")),
+        }
     }
+    if !stmt.is_empty() {
+        return Err("the last statement does not end".to_owned());
+    }
+    Ok(out)
+}
+
+fn kw(t: Option<&Tok>, k: &str) -> bool {
+    matches!(t, Some(Tok::Word(w)) if w.eq_ignore_ascii_case(k))
+}
+
+/// A name and its SQL: a word folds to lower case, as PostgreSQL folds it; a quoted name is quoted again.
+fn pg_name(t: Option<&Tok>) -> Option<(String, String)> {
+    match t? {
+        Tok::Word(w) => {
+            let w = w.to_ascii_lowercase();
+            Some((w.clone(), w))
+        }
+        Tok::Quoted(q) => Some((q.clone(), format!("\"{}\"", q.replace('"', "\"\"")))),
+        _ => None,
+    }
+}
+
+/// A literal for psql. The plan turns `standard_conforming_strings` on first, as pg_dump does, so a backslash is
+/// itself and only a quote is doubled.
+fn pg_literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// The attributes after `ALTER ROLE ... WITH`, written again: `Err` for one this plan does not know. The bool is true
+/// when the dump gives SUPERUSER, REPLICATION or BYPASSRLS, in any case.
+fn pg_role_attributes(attrs: &[Tok]) -> Result<(String, bool), ()> {
+    const PLAIN: [&str; 11] = [
+        "NOSUPERUSER",
+        "INHERIT",
+        "NOINHERIT",
+        "CREATEROLE",
+        "NOCREATEROLE",
+        "CREATEDB",
+        "NOCREATEDB",
+        "LOGIN",
+        "NOLOGIN",
+        "NOREPLICATION",
+        "NOBYPASSRLS",
+    ];
+    let mut parts = Vec::new();
+    let mut privileged = false;
+    let mut i = 0;
+    while i < attrs.len() {
+        let Tok::Word(w) = &attrs[i] else {
+            return Err(());
+        };
+        let w = w.to_ascii_uppercase();
+        if PLAIN.contains(&w.as_str()) {
+            parts.push(w);
+        } else if ["SUPERUSER", "REPLICATION", "BYPASSRLS"].contains(&w.as_str()) {
+            privileged = true;
+        } else if w == "CONNECTION" && kw(attrs.get(i + 1), "LIMIT") {
+            let Some(Tok::Number(n)) = attrs.get(i + 2) else {
+                return Err(());
+            };
+            n.parse::<i32>().map_err(|_| ())?;
+            parts.push(format!("CONNECTION LIMIT {n}"));
+            i += 2;
+        } else if w == "PASSWORD" {
+            match attrs.get(i + 1) {
+                Some(Tok::Literal(p)) => parts.push(format!("PASSWORD {}", pg_literal(p))),
+                t if kw(t, "NULL") => parts.push("PASSWORD NULL".to_owned()),
+                _ => return Err(()),
+            }
+            i += 1;
+        } else if w == "VALID" && kw(attrs.get(i + 1), "UNTIL") {
+            let Some(Tok::Literal(t)) = attrs.get(i + 2) else {
+                return Err(());
+            };
+            parts.push(format!("VALID UNTIL {}", pg_literal(t)));
+            i += 2;
+        } else {
+            return Err(());
+        }
+        i += 1;
+    }
+    Ok((parts.join(" "), privileged))
+}
+
+/// `SET <parameter> TO <values>` after `ALTER ROLE ...`, written again; `None` for one this plan does not take.
+fn pg_role_setting(t: &[Tok]) -> Option<String> {
+    let mut i = 0;
+    let mut name = String::new();
+    loop {
+        match t.get(i)? {
+            Tok::Word(w) => name.push_str(w),
+            Tok::Quoted(q) => name.push_str(&format!("\"{}\"", q.replace('"', "\"\""))),
+            _ => return None,
+        }
+        i += 1;
+        if t.get(i) == Some(&Tok::Punct('.')) {
+            name.push('.');
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    // Libraries load into every session of the role, with the server's rights.
+    if name.to_ascii_lowercase().contains("preload_libraries") {
+        return None;
+    }
+    if !(kw(t.get(i), "TO") || t.get(i) == Some(&Tok::Punct('='))) {
+        return None;
+    }
+    i += 1;
+    let mut values = Vec::new();
+    loop {
+        values.push(match t.get(i)? {
+            Tok::Literal(s) => pg_literal(s),
+            Tok::Word(w) => w.clone(),
+            Tok::Number(n) => n.clone(),
+            _ => return None,
+        });
+        i += 1;
+        match t.get(i) {
+            None => break,
+            Some(Tok::Punct(',')) => i += 1,
+            Some(_) => return None,
+        }
+    }
+    Some(format!("SET {name} TO {}", values.join(", ")))
 }
 
 /// What `pg_restore_globals` does with a `pg_dumpall --globals-only`: the roles of the backup that do not exist any
 /// more are created, with their attributes, settings and memberships. Existing roles, `postgres` and `pg_*` are never
-/// touched; a role the dump gives SUPERUSER, REPLICATION or BYPASSRLS is refused, because no project can create one.
+/// touched; a role the dump gives SUPERUSER, REPLICATION, BYPASSRLS or an attribute the plan does not know is refused,
+/// because no project can create one. The statements are written again from what the plan read, never copied from the
+/// dump, and a dump the plan cannot read creates nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct GlobalsPlan {
     pub created: Vec<String>,
     pub refused: Vec<String>,
     /// The statements, in order: the roles, their attributes, their settings, their memberships.
     pub sql: String,
+    /// Why the dump could not be read; the plan is then empty.
+    pub unreadable: Option<String>,
 }
 
 impl GlobalsPlan {
     pub fn new(dump: &str, existing: &BTreeSet<String>) -> Self {
-        let lines: Vec<&str> = dump.lines().collect();
-        let mut privileged = BTreeSet::new();
-        for l in &lines {
-            if let Some(c) = ALTER_ROLE_WITH.captures(l) {
-                let attrs = format!(" {} ", &c[2]);
-                if [" SUPERUSER ", " REPLICATION ", " BYPASSRLS "]
-                    .iter()
-                    .any(|a| attrs.contains(a))
-                {
-                    privileged.insert(pg_unquote(&c[1]));
-                }
+        let statements = match pg_statements(dump) {
+            Ok(s) => s,
+            Err(why) => {
+                return GlobalsPlan {
+                    unreadable: Some(why),
+                    ..GlobalsPlan::default()
+                };
+            }
+        };
+        let is = |s: &[Tok], words: &[&str]| words.iter().enumerate().all(|(i, w)| kw(s.get(i), w));
+        // `ALTER ROLE <name> WITH ...`: the attributes written again, or `None` for a role to refuse.
+        let mut attributes: BTreeMap<String, Option<String>> = BTreeMap::new();
+        for s in &statements {
+            if is(s, &["ALTER", "ROLE"])
+                && kw(s.get(3), "WITH")
+                && let Some((name, _)) = pg_name(s.get(2))
+            {
+                let written = match pg_role_attributes(&s[4..]) {
+                    Ok((attrs, false)) => Some(attrs),
+                    Ok((_, true)) | Err(()) => None,
+                };
+                // A role that one statement makes privileged stays refused.
+                let refused = matches!(attributes.get(&name), Some(None));
+                attributes.insert(name, if refused { None } else { written });
             }
         }
-        let skip =
-            |name: &str| name == "postgres" || name.starts_with("pg_") || existing.contains(name);
-        let mut created = BTreeMap::new();
+        let system = |n: &str| n == "postgres" || n.starts_with("pg_");
+        // A name with a control character is refused: no project creates one, and logs would show it wrongly.
+        let odd = |n: &str| n.chars().any(char::is_control);
+        let mut created: BTreeMap<String, String> = BTreeMap::new();
         let mut refused = BTreeSet::new();
         let (mut create, mut alters, mut sets, mut grants) =
             (String::new(), String::new(), String::new(), String::new());
-        for l in &lines {
-            if let Some(c) = CREATE_ROLE.captures(l) {
-                let name = pg_unquote(&c[1]);
-                if skip(&name) {
+        for s in &statements {
+            if is(s, &["CREATE", "ROLE"]) && s.len() == 3 {
+                let Some((name, sql)) = pg_name(s.get(2)) else {
+                    continue;
+                };
+                if system(&name) || existing.contains(&name) || created.contains_key(&name) {
                     continue;
                 }
-                if privileged.contains(&name) {
+                if odd(&name) || matches!(attributes.get(&name), Some(None)) {
                     refused.insert(name);
                     continue;
                 }
-                created.insert(name, ());
-                create.push_str(l);
-                create.push('\n');
-            } else if let Some(c) = ALTER_ROLE_WITH.captures(l) {
-                if created.contains_key(&pg_unquote(&c[1])) {
-                    alters.push_str(l);
-                    alters.push('\n');
+                create.push_str(&format!("CREATE ROLE {sql};\n"));
+                created.insert(name, sql);
+            }
+        }
+        for s in &statements {
+            if is(s, &["ALTER", "ROLE"]) {
+                let Some((name, _)) = pg_name(s.get(2)) else {
+                    continue;
+                };
+                let Some(role) = created.get(&name) else {
+                    continue;
+                };
+                if kw(s.get(3), "WITH") {
+                    if let Some(Some(attrs)) = attributes.get(&name)
+                        && !attrs.is_empty()
+                    {
+                        alters.push_str(&format!("ALTER ROLE {role} WITH {attrs};\n"));
+                    }
+                } else if kw(s.get(3), "IN") && kw(s.get(4), "DATABASE") && kw(s.get(6), "SET") {
+                    if let (Some((_, db)), Some(set)) =
+                        (pg_name(s.get(5)), pg_role_setting(&s[7..]))
+                    {
+                        sets.push_str(&format!("ALTER ROLE {role} IN DATABASE {db} {set};\n"));
+                    }
+                } else if kw(s.get(3), "SET")
+                    && let Some(set) = pg_role_setting(&s[4..])
+                {
+                    sets.push_str(&format!("ALTER ROLE {role} {set};\n"));
                 }
-            } else if let Some(c) = ALTER_ROLE_SET.captures(l) {
-                if created.contains_key(&pg_unquote(&c[1])) && !l.contains("preload_libraries") {
-                    sets.push_str(l);
-                    sets.push('\n');
-                }
-            } else if let Some(c) = GRANT_ROLE.captures(l) {
-                let role = pg_unquote(&c[1]);
-                let member = pg_unquote(&c[2]);
-                let grantor = c
-                    .get(3)
-                    .map_or_else(|| "postgres".to_owned(), |g| pg_unquote(g.as_str()));
-                let system = |n: &str| n == "postgres" || n.starts_with("pg_");
+            } else if kw(s.first(), "GRANT") && kw(s.get(2), "TO") {
+                let (Some((role, role_sql)), Some((member, member_sql))) =
+                    (pg_name(s.get(1)), pg_name(s.get(3)))
+                else {
+                    continue;
+                };
                 if system(&role) || system(&member) {
                     continue;
                 }
                 if !created.contains_key(&role) && !created.contains_key(&member) {
                     continue;
                 }
-                if !existing.contains(&grantor) && !created.contains_key(&grantor) {
+                let mut i = 4;
+                let mut options = String::new();
+                if kw(s.get(i), "WITH") {
+                    i += 1;
+                    while let Some(t) = s.get(i) {
+                        match t {
+                            Tok::Punct(',') => options.push(','),
+                            Tok::Word(w)
+                                if ["ADMIN", "OPTION", "INHERIT", "SET", "TRUE", "FALSE"]
+                                    .contains(&w.to_ascii_uppercase().as_str()) =>
+                            {
+                                options.push(' ');
+                                options.push_str(&w.to_ascii_uppercase());
+                            }
+                            _ => break,
+                        }
+                        i += 1;
+                    }
+                    if options.is_empty() {
+                        continue;
+                    }
+                }
+                let (grantor, grantor_sql) = if kw(s.get(i), "GRANTED") && kw(s.get(i + 1), "BY") {
+                    let Some(g) = pg_name(s.get(i + 2)) else {
+                        continue;
+                    };
+                    i += 3;
+                    g
+                } else {
+                    ("postgres".to_owned(), "postgres".to_owned())
+                };
+                if i != s.len() || (!existing.contains(&grantor) && !created.contains_key(&grantor))
+                {
                     continue;
                 }
-                grants.push_str(l);
-                grants.push('\n');
+                let with = if options.is_empty() {
+                    String::new()
+                } else {
+                    format!(" WITH{options}")
+                };
+                grants.push_str(&format!(
+                    "GRANT {role_sql} TO {member_sql}{with} GRANTED BY {grantor_sql};\n"
+                ));
             }
         }
         let mut sql = String::new();
         if !created.is_empty() {
             // Password hashes must not reach the server log, not even as failed statements.
             sql.push_str("SET log_statement = 'none';\nSET log_min_duration_statement = -1;\nSET log_min_error_statement = panic;\n");
+            sql.push_str("SET standard_conforming_strings = on;\n");
             sql.push_str(&create);
             sql.push_str(&alters);
             sql.push_str(&sets);
@@ -1097,6 +1392,7 @@ impl GlobalsPlan {
             created: created.into_keys().collect(),
             refused: refused.into_iter().collect(),
             sql,
+            unreadable: None,
         }
     }
 }
@@ -1699,6 +1995,98 @@ GRANT alpha TO alpha_reader GRANTED BY ghost;
         let none = GlobalsPlan::new(dump, &all);
         assert!(none.created.is_empty());
         assert!(none.sql.is_empty());
+    }
+
+    /// The statements of a plan as psql reads them: their first words, lower case.
+    fn statement_heads(sql: &str) -> Vec<String> {
+        pg_statements(sql)
+            .unwrap()
+            .iter()
+            .map(|s| {
+                s.iter()
+                    .take(3)
+                    .map(|t| match t {
+                        Tok::Word(w) => w.to_ascii_lowercase(),
+                        Tok::Quoted(q) => format!("\"{q}\""),
+                        other => format!("{other:?}"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    }
+
+    /// A role can store any text in its own settings, line breaks included. Lines of that text must never run as
+    /// statements of the superuser that restores the roles.
+    #[test]
+    fn text_in_a_setting_never_becomes_a_statement() {
+        let dump = "\\restrict k3y\nSET standard_conforming_strings = on;\nCREATE ROLE alpha;\n\
+ALTER ROLE alpha WITH NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS PASSWORD 'SCRAM-SHA-256$4096:a$b:c';\n\
+ALTER ROLE alpha SET search_path TO '\"x\nCREATE ROLE evil;\nALTER ROLE evil WITH superuser LOGIN;\nGRANT evil TO alpha GRANTED BY postgres;\n\\! touch /tmp/pwned\n\"';\n\
+\\unrestrict k3y\n";
+        let existing: BTreeSet<String> = ["postgres".to_owned()].into();
+        let plan = GlobalsPlan::new(dump, &existing);
+        assert_eq!(plan.unreadable, None);
+        assert_eq!(plan.created, ["alpha"]);
+        assert!(plan.refused.is_empty());
+        assert_eq!(
+            statement_heads(&plan.sql),
+            [
+                "set log_statement Punct('=')",
+                "set log_min_duration_statement Punct('=')",
+                "set log_min_error_statement Punct('=')",
+                "set standard_conforming_strings Punct('=')",
+                "create role alpha",
+                "alter role alpha",
+                "alter role alpha",
+            ]
+        );
+        // The setting comes back whole, as one quoted value.
+        assert!(
+            plan.sql
+                .contains("ALTER ROLE alpha SET search_path TO '\"x\nCREATE ROLE evil;\n")
+        );
+        assert!(plan.sql.contains("PASSWORD 'SCRAM-SHA-256$4096:a$b:c'"));
+    }
+
+    #[test]
+    fn privileges_are_refused_in_any_spelling_and_unknown_attributes_too() {
+        let dump = "CREATE ROLE a;\nALTER ROLE a WITH superuser;\nCREATE ROLE b;\nALTER ROLE b WITH NOSUPERUSER\tREPLICATION;\n\
+CREATE ROLE c;\nALTER ROLE c WITH NOSUPERUSER ByPassRls;\nCREATE ROLE d;\nALTER ROLE d WITH LOGIN SYSID 7;\n\
+CREATE ROLE \"e\nf\";\nALTER ROLE \"e\nf\" WITH LOGIN;\nCREATE ROLE g;\nALTER ROLE g WITH LOGIN CONNECTION LIMIT -1 VALID UNTIL 'infinity' PASSWORD 'p\\q';\n\
+CREATE ROLE h;\nALTER ROLE h WITH LOGIN;\nALTER ROLE h WITH SUPERUSER;\nGRANT a TO g WITH INHERIT TRUE, SET FALSE GRANTED BY postgres;\n";
+        let existing: BTreeSet<String> = ["postgres".to_owned()].into();
+        let plan = GlobalsPlan::new(dump, &existing);
+        assert_eq!(plan.created, ["g"]);
+        assert_eq!(plan.refused, ["a", "b", "c", "d", "e\nf", "h"]);
+        assert!(plan.sql.contains(
+            "ALTER ROLE g WITH LOGIN CONNECTION LIMIT -1 VALID UNTIL 'infinity' PASSWORD 'p\\q';\n"
+        ));
+        assert!(
+            plan.sql
+                .contains("GRANT a TO g WITH INHERIT TRUE, SET FALSE GRANTED BY postgres;\n")
+        );
+        for refused in ["a", "b", "c", "d", "h"] {
+            assert!(!plan.sql.contains(&format!("ROLE {refused}")), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_dump_the_plan_cannot_read_creates_nothing() {
+        let existing: BTreeSet<String> = ["postgres".to_owned()].into();
+        for dump in [
+            "CREATE ROLE a; \\! id\n",
+            "CREATE ROLE a;\nALTER ROLE a SET x TO E'\\n';\n",
+            "CREATE ROLE a;\nALTER ROLE a SET x TO 'open;\n",
+            "CREATE ROLE \"open;\n",
+            "CREATE ROLE a\n",
+            "CREATE ROLE a;\nALTER ROLE a SET x TO $$v$$;\n",
+            "CREATE ROLE a;\nCOMMENT ON ROLE a IS U&'x';\n",
+        ] {
+            let plan = GlobalsPlan::new(dump, &existing);
+            assert!(plan.unreadable.is_some(), "{dump:?}");
+            assert!(plan.created.is_empty() && plan.sql.is_empty(), "{dump:?}");
+        }
     }
 
     #[test]

@@ -1078,9 +1078,15 @@ impl<'a> Restore<'a> {
                 .map(str::to_owned)
                 .collect();
         let plan = GlobalsPlan::new(&dump.stdout, &existing);
+        if let Some(why) = &plan.unreadable {
+            return log.warn(&format!(
+                "the roles of the backup were not restored: the dump holds {why}"
+            ));
+        }
         for name in &plan.refused {
             log.warn(&format!(
-                "role {name}: refused, the backup gives it SUPERUSER, REPLICATION or BYPASSRLS"
+                "role {}: refused, the backup gives it SUPERUSER, REPLICATION, BYPASSRLS or an attribute the agent does not know",
+                name.escape_debug()
             ))?;
         }
         if plan.created.is_empty() {
