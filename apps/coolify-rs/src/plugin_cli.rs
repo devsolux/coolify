@@ -44,13 +44,19 @@ pub enum PluginCmd {
         #[arg(long)]
         trust: Vec<PathBuf>,
     },
-    /// Checks of a registry folder against the last published one: metadata, capability diff, review
-    /// tier, and the versions to rebuild. Exits non-zero when a check fails.
+    /// Checks of a registry folder against the index the registry workflow published last: metadata,
+    /// capability diff, review tier, and the versions to rebuild. Exits non-zero when a check fails.
     Review {
         registry_dir: PathBuf,
-        /// The registry folder as last published; without it every plugin counts as new.
+        /// Every version of `<registry-dir>/dist` in the repository's history, one folder each with
+        /// `index.json` and `index.json.sig` (`scripts/registry-published.sh` writes it). The newest index a
+        /// compiled-in key signed is the base, and `<registry-dir>/dist` must be exactly it. Without this
+        /// option every plugin counts as new.
         #[arg(long)]
-        base: Option<PathBuf>,
+        published: Option<PathBuf>,
+        /// Also trust this public key file (from `keygen`) for `--published`.
+        #[arg(long)]
+        trust: Vec<PathBuf>,
         /// Writes review.json, summary.md and one folder per version to rebuild.
         #[arg(long)]
         out: Option<PathBuf>,
@@ -126,12 +132,7 @@ pub async fn run(cmd: PluginCmd) -> Result<()> {
             Ok(())
         }
         PluginCmd::VerifyIndex { dist_dir, trust } => {
-            let mut keys = signing::production_keys();
-            for path in trust {
-                let public: signing::PublicKeyFile = serde_json::from_slice(&read(&path)?)
-                    .with_context(|| format!("{}: not a public key file", path.display()))?;
-                keys.push(public.trusted().map_err(anyhow::Error::msg)?);
-            }
+            let keys = trusted_keys(&trust)?;
             if keys.is_empty() {
                 bail!(
                     "no key to verify with: this build has no production registry key; pass --trust"
@@ -161,17 +162,36 @@ pub async fn run(cmd: PluginCmd) -> Result<()> {
         }
         PluginCmd::Review {
             registry_dir,
-            base,
+            published,
+            trust,
             out,
         } => {
             let head = source::load(&registry_dir).map_err(anyhow::Error::msg)?;
-            let base = match base {
-                Some(dir) if dir.join("plugins").is_dir() => {
-                    source::load(&dir).map_err(anyhow::Error::msg)?
+            let (base, described) = match published {
+                Some(history) => {
+                    let keys = trusted_keys(&trust)?;
+                    let dist = registry_dir.join("dist");
+                    let current = read_published(&dist, "registry/dist")?;
+                    match review::last_published(&read_history(&history)?, current.as_ref(), &keys)
+                        .map_err(anyhow::Error::msg)?
+                    {
+                        Some(index) => (
+                            index.plugins,
+                            format!(
+                                "the signed index the registry workflow published at {}",
+                                index.generated_at
+                            ),
+                        ),
+                        None => (vec![], "nothing: no index has been published yet".into()),
+                    }
                 }
-                _ => vec![],
+                None => (
+                    vec![],
+                    "nothing (no --published): every plugin is new".into(),
+                ),
             };
-            let r = review::review(&base, &head);
+            let mut r = review::review(&base, &head);
+            r.base = Some(described);
             let summary = r.markdown();
             if let Some(out) = out {
                 std::fs::create_dir_all(out.join("builds"))?;
@@ -195,6 +215,57 @@ pub async fn run(cmd: PluginCmd) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// The compiled-in production keys, and the public key files of `--trust`.
+fn trusted_keys(trust: &[PathBuf]) -> Result<Vec<signing::TrustedKey>> {
+    let mut keys = signing::production_keys();
+    for path in trust {
+        let public: signing::PublicKeyFile = serde_json::from_slice(&read(path)?)
+            .with_context(|| format!("{}: not a public key file", path.display()))?;
+        keys.push(public.trusted().map_err(anyhow::Error::msg)?);
+    }
+    Ok(keys)
+}
+
+/// `index.json` and `index.json.sig` of a `dist` folder; `None` when it has no `index.json`. A missing
+/// signature reads as empty, which verifies as nothing.
+fn read_published(dist: &Path, label: &str) -> Result<Option<review::Published>> {
+    let index = dist.join("index.json");
+    if !index.is_file() {
+        return Ok(None);
+    }
+    let signature = dist.join("index.json.sig");
+    Ok(Some(review::Published {
+        label: label.to_owned(),
+        index: read(&index)?,
+        signature: if signature.is_file() {
+            read(&signature)?
+        } else {
+            Vec::new()
+        },
+    }))
+}
+
+/// Every published index under `dir`, one folder each (named after its commit).
+fn read_history(dir: &Path) -> Result<Vec<review::Published>> {
+    let mut out = Vec::new();
+    let entries = std::fs::read_dir(dir).with_context(|| dir.display().to_string())?;
+    for entry in entries {
+        let path = entry?.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if let Some(p) = read_published(&path, &label)? {
+            out.push(p);
+        }
+    }
+    out.sort_by(|a, b| a.label.cmp(&b.label));
+    Ok(out)
 }
 
 /// Writes a file that must not exist yet; `secret` makes it readable by the owner only.

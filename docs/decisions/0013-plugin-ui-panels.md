@@ -38,7 +38,8 @@ no policy that stops it (`navigate-to` was never shipped). A panel could therefo
 another site as part of a URL. What it holds is only what its own plugin's routes return: data the plugin
 already keeps for that team. The page closes a panel whose frame loads a second document, which limits this to
 one request. Reviewers treat `ui` as a way to send the plugin's own data out, like `http`, and the registry's
-review tiers apply.
+review tiers apply: the review lists each panel as `ui: <slot> <path>`, and a version that adds or moves one
+needs two maintainers, as a new `http` host does.
 
 ## Decision
 

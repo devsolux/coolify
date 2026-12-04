@@ -300,6 +300,10 @@ A panel shows for a team only when the plugin is switched on for the instance an
 answer `200` with `text/html`, at most 512 KiB. The call is an ordinary route call for the signed-in user's
 team, so `storage` holds that team's data.
 
+A panel can send what its routes return to another site by navigating its own frame (ADR 0013), so the
+registry treats each panel, its slot and path, like an `http` host: a version that adds or moves one lists it
+as `ui: <slot> <path>` and needs two maintainers.
+
 **The sandbox.** coolify-rs shows the panel in a frame with `sandbox="allow-scripts"` and this policy, set both
 as a header and as the document's first element
 ([ADR 0013](decisions/0013-plugin-ui-panels.md) explains why):
@@ -728,11 +732,20 @@ None of these need a database.
 | `coolify-rs plugin keygen <secret-out> <public-out> --key-id <id> --not-after <YYYY-MM-DD>` | Creates a registry signing key. It writes the secret half with mode 0600, never overwrites a file, and prints only the public half |
 | `coolify-rs plugin build-index <registry-dir> --key <secret> [--out <dir>]` | Builds and signs `index.json` from `plugins/*/*.toml` |
 | `coolify-rs plugin verify-index <dist-dir> [--trust <public-key-file>]` | Verifies an index with the compiled-in keys, and any key you trust explicitly |
-| `coolify-rs plugin review <registry-dir> [--base <published-registry-dir>] [--out <dir>]` | The registry's checks against the registry as last published: metadata, typosquatting, immutability, capability diff and review tier |
+| `coolify-rs plugin review <registry-dir> [--published <dir>] [--trust <public-key-file>] [--out <dir>]` | The registry's checks against the index the registry workflow published last: metadata, typosquatting, immutability, capability diff and review tier. `--published` holds every version of `<registry-dir>/dist` in the history (`scripts/registry-published.sh` writes it); the newest one a trusted key signed is the base, and `<registry-dir>/dist` must be exactly it |
 
 The registry is [`registry/`](../registry/README.md) in this repository. `make registry-review` runs the checks
 locally, and `make registry-publish` starts `.github/workflows/registry.yml`, which rebuilds new versions
 (`scripts/registry-rebuild.sh`), signs the index and commits it to `main`.
+
+- **The base of a review** is the signed index the workflow published last, taken from the history of
+  `registry/dist`, never the tree of the change under review. A change that also edits, rolls back or deletes
+  `registry/dist` fails the review.
+- **The source commit** must be on a branch or tag of the version's `source` repository. GitHub serves the
+  commits of forks and pull requests through the parent repository's URL too; the rebuild refuses them.
+- **The manifest's `source`** must be the version's `source` repository or a path in it.
+- **Publisher names** that read as `coolify` (`coolify-labs`, `c00lify`) are refused for new plugins; only the
+  first-party publisher `coolify-rs` carries the name.
 
 ## Settings
 

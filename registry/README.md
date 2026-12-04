@@ -51,13 +51,20 @@ storage = true
 ## Publishing
 
 1. Add or change the plugin file, then run `make registry-review`. It runs the same checks as the workflow, except
-   the rebuild: metadata and license, typosquatting, immutability, the capability diff, and the review tier.
-2. Get the review the tier asks for (ADR 0010, section 7). For example, any new `http` host needs two maintainers.
+   the rebuild: metadata and license, typosquatting, immutability, the capability diff, and the review tier. It needs
+   the full git history (`scripts/registry-published.sh` refuses a shallow clone), and refuses:
+   - a change that touches `dist/`, which only the workflow writes;
+   - a new publisher whose name looks like "coolify" (`coolify-labs`, `c00lify`);
+   - a manifest whose `source` is not the repository the version is built from.
+2. Get the review the tier asks for (ADR 0010, section 7). For example, any new `http` host or UI panel needs two
+   maintainers.
 3. Commit and push `main` (`make github-push`).
 4. Run `make registry-publish`. It starts `.github/workflows/registry.yml`, which never starts on its own. The
    workflow does the following:
-   - It reviews the change again against the index as last published.
-   - It rebuilds every new version from its pinned commit in its pinned builder (`scripts/registry-rebuild.sh`).
+   - It reviews the change again against the index it published last: the newest index in the history of `dist/`
+     that a trusted key signed, which `dist/` must still be exactly.
+   - It rebuilds every new version from its pinned commit in its pinned builder (`scripts/registry-rebuild.sh`). The
+     commit must be on a branch or tag of the source repository, not only on a pull request.
      The rebuilt bytes and the published download must both match `sha256`.
    - It runs `coolify-rs plugin check` on the component.
    - It signs `dist/` with the `registry-signing` key, verifies the result with the keys compiled into coolify-rs,

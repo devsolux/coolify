@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 ## Rebuilds one version of a registry plugin and checks it (ADR 0010, section 7):
-##   1. builds the component from its pinned source commit in its pinned builder image;
+##   1. checks that a branch or tag of the source repository itself contains the pinned commit, then builds
+##      the component from that commit in its pinned builder image;
 ##   2. checks that the bytes match the registry's sha256, and that the published download matches too;
 ##   3. runs `coolify-rs plugin check` on the published component.
 ##
@@ -44,9 +45,18 @@ work=$(mktemp -d)
 echo "$id $version: building $commit in $work"
 
 git init -q "$work/src"
-git -C "$work/src" fetch -q --depth 1 -- "$source" "$commit"
+git -C "$work/src" remote add source "$source"
+git -C "$work/src" fetch -q --no-tags --depth 1 source "$commit"
 git -C "$work/src" -c advice.detachedHead=false checkout -q FETCH_HEAD
 [ "$(git -C "$work/src" rev-parse HEAD)" = "$commit" ] || fail "the fetched commit is not $commit"
+
+# GitHub serves every commit of a fork network through each of its repositories' URLs, so a commit pushed to
+# a fork (or to a pull request) fetches from the source URL too: an "imposter commit". The source repository's
+# own branches or tags must contain it. Only their commits are fetched (no trees or files), never refs/pull.
+git -C "$work/src" fetch -q --no-tags --filter=tree:0 source \
+    '+refs/heads/*:refs/remotes/source/heads/*' '+refs/tags/*:refs/remotes/source/tags/*'
+[ -n "$(git -C "$work/src" for-each-ref --contains "$commit" --format='%(refname)' refs/remotes/source/)" ] ||
+    fail "no branch or tag of $source contains $commit (a commit of a fork or a pull request, not of the repository)"
 
 docker run --rm --security-opt no-new-privileges \
     -v "$work/src:/src" -w "/src/$dir" \

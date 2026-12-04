@@ -1,7 +1,8 @@
 //! The checks of a registry change that need no build (ADR 0010, section 7): metadata, the capability
 //! difference to the previous version, immutability of published versions, and the review tier. The
-//! registry workflow runs them with `coolify-rs plugin review registry --base <last published registry>`
-//! and then rebuilds every new version (`scripts/registry-rebuild.sh`).
+//! registry workflow runs them with `coolify-rs plugin review registry --published <dir>`, against the
+//! signed index it published last ([`last_published`]), and then rebuilds every new version
+//! (`scripts/registry-rebuild.sh`).
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -9,7 +10,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
-use super::index::{Build, Entry, Release, compare_versions, github_owner};
+use super::index::{Build, Entry, Index, Release, compare_versions, github_owner};
+use super::signing::{self, TrustedKey};
 use crate::manifest::{Capabilities, Manifest};
 
 /// OSI-approved licenses accepted for plugins, by SPDX id.
@@ -80,7 +82,8 @@ pub enum Tier {
     OneMaintainerSourceDiff,
     /// A new plugin: one maintainer reads the source and confirms the capabilities match its purpose.
     OneMaintainerFullReview,
-    /// More capabilities or any new `http` host: two maintainers.
+    /// More capabilities, or any new `http` host or `ui` panel (both send the plugin's data out): two
+    /// maintainers.
     TwoMaintainers,
     /// `resources` or `deploy` held by a new plugin, or added or widened by a version: two maintainers and
     /// a security review of every code path that uses them (ADR 0011, section 5).
@@ -97,7 +100,9 @@ impl Tier {
             Tier::OneMaintainerFullReview => {
                 "one maintainer reads the source and confirms the capabilities match the stated purpose"
             }
-            Tier::TwoMaintainers => "two maintainers (more capabilities, or a new http host)",
+            Tier::TwoMaintainers => {
+                "two maintainers (more capabilities, or a new http host or ui panel)"
+            }
             Tier::TwoMaintainersSecurityReview => {
                 "two maintainers and a security review of every code path that uses resources or deploy"
             }
@@ -136,6 +141,8 @@ pub struct BuildJob {
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Review {
+    /// What the change was compared with, such as the signed index the workflow published last.
+    pub base: Option<String>,
     pub changes: Vec<Change>,
     pub builds: Vec<BuildJob>,
     pub errors: Vec<String>,
@@ -149,6 +156,9 @@ impl Review {
     /// A Markdown summary of the change, for the workflow run.
     pub fn markdown(&self) -> String {
         let mut out = String::from("## Plugin registry review\n\n");
+        if let Some(base) = &self.base {
+            out.push_str(&format!("Compared with {base}.\n\n"));
+        }
         if self.changes.is_empty() {
             out.push_str("No plugin changes.\n");
         }
@@ -200,12 +210,45 @@ pub fn capability_items(c: &Capabilities) -> BTreeSet<String> {
     if c.deploy {
         out.insert("deploy".into());
     }
+    // One item per panel: a panel can send what the plugin's routes return to another site (ADR 0013),
+    // so a new slot or path is a new way out, like a new `http` host.
+    for p in &c.ui {
+        out.insert(format!("ui: {} {}", p.slot, p.path));
+    }
     out
 }
 
 /// Capabilities that reach Coolify's data or servers (ADR 0011).
 fn high_risk(item: &str) -> bool {
     item == "deploy" || item.starts_with("resources: ")
+}
+
+/// Capabilities that send the plugin's data out of coolify-rs: `http` hosts, and `ui` panels, whose frame
+/// can navigate itself to another site (ADR 0013, residual risk).
+fn sends_out(item: &str) -> bool {
+    item.starts_with("http: ") || item.starts_with("ui: ")
+}
+
+/// Whether a publisher name looks like coolify-rs's own: `coolify` in it, also spelled with look-alike
+/// characters (`c00lify`, `coolify-labs`). Only [`FIRST_PARTY`] may carry it.
+fn impersonates_first_party(publisher: &str) -> bool {
+    publisher != FIRST_PARTY && skeleton(publisher).contains(&skeleton("coolify"))
+}
+
+/// The repository part of a source URL, for comparing: no trailing `/` or `.git`, lowercase (GitHub owners
+/// and repositories are case-insensitive).
+fn repository(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    url.strip_suffix(".git").unwrap_or(url).to_ascii_lowercase()
+}
+
+/// Whether the manifest's `source` (where the plugin says its code is) lies in the repository the version is
+/// built from: that repository itself, or a path inside it. Otherwise a plugin of `acme` could link to the
+/// first-party repository.
+fn source_matches(manifest_source: &str, release_source: &str) -> bool {
+    let repo = repository(release_source);
+    let claimed = repository(manifest_source);
+    claimed == repo || claimed.starts_with(&format!("{repo}/"))
 }
 
 /// Whether `license` is an SPDX expression of OSI-approved licenses only.
@@ -310,6 +353,11 @@ pub fn review(base: &[Entry], head: &[Entry]) -> Review {
             if RESERVED_PUBLISHERS.contains(&publisher) {
                 out.errors.push(format!(
                     "{id}: the publisher name {publisher:?} is reserved"
+                ));
+            }
+            if impersonates_first_party(publisher) {
+                out.errors.push(format!(
+                    "{id}: the publisher name {publisher:?} looks like coolify-rs's own; only the first-party plugins are published as {FIRST_PARTY}"
                 ));
             }
             let others = base_ids
@@ -425,6 +473,14 @@ fn review_version(out: &mut Review, entry: &Entry, r: &Release, new_plugin: bool
             )),
         }
     }
+    if let Some(claimed) = &manifest.source
+        && !source_matches(claimed, &r.source)
+    {
+        out.errors.push(format!(
+            "{id} {v}: the manifest's source {claimed:?} must be the repository the version is built from ({:?}) or a path in it",
+            r.source
+        ));
+    }
     if publisher != FIRST_PARTY {
         for text in [&manifest.name, &manifest.description] {
             if let Some(phrase) = claims_affiliation(text) {
@@ -448,10 +504,10 @@ fn review_version(out: &mut Review, entry: &Entry, r: &Release, new_plugin: bool
     };
     let added: Vec<String> = now.difference(&then).cloned().collect();
     let removed: Vec<String> = then.difference(&now).cloned().collect();
-    let new_host = added.iter().any(|a| a.starts_with("http: "));
+    let new_way_out = added.iter().any(|a| sends_out(a));
     let tier = if added.iter().any(|a| high_risk(a)) {
         Tier::TwoMaintainersSecurityReview
-    } else if new_host || (previous.is_some() && !added.is_empty()) {
+    } else if new_way_out || (previous.is_some() && !added.is_empty()) {
         Tier::TwoMaintainers
     } else if new_plugin || previous.is_none() {
         Tier::OneMaintainerFullReview
@@ -483,6 +539,66 @@ fn review_version(out: &mut Review, entry: &Entry, r: &Release, new_plugin: bool
         url: r.url.clone(),
         manifest_toml: manifest_toml(&manifest),
     });
+}
+
+/// One version of `registry/dist` from the repository's history (`scripts/registry-published.sh`).
+#[derive(Debug, Clone)]
+pub struct Published {
+    /// Where it came from, such as its commit; for messages.
+    pub label: String,
+    /// `index.json`.
+    pub index: Vec<u8>,
+    /// `index.json.sig`.
+    pub signature: Vec<u8>,
+}
+
+/// The index the registry workflow published last: what a registry change is reviewed against.
+///
+/// `history` is every version of `registry/dist` in the repository's history. The base is the newest of them,
+/// by its signed `generated_at`, that a key of `keys` signed while the key was valid; nothing unsigned, or
+/// older, can take its place. `head`, `registry/dist` as it is now, must be exactly that index, so a change
+/// that also edits, rolls back or removes the index cannot choose its own base. Only when the history holds
+/// no index at all is there no base (`None`): every plugin is then new.
+pub fn last_published(
+    history: &[Published],
+    head: Option<&Published>,
+    keys: &[TrustedKey],
+) -> Result<Option<Index>, String> {
+    let mut newest: Option<(&Published, Index)> = None;
+    for p in history {
+        let Ok(index) = Index::parse(&p.index) else {
+            continue;
+        };
+        if signing::verify(&p.index, &p.signature, keys, index.generated_at).is_err() {
+            continue;
+        }
+        if newest
+            .as_ref()
+            .is_none_or(|(_, n)| index.generated_at > n.generated_at)
+        {
+            newest = Some((p, index));
+        }
+    }
+    let Some((last, index)) = newest else {
+        if history.is_empty() && head.is_none() {
+            return Ok(None);
+        }
+        return Err(format!(
+            "registry/dist: none of its {} versions in the history is an index signed by a trusted key",
+            history.len()
+        ));
+    };
+    match head {
+        Some(h) if h.index == last.index && h.signature == last.signature => Ok(Some(index)),
+        Some(_) => Err(format!(
+            "registry/dist is not the index the registry workflow published last ({}); only the workflow writes it",
+            last.label
+        )),
+        None => Err(format!(
+            "registry/dist was removed; the registry workflow published it last in {}",
+            last.label
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -687,5 +803,195 @@ mod tests {
             "{:?}",
             r.errors
         );
+    }
+
+    #[test]
+    fn ui_panels_are_ways_out_like_http_hosts() {
+        let id = "acme/deploy-board";
+        let panel = |path: &str| json!([{"slot": "dashboard", "title": "Board", "path": path}]);
+        let v1 = release(id, "1.0.0", json!({"routes": true}));
+        let base = vec![entry(id, vec![v1.clone()])];
+
+        // A version that adds a panel lists it and needs two maintainers, as a new http host does.
+        let with_panel = release(id, "1.1.0", json!({"routes": true, "ui": panel("/panel")}));
+        let r = review(&base, &[entry(id, vec![v1.clone(), with_panel.clone()])]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.changes[0].added, ["ui: dashboard /panel"]);
+        assert_eq!(r.changes[0].tier, Tier::TwoMaintainers);
+        assert!(r.markdown().contains("**added** ui: dashboard /panel"));
+
+        // Pointing the panel at another path is a new way out too.
+        let base2 = vec![entry(id, vec![v1.clone(), with_panel.clone()])];
+        let moved = release(id, "1.2.0", json!({"routes": true, "ui": panel("/other")}));
+        let r = review(&base2, &[entry(id, vec![v1.clone(), with_panel, moved])]);
+        assert_eq!(r.changes[0].added, ["ui: dashboard /other"]);
+        assert_eq!(r.changes[0].removed, ["ui: dashboard /panel"]);
+        assert_eq!(r.changes[0].tier, Tier::TwoMaintainers);
+
+        // A new plugin with a panel: two maintainers, not one.
+        let new = release(id, "1.0.0", json!({"routes": true, "ui": panel("/panel")}));
+        let r = review(&[], &[entry(id, vec![new])]);
+        assert_eq!(r.changes[0].tier, Tier::TwoMaintainers);
+        let plain = review(&[], &base);
+        assert_eq!(plain.changes[0].tier, Tier::OneMaintainerFullReview);
+    }
+
+    #[test]
+    fn the_manifest_source_is_the_repository_built_from() {
+        let id = "acme/alerts";
+        let mut r = release(id, "1.0.0", json!({}));
+        r.source = "https://github.com/acme/alerts".into();
+        for ok in [
+            "https://github.com/acme/alerts",
+            "https://github.com/acme/alerts/",
+            "https://github.com/Acme/Alerts.git",
+            "https://github.com/acme/alerts/tree/main/plugin",
+        ] {
+            let mut v = r.clone();
+            v.manifest["source"] = ok.into();
+            let out = review(&[], &[entry(id, vec![v])]);
+            assert!(out.errors.is_empty(), "{ok}: {:?}", out.errors);
+        }
+        for bad in [
+            "https://github.com/devsolux/coolify/tree/main/plugins/official/alerts",
+            "https://github.com/acme/alerts-official",
+            "https://example.com/acme/alerts",
+        ] {
+            let mut v = r.clone();
+            v.manifest["source"] = bad.into();
+            let out = review(&[], &[entry(id, vec![v])]);
+            assert!(
+                out.errors.join("\n").contains("the manifest's source"),
+                "{bad}: {:?}",
+                out.errors
+            );
+        }
+        // The first-party plugins' own manifests point into their repository.
+        let mut ours = release("coolify-rs/alerts", "1.0.0", json!({}));
+        ours.source = FIRST_PARTY_SOURCE.into();
+        ours.manifest["source"] =
+            "https://github.com/devsolux/coolify/tree/main/plugins/official/alerts".into();
+        let out = review(&[], &[entry("coolify-rs/alerts", vec![ours])]);
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+    }
+
+    #[test]
+    fn publishers_cannot_look_like_coolify_rs() {
+        for publisher in [
+            "coolify",
+            "coolify-labs",
+            "c00lify",
+            "co0l1fy-team",
+            "mycoolify",
+        ] {
+            let id = format!("{publisher}/alerts");
+            let mut r = release(&id, "1.0.0", json!({}));
+            r.source = format!("https://github.com/{publisher}/alerts");
+            let out = review(&[], &[entry(&id, vec![r])]);
+            assert!(
+                out.errors
+                    .join("\n")
+                    .contains("looks like coolify-rs's own"),
+                "{publisher}: {:?}",
+                out.errors
+            );
+        }
+        assert!(!impersonates_first_party(FIRST_PARTY));
+        assert!(!impersonates_first_party("acme"));
+        assert!(!impersonates_first_party("coollabsio"));
+    }
+
+    mod published {
+        use super::*;
+        use crate::registry::index::FORMAT;
+        use chrono::{NaiveDate, TimeZone, Utc};
+
+        fn key(id: &str, not_after: &str) -> (signing::SecretKeyFile, TrustedKey) {
+            let not_after = NaiveDate::parse_from_str(not_after, "%Y-%m-%d").unwrap();
+            let (secret, public) = signing::generate(id, not_after).unwrap();
+            (secret, public.trusted().unwrap())
+        }
+
+        fn signed(
+            label: &str,
+            year: i32,
+            versions: &[&str],
+            secret: &signing::SecretKeyFile,
+        ) -> Published {
+            let id = "acme/deploy-stats";
+            let index = Index {
+                format: FORMAT,
+                generated_at: Utc.with_ymd_and_hms(year, 1, 1, 0, 0, 0).unwrap(),
+                plugins: vec![entry(
+                    id,
+                    versions.iter().map(|v| release(id, v, json!({}))).collect(),
+                )],
+            };
+            let bytes = index.to_bytes();
+            Published {
+                label: label.into(),
+                signature: signing::sign(&bytes, secret).unwrap(),
+                index: bytes,
+            }
+        }
+
+        #[test]
+        fn the_base_is_the_newest_signed_index_and_head_must_be_it() {
+            let (secret, trusted) = key("test-key", "2099-12-31");
+            let keys = [trusted];
+            let old = signed("old", 2026, &["1.0.0"], &secret);
+            let new = signed("new", 2027, &["1.0.0", "1.1.0"], &secret);
+            let history = [new.clone(), old.clone()];
+
+            // Nothing published yet: no base.
+            assert!(last_published(&[], None, &keys).unwrap().is_none());
+
+            // The newest signed index, whatever order the history comes in.
+            let base = last_published(&history, Some(&new), &keys)
+                .unwrap()
+                .unwrap();
+            assert_eq!(base.plugins[0].versions.len(), 2);
+            let reversed = [old.clone(), new.clone()];
+            assert!(last_published(&reversed, Some(&new), &keys).is_ok());
+
+            // A change that rolls the index back, removes it or replaces it does not choose its base.
+            let err = last_published(&history, Some(&old), &keys).unwrap_err();
+            assert!(
+                err.contains("not the index the registry workflow published last (new)"),
+                "{err}"
+            );
+            let err = last_published(&history, None, &keys).unwrap_err();
+            assert!(err.contains("was removed"), "{err}");
+            let mut edited = new.clone();
+            edited.index = signed("x", 2027, &["1.0.0"], &secret).index;
+            let err = last_published(&history, Some(&edited), &keys).unwrap_err();
+            assert!(err.contains("not the index"), "{err}");
+
+            // An index signed by an unknown key, even a newer one, is not a base.
+            let (other, _) = key("other-key", "2099-12-31");
+            let forged = signed("forged", 2030, &[], &other);
+            let with_forged = [forged.clone(), new.clone(), old.clone()];
+            let base = last_published(&with_forged, Some(&new), &keys)
+                .unwrap()
+                .unwrap();
+            assert_eq!(base.generated_at.format("%Y").to_string(), "2027");
+            assert!(last_published(&with_forged, Some(&forged), &keys).is_err());
+            let err =
+                last_published(std::slice::from_ref(&forged), Some(&forged), &keys).unwrap_err();
+            assert!(err.contains("signed by a trusted key"), "{err}");
+            assert!(last_published(&[], Some(&forged), &keys).is_err());
+        }
+
+        #[test]
+        fn a_key_counts_for_the_indexes_it_signed_while_valid() {
+            // Expired now, valid when it signed: still the base.
+            let (secret, trusted) = key("old-key", "2025-06-30");
+            let keys = [trusted];
+            let then = signed("then", 2025, &["1.0.0"], &secret);
+            assert!(last_published(std::slice::from_ref(&then), Some(&then), &keys).is_ok());
+            // An index dated after the key's last day is refused, as instances refuse it.
+            let late = signed("late", 2026, &["1.0.0"], &secret);
+            assert!(last_published(std::slice::from_ref(&late), Some(&late), &keys).is_err());
+        }
     }
 }

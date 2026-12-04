@@ -25,11 +25,16 @@ permissions. The first-party plugins are already built from this repository (`pl
    hand (`make registry-publish`), like CI and releases. It runs from `main` only, in two jobs:
    - **`review`**
      - It builds coolify-rs from the same commit.
-     - It runs `coolify-rs plugin review` against the registry as last published, which is the tree of
-       the commit that last changed `registry/dist/index.json`.
-     - It rebuilds every new version with `scripts/registry-rebuild.sh`: from the pinned commit, in the
-       pinned builder, with the rebuilt bytes and the published download both checked against `sha256`,
-       then `coolify-rs plugin check`.
+     - It runs `coolify-rs plugin review` against the index the workflow published last: the newest index
+       in the history of `registry/dist` that a compiled-in key signed (`scripts/registry-published.sh`).
+       `registry/dist` at the reviewed commit must be exactly that index. The base therefore never comes
+       from the change under review: we first took the tree of the commit that last changed
+       `registry/dist/index.json`, and a change that also touched the index became its own base and
+       showed no plugin changes.
+     - It rebuilds every new version with `scripts/registry-rebuild.sh`: from the pinned commit, which a
+       branch or tag of the source repository must contain (GitHub serves fork and pull-request commits
+       through the parent's URL too), in the pinned builder, with the rebuilt bytes and the published
+       download both checked against `sha256`, then `coolify-rs plugin check`.
      - This job runs the publishers' build commands, so it has no secret and read-only permissions.
    - **`publish`**
      - It runs only after `review` passes, in the `registry-signing` environment, and builds its own

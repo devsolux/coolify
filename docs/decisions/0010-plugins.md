@@ -186,7 +186,7 @@ Human review is tiered by risk:
 |---|---|
 | A new plugin | One maintainer reads the source and confirms the capabilities match the stated purpose |
 | A new version, same capabilities | One maintainer checks the source diff since the approved version |
-| A new version with more capabilities, or any `http` host added | Two maintainers |
+| A new version with more capabilities, or any `http` host or `ui` panel added | Two maintainers |
 | Later high-risk capabilities (server commands, deployments, resource data) | Two maintainers, and a security review of every code path that uses them |
 
 **Development mode.**
@@ -230,7 +230,21 @@ Human review is tiered by risk:
   - Plugins and versions are never removed.
   - Lifting a revocation takes two maintainers.
   - The publisher name `catalog` is reserved, because it would collide with `/api/v1/plugins/catalog/...`.
-  - The publisher `coolify-rs` is first-party: its versions must come from the coolify-rs repository
+  - A new publisher name that reads as `coolify` (`coolify-labs`, `c00lify`) is refused; only the
+    first-party publisher carries it.
+  - A manifest's `source` must be the version's source repository or a path in it, so a plugin cannot
+    link to someone else's repository, such as the first-party one.
+  - Each `ui` panel (slot and path) is one capability item in the review, like an `http` host: a panel
+    can send its plugin's data to another site by navigating its own frame
+    ([ADR 0013](0013-plugin-ui-panels.md)).
+  - The review compares a change with the signed index the workflow published last, the newest index in
+    the history of `registry/dist` that a compiled-in key signed. `registry/dist` at the reviewed commit
+    must be exactly that index, so a change that also edits, rolls back or deletes it cannot pick its own
+    base.
+  - The pinned commit must be on a branch or tag of the source repository. GitHub serves commits of forks
+    and pull requests through the parent repository's URL, so fetching a commit by its hash alone does
+    not prove that the repository's owner published it.
+  - The publisher `coolify-rs` is first-party: its versions must come from this repository
     ([ADR 0015](0015-plugin-registry-in-this-repository.md)).
 
 ### 8. Keeping parity checked

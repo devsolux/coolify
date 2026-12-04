@@ -93,7 +93,7 @@ TOOLCHAIN_TARGETS    := $(shell sed -n 's/^targets *= *\[\(.*\)\]/\1/p' '$(ROOT)
 # What clean removes besides the workspaces' own Rust build output (cargo clean --workspace, which keeps
 # the compiled dependencies): the web UI's build and Vite's cache, the agents and musl builds of
 # make dbhost-agent, and cargo's scratch folders.
-CLEAN_PATHS := frontend/dist frontend/node_modules/.vite target/dbhost-agent target/tmp target/registry-base \
+CLEAN_PATHS := frontend/dist frontend/node_modules/.vite target/dbhost-agent target/tmp target/registry-published \
 	target/x86_64-unknown-linux-musl target/aarch64-unknown-linux-musl
 # What clean-all removes on top: the Rust target folders, the npm packages and the test reports.
 CLEAN_ALL_PATHS := target plugins/target frontend/node_modules compat/ui/node_modules \
@@ -456,12 +456,11 @@ github-runs: github-check require-repo ## Show the latest release and registry w
 # The registry workflow reviews it, rebuilds every new version, signs registry/dist and commits it
 # to main; make github-pull then brings the signed index in.
 
-registry-review: toolchain require-repo ## Review registry/ against the last published index, as the registry workflow does (no rebuild)
+registry-review: toolchain require-repo ## Review registry/ against the signed index the registry workflow published last, as the workflow does (no rebuild)
 	@$(STRICT); \
-	last=$$(git log -1 --format=%H -- registry/dist/index.json); \
-	base="target/registry-base/$${last:-none}"; \
-	if [ -n "$$last" ] && [ ! -d "$$base/registry" ]; then mkdir -p "$$base"; git archive "$$last" registry | tar -x -C "$$base"; fi; \
-	cargo run -q --locked -p coolify-rs -- plugin review registry --base "$$base/registry"
+	rm -rf target/registry-published; mkdir -p target; \
+	scripts/registry-published.sh target/registry-published; \
+	cargo run -q --locked -p coolify-rs -- plugin review registry --published target/registry-published
 
 registry-publish: github-check require-pushed ## Start the registry workflow: review, rebuild, sign and publish registry/dist on main
 	@$(STRICT); \

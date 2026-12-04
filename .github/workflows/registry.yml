@@ -4,10 +4,12 @@ name: registry
 # registry/README.md). Started by hand only (`make registry-publish`, or `gh workflow run registry.yml --ref main`),
 # never on a push.
 #
-# `review` checks every change against the registry as last published and rebuilds every new version. It runs the
-# publishers' build commands, so it has no secret and cannot write. `publish` signs with the key of the
-# `registry-signing` environment; it builds its own coolify-rs instead of taking one from `review`. Both install the
-# Rust toolchain rust-toolchain.toml pins, with the rustup of the runner image.
+# `review` checks every change against the index this workflow published last, and rebuilds every new version. That
+# base is the newest signed index in the history of registry/dist, never the tree of the commit under review, and
+# registry/dist at that commit must be exactly it (scripts/registry-published.sh). `review` runs the publishers'
+# build commands, so it has no secret and cannot write. `publish` signs with the key of the `registry-signing`
+# environment; it builds its own coolify-rs instead of taking one from `review`. Both install the Rust toolchain
+# rust-toolchain.toml pins, with the rustup of the runner image.
 on:
   workflow_dispatch:
 
@@ -45,16 +47,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build coolify-rs
         run: cargo build --locked --release -p coolify-rs
-      - name: The registry as last published
-        run: |
-          mkdir -p "$RUNNER_TEMP/base"
-          last=$(git log -1 --format=%H -- registry/dist/index.json)
-          if [ -n "$last" ]; then
-            git archive "$last" registry | tar -x -C "$RUNNER_TEMP/base"
-          fi
+      - name: Every index this workflow published
+        run: scripts/registry-published.sh "$RUNNER_TEMP/published"
       - name: Review (metadata, typosquatting, immutability, capability diff, review tier)
         run: |
-          target/release/coolify-rs plugin review registry --base "$RUNNER_TEMP/base/registry" \
+          target/release/coolify-rs plugin review registry --published "$RUNNER_TEMP/published" \
             --out "$RUNNER_TEMP/review" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Rebuild, compare and check every new version
         run: |
