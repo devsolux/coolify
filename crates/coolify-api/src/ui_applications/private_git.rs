@@ -344,7 +344,10 @@ pub async fn scan(
     {
         return Ok(ok(json!({"detection": null})).into_response());
     }
-    let Ok(Some((_, server_id))) = destination(&state, &ctx, &s(&m, "destination_uuid")).await
+    // `detectRepository()` calls the finder outside its `try`: a refused `placeResource` is a 403.
+    let Some((_, server_id)) = destination(&state, &ctx, &s(&m, "destination_uuid"))
+        .await?
+        .map_err(crate::auth::policy_denied)?
     else {
         return Ok(
             ok(json!({"detection": null, "error": "Destination not found."})).into_response(),
@@ -438,11 +441,13 @@ async fn create_application(
         Some(Value::String(s)) => s.trim().to_owned(),
         _ => String::new(),
     };
-    let Some((destination_id, server_id)) =
-        destination(state, ctx, &s(m, "destination_uuid")).await?
-    else {
-        return failure("Destination not found.".into());
-    };
+    // Inside `submit()`'s `try`: a refused `placeResource` is a toast too.
+    let (destination_id, server_id) =
+        match destination(state, ctx, &s(m, "destination_uuid")).await? {
+            Ok(Some(found)) => found,
+            Ok(None) => return failure("Destination not found.".into()),
+            Err(denied) => return failure(denied.into()),
+        };
     let project = coolify_db::projects::find(&state.db, ctx.team_id, &s(m, "project_uuid"))
         .await?
         .ok_or(ApiError::Message(StatusCode::NOT_FOUND, "Not Found"))?;
@@ -891,8 +896,10 @@ pub async fn create_dockerfile(
             "The dockerfile field is required.".into(),
         )]);
     }
-    let Some((destination_id, server_id)) =
-        destination(&state, &ctx, &s(&m, "destination_uuid")).await?
+    // `SimpleDockerfile::submit()` has no `try`: a refused `placeResource` is a 403.
+    let Some((destination_id, server_id)) = destination(&state, &ctx, &s(&m, "destination_uuid"))
+        .await?
+        .map_err(crate::auth::policy_denied)?
     else {
         return failure("Destination not found.".into());
     };
@@ -980,8 +987,11 @@ pub async fn create_compose(
             "The docker compose raw field is required.".into(),
         )]);
     }
-    let Some((_, server_id)) = destination(&state, &ctx, &s(&m, "destination_uuid")).await? else {
-        return failure("Destination not found.".into());
+    // Inside `submit()`'s `try`: a refused `placeResource` is a toast too.
+    let server_id = match destination(&state, &ctx, &s(&m, "destination_uuid")).await? {
+        Ok(Some((_, server_id))) => server_id,
+        Ok(None) => return failure("Destination not found.".into()),
+        Err(denied) => return failure(denied.into()),
     };
     let server = servers::find_by_id(&state.db, server_id)
         .await?

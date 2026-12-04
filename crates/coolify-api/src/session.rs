@@ -1048,9 +1048,11 @@ const TEAM_2FA_REQUIRED: &str =
 
 /// The requests behind upstream's `access.team-wide` pages (servers, keys, sources,
 /// destinations, notifications, storages, tags, settings, team pages, fleet analytics and
-/// metrics, the deploy canvas, the terminal page and the team and server shared variables).
+/// metrics, the deploy canvas, the terminal page and the team and server shared variables), and
+/// coolify-rs's database hosts, which are servers of the team.
 const TEAM_WIDE_UI_PREFIXES: &[&str] = &[
     "/ui/analytics",
+    "/ui/database-hosts",
     "/ui/metrics",
     "/ui/canvas/deploy",
     "/ui/tags",
@@ -1841,6 +1843,22 @@ mod tests {
         }
         assert!(len() <= MAX_ATTEMPT_KEYS);
         assert!(s.throttled(&target).is_some());
+    }
+
+    /// Database hosts are servers of the team: a member limited to some projects reaches none of
+    /// their pages, as with `/ui/servers`.
+    #[test]
+    fn database_host_pages_need_the_whole_team() {
+        for path in [
+            "/ui/database-hosts",
+            "/ui/database-hosts/nav",
+            "/ui/database-hosts/abc/jobs/1/log",
+            "/ui/servers/abc",
+        ] {
+            assert!(is_team_wide_ui_path(path), "{path}");
+        }
+        assert!(!is_team_wide_ui_path("/ui/database-hosts-x"));
+        assert!(!is_team_wide_ui_path("/ui/projects"));
     }
 
     #[test]

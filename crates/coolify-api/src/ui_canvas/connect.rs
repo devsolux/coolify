@@ -11,13 +11,14 @@ use axum::response::{IntoResponse, Response};
 use coolify_db::canvas::{self as db, Resource, SERVICE_MORPH};
 use coolify_db::records::Record;
 use coolify_db::resource_envs::NewEnv;
+use coolify_domain::{AccessLevel, Target};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::graph::{self, Loaded, environment_page, int, text};
 use super::{add_error, base, check_end, input, message, validation};
 use crate::audit::Meta;
-use crate::auth::AuthCtx;
+use crate::auth::{AuthCtx, policy_denied};
 use crate::response::{ApiError, ApiResult, PhpJson, ok};
 use crate::state::AppState;
 use crate::ui_shared::envs::{
@@ -393,6 +394,7 @@ pub(super) async fn team_show(
     headers: HeaderMap,
 ) -> ApiResult {
     let o = team_owner(&ctx);
+    view_shared_variables(&ctx, "team", &o)?;
     Ok(ok(payload(&state, &ctx, "team", &o, &base(&headers)).await?).into_response())
 }
 
@@ -409,18 +411,59 @@ pub(super) async fn show(
         Ok(o) => o,
         Err(r) => return Ok(r),
     };
-    // `authorize('viewSharedVariables', $owner)` (fb854a7cf).
+    view_shared_variables(&ctx, &scope, &o)?;
+    Ok(ok(payload(&state, &ctx, &scope, &o, &base(&headers)).await?).into_response())
+}
+
+/// `authorize('viewSharedVariables', $owner)` (fb854a7cf): read on the project or the
+/// environment; team-wide read for the team and a server.
+fn view_shared_variables(ctx: &AuthCtx, scope: &str, o: &Owner) -> Result<(), ApiError> {
     let id = int(&o.row, "id");
-    let read = coolify_domain::AccessLevel::Read;
-    let allowed = match scope.as_str() {
-        "project" => ctx.can(read, &coolify_domain::Target::project(id)),
-        "environment" => ctx.can(read, &coolify_domain::Target::environment(id)),
+    let read = AccessLevel::Read;
+    let allowed = match scope {
+        "project" => ctx.can(read, &Target::project(id)),
+        "environment" => ctx.can(read, &Target::environment(id)),
         _ => ctx.allows_team_wide(read),
     };
-    if !allowed {
-        return Err(ApiError::Unauthorized);
+    if allowed {
+        Ok(())
+    } else {
+        Err(ApiError::Unauthorized)
     }
-    Ok(ok(payload(&state, &ctx, &scope, &o, &base(&headers)).await?).into_response())
+}
+
+/// `canAccess(AccessLevel::Write, $resource)`: what `manageEnvironment` and `update` of
+/// `ApplicationPolicy`, `ServicePolicy` and `DatabasePolicy` ask. `DatabasePolicy::allows` keeps
+/// the instance database (id 0) for the root team's admins.
+fn writes(ctx: &AuthCtx, r: &Resource) -> bool {
+    if r.engine.is_some() && r.id() == 0 {
+        return ctx.can_instance_database(AccessLevel::Write);
+    }
+    ctx.can_resource(AccessLevel::Write, Some(r.environment_id()), r.uuid())
+}
+
+/// `$this->authorize('manageEnvironment', $resource)`: the policies answer a bare `false`.
+fn authorize_manage_environment(ctx: &AuthCtx, r: &Resource) -> Result<(), ApiError> {
+    if writes(ctx, r) {
+        Ok(())
+    } else {
+        Err(ApiError::Unauthorized)
+    }
+}
+
+/// `$this->authorize('update', $resource)`: `ApplicationPolicy` and `DatabasePolicy` deny with
+/// their own message, `ServicePolicy` with a bare `false`.
+fn authorize_update(ctx: &AuthCtx, r: &Resource) -> Result<(), ApiError> {
+    if writes(ctx, r) {
+        return Ok(());
+    }
+    Err(if r.morph == coolify_db::canvas::APPLICATION_MORPH {
+        policy_denied("You need at least admin or owner permissions to update this application.")
+    } else if r.morph == SERVICE_MORPH {
+        ApiError::Unauthorized
+    } else {
+        policy_denied("You need at least admin or owner permissions to update this database.")
+    })
 }
 
 /// The kind `ui_shared::find` takes for a resource.
@@ -445,6 +488,7 @@ async fn store(
     scope: &str,
     o: &Owner,
 ) -> ApiResult {
+    view_shared_variables(ctx, scope, o)?;
     let data = input(headers, uri, body)?;
     let mut errors = Map::new();
     check_end(&mut errors, &data, "source");
@@ -476,6 +520,7 @@ async fn store(
     let (Some(variable), Some(resource)) = (variable, resource) else {
         return Ok(validation(errors));
     };
+    authorize_manage_environment(ctx, resource)?;
     let key = text(variable, "key");
     let existing =
         db::resource_variables(&state.db, &[(resource.morph, resource.id())], false).await?;
@@ -575,6 +620,7 @@ async fn destroy(
     scope: &str,
     o: &Owner,
 ) -> ApiResult {
+    view_shared_variables(ctx, scope, o)?;
     let (source, target) = link_id.split_once('|').unwrap_or((link_id, ""));
     let l = load_scope(state, scope, o, ctx.team_id).await?;
     let resource = l.resources.iter().find(|r| r.uuid() == target);
@@ -586,6 +632,7 @@ async fn destroy(
     let (Some(resource), Some(key)) = (resource, key) else {
         return Ok(message(StatusCode::NOT_FOUND, "Link not found."));
     };
+    authorize_manage_environment(ctx, resource)?;
     let pattern = reference_regex(scope)?;
     let rows = db::resource_variables(&state.db, &[(resource.morph, resource.id())], true).await?;
     let references: Vec<(&Record, Option<String>)> = rows
@@ -813,6 +860,7 @@ pub(super) async fn tags_store_link(
     let (Some(tag), Some(resource)) = (tag, resource) else {
         return Ok(validation(errors));
     };
+    authorize_update(&ctx, resource)?;
     let has = taggables
         .get(&(resource.morph.to_owned(), resource.id()))
         .is_some_and(|ids| ids.contains(&int(tag, "id")));
@@ -850,6 +898,7 @@ pub(super) async fn tags_destroy_link(
     if !has {
         return Ok(message(StatusCode::NOT_FOUND, "Link not found."));
     }
+    authorize_update(&ctx, resource)?;
     coolify_db::tag_pages::detach(&state.db, int(tag, "id"), resource.morph, resource.id()).await?;
     Ok(ok(json!({"message": "Link removed."})).into_response())
 }

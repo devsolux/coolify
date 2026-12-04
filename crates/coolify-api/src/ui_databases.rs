@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auth::AuthCtx;
 use crate::input::Input;
+use crate::place_resource::Placement;
 use crate::response::{ApiError, ApiResult, created, ok};
 use crate::routes::databases::present;
 use crate::state::AppState;
@@ -185,13 +186,19 @@ pub async fn create(
     if !ctx.can_create_in(Some(env.id)) {
         return Err(ApiError::Unauthorized);
     }
-    let (destination_id, _server_id) =
+    // `find_resource_destination_for_current_team()`: a build server cannot host the database,
+    // and `Gate::authorize('placeResource', $server)` refuses with 403 (`mount()` has no `try`).
+    const DESTINATION_NOT_FOUND: ApiError =
+        ApiError::Message(StatusCode::NOT_FOUND, "Destination not found.");
+    let (destination_id, server_id) =
         dbs::team_destination(&state.db, ctx.team_id, &s("destination_uuid"))
             .await?
-            .ok_or(ApiError::Message(
-                StatusCode::NOT_FOUND,
-                "Destination not found.",
-            ))?;
+            .ok_or(DESTINATION_NOT_FOUND)?;
+    match crate::place_resource::resource_destination(&state, &ctx, server_id).await? {
+        Placement::Allowed(_) => {}
+        Placement::Unusable => return Err(DESTINATION_NOT_FOUND),
+        Placement::Denied(message) => return Err(crate::auth::policy_denied(message)),
+    }
     let image = s("database_image");
     // PostgreSQL and Redis (Redis or Valkey) require database_image to be explicitly set.
     let chooses_image = matches!(kind, Kind::Postgresql | Kind::Redis);

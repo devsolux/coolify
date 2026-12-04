@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use super::{body, random_str, s, summary};
 use crate::auth::AuthCtx;
 use crate::git_urls;
+use crate::place_resource::Placement;
 use crate::response::{ApiError, ApiResult, PhpJson, created, ok};
 use crate::state::AppState;
 
@@ -126,25 +127,28 @@ fn base_directory_after(original: &str, tried: &str) -> String {
     }
 }
 
-/// The destination of `?destination=` in the current team and its server.
+/// `find_resource_destination_for_current_team($uuid)` for `?destination=`: the destination and
+/// its server, `None` when the team has no such destination or its server cannot host resources
+/// (`canHostResources()`: a build server cannot deploy), and the inner `Err` with the policy's
+/// message when `Gate::authorize('placeResource', $server)` refuses. The components that call it
+/// inside `try` show that message as a toast (`handleError()`); the others answer 403.
 pub(super) async fn destination(
     state: &AppState,
     ctx: &AuthCtx,
     uuid: &str,
-) -> Result<Option<(i64, i64)>, ApiError> {
+) -> Result<Result<Option<(i64, i64)>, &'static str>, ApiError> {
     let Some((destination_id, server_id)) =
         coolify_db::databases::team_destination(&state.db, ctx.team_id, uuid).await?
     else {
-        return Ok(None);
+        return Ok(Ok(None));
     };
-    // `$destination->server?->canHostResources()`: a build server cannot deploy.
-    let server = servers::find_by_id(&state.db, server_id).await?;
-    if server.is_none_or(|s| {
-        crate::routes::servers::effective_role_is_build(&s.settings.unwrap_or_default())
-    }) {
-        return Ok(None);
-    }
-    Ok(Some((destination_id, server_id)))
+    Ok(
+        match crate::place_resource::resource_destination(state, ctx, server_id).await? {
+            Placement::Unusable => Ok(None),
+            Placement::Denied(message) => Err(message),
+            Placement::Allowed(_) => Ok(Some((destination_id, server_id))),
+        },
+    )
 }
 
 /// `applyDetectionResult()`'s input, as the page applies it.
@@ -177,7 +181,8 @@ pub(super) fn detection_json(d: &Detection, failed: bool) -> Value {
 }
 
 /// `detectRepository()`: `Ok(None)` when it stops before scanning (validation), the toast
-/// message in `Err`.
+/// message in the inner `Err`. A server `placeResource` refuses is a 403: the finder runs outside
+/// the component's `try`.
 async fn run_detection(
     state: &AppState,
     ctx: &AuthCtx,
@@ -185,7 +190,7 @@ async fn run_detection(
     branch: &str,
     base_directory: &str,
     destination_uuid: &str,
-) -> Result<Option<Value>, String> {
+) -> Result<Result<Option<Value>, String>, ApiError> {
     // Validator::make(['branch', 'base_directory'])->validate() throws outside the try:
     // Livewire keeps the errors in a bag no field of this form shows.
     let base_re = regex::Regex::new(r"^/?(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]*$")
@@ -197,11 +202,24 @@ async fn run_detection(
         || !base_re.is_match(base_directory)
         || dots.is_match(base_directory)
     {
-        return Ok(None);
+        return Ok(Ok(None));
     }
-    let Ok(Some((_, server_id))) = destination(state, ctx, destination_uuid).await else {
-        return Err("Destination not found.".into());
+    let server_id = match destination(state, ctx, destination_uuid).await? {
+        Ok(Some((_, server_id))) => server_id,
+        Ok(None) => return Ok(Err("Destination not found.".into())),
+        Err(denied) => return Err(crate::auth::policy_denied(denied)),
     };
+    Ok(scan_on(state, repository_url, branch, base_directory, server_id).await)
+}
+
+/// The scan of `detectRepository()` on the destination's server.
+async fn scan_on(
+    state: &AppState,
+    repository_url: &str,
+    branch: &str,
+    base_directory: &str,
+    server_id: i64,
+) -> Result<Option<Value>, String> {
     let source = git_source(repository_url);
     let clone_url = if source.github {
         let html = public_github(state)
@@ -391,7 +409,7 @@ pub async fn check(
             &base_directory,
             &destination_uuid,
         )
-        .await
+        .await?
         {
             Ok(Some(d)) => detection = d,
             Ok(None) => {}
@@ -436,7 +454,7 @@ pub async fn scan(
         &base,
         &s(&m, "destination_uuid"),
     )
-    .await;
+    .await?;
     Ok(match answer {
         Ok(d) => ok(json!({"detection": d})),
         Err(toast) => ok(json!({"detection": null, "error": toast})),
@@ -641,11 +659,13 @@ pub async fn create(
     if let Some(msg) = branch_rule(&git_branch, "git branch") {
         return failure(format!("Invalid branch: {msg}"));
     }
-    let Some((destination_id, server_id)) =
-        destination(&state, &ctx, &s(&m, "destination_uuid")).await?
-    else {
-        return failure("Destination not found.".into());
-    };
+    // Inside `submit()`'s `try`: a refused `placeResource` is a toast too.
+    let (destination_id, server_id) =
+        match destination(&state, &ctx, &s(&m, "destination_uuid")).await? {
+            Ok(Some(found)) => found,
+            Ok(None) => return failure("Destination not found.".into()),
+            Err(denied) => return failure(denied.into()),
+        };
     let project = coolify_db::projects::find(&state.db, ctx.team_id, &s(&m, "project_uuid"))
         .await?
         .ok_or(ApiError::Message(StatusCode::NOT_FOUND, "Not Found"))?;

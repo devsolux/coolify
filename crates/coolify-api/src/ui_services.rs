@@ -24,6 +24,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auth::AuthCtx;
 use crate::input::Input;
+use crate::place_resource::Placement;
 use crate::response::{ApiError, ApiResult, created, ok};
 use crate::routes::databases::server_functional;
 use crate::state::AppState;
@@ -959,13 +960,19 @@ pub async fn create(
     if !ctx.can_create_in(Some(env.id)) {
         return Err(ApiError::Unauthorized);
     }
+    // `find_resource_destination_for_current_team()`: a build server cannot host the service,
+    // and `Gate::authorize('placeResource', $server)` refuses with 403 (`mount()` has no `try`).
+    const DESTINATION_NOT_FOUND: ApiError =
+        ApiError::Message(StatusCode::NOT_FOUND, "Destination not found.");
     let (destination_id, destination_type, server_id) =
         svc::team_destination_by_uuid(&state.db, ctx.team_id, &text("destination_uuid"))
             .await?
-            .ok_or(ApiError::Message(
-                StatusCode::NOT_FOUND,
-                "Destination not found.",
-            ))?;
+            .ok_or(DESTINATION_NOT_FOUND)?;
+    match crate::place_resource::resource_destination(&state, &ctx, server_id).await? {
+        Placement::Allowed(_) => {}
+        Placement::Unusable => return Err(DESTINATION_NOT_FOUND),
+        Placement::Denied(message) => return Err(crate::auth::policy_denied(message)),
+    }
     let kind = text("type");
     let kind = kind.strip_prefix("one-click-service-").unwrap_or(&kind);
     let kind = templates::resolve_service_template_key(kind);

@@ -177,7 +177,8 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   available.
 - **Database hosts** are coolify-rs's own ([DATABASE_HOSTS.md](DATABASE_HOSTS.md), ADR 0016), and off unless
   `COOLIFY_RS_DATABASE_HOSTS=on`. With them on, the main menu has Database Hosts and the server menu has Database
-  Host. Coolify has neither. Once their schema exists, a server that is a database host refuses new resources (403),
+  Host. Coolify has neither. Once their schema exists, a server that is a database host refuses new resources (403;
+  the repository and Docker Compose forms of the web UI show it as a message, as they show their other errors),
   a proxy start or restart, deletion (422) and transfer (422). Validating it does not install or configure Docker,
   and the Docker cleanup keeps its volumes, its networks and every image a tag names. The refusal names the reason, and it holds even after the
   feature is switched off. Coolify allows all of these.

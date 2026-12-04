@@ -1,8 +1,10 @@
 //! The `/canvas/api` routes of `routes/web.php`: `EnvironmentCanvasController`,
 //! `ProjectCanvasController`, `ServerCanvasController`, `SharedVariableCanvasController` and
 //! `TagCanvasController`, called by the canvases in `frontend/src/upstream/js/canvas` with the
-//! browser session. Members hold the `read` ability only, so `$this->authorize('update', ...)`
-//! after `api.ability:write` never refuses here, and `canEdit` is the same as being an admin.
+//! browser session. Since 4.7.7 a member's in-memory token holds the abilities their access
+//! grants give somewhere, so `api.ability:write` lets a member with write on one project through:
+//! the handlers still `authorize('update', ...)` (or `manageEnvironment`) the environment,
+//! project, server or resource they change.
 //! Also the page shells of `App\Livewire\DeployCanvas` and the other canvas components.
 
 mod connect;
@@ -461,10 +463,19 @@ async fn project_positions(
         &uri,
         &body,
         async |keys| {
-            Ok(projects
+            let projects: Vec<Record> = projects
                 .into_iter()
                 .filter(|p| keys.iter().any(|k| k == text(p, "uuid")))
-                .collect())
+                .collect();
+            // `$this->authorize('update', $project)` for each one (`ProjectPolicy::update`).
+            let write = coolify_domain::AccessLevel::Write;
+            if projects
+                .iter()
+                .any(|p| !ctx.can(write, &coolify_domain::Target::project(int(p, "id"))))
+            {
+                return Err(ApiError::Unauthorized);
+            }
+            Ok(projects)
         },
         "projects",
     )
@@ -485,10 +496,16 @@ async fn server_positions(
         &uri,
         &body,
         async |keys| {
-            Ok(servers
+            let servers: Vec<Record> = servers
                 .into_iter()
                 .filter(|s| keys.iter().any(|k| k == text(s, "uuid")))
-                .collect())
+                .collect();
+            // `$this->authorize('update', $server)` for each one (`ServerPolicy::update`: an
+            // admin of the server's team).
+            if !servers.is_empty() && !ctx.is_team_admin() {
+                return Err(ApiError::Unauthorized);
+            }
+            Ok(servers)
         },
         "servers",
     )
@@ -512,6 +529,17 @@ async fn find_environment(
         )));
     };
     Ok(Ok((project, env)))
+}
+
+/// `$this->authorize('update', $environment)` (`EnvironmentPolicy::update`: write on the
+/// environment). The policy answers a bare `false`.
+fn authorize_environment_update(ctx: &AuthCtx, env: &Record) -> Result<(), ApiError> {
+    let target = coolify_domain::Target::environment(int(env, "id"));
+    if ctx.can(coolify_domain::AccessLevel::Write, &target) {
+        Ok(())
+    } else {
+        Err(ApiError::Unauthorized)
+    }
 }
 
 async fn environment_canvas(
@@ -579,6 +607,7 @@ async fn environment_positions(
         Ok(found) => found,
         Err(r) => return Ok(r),
     };
+    authorize_environment_update(&ctx, &env)?;
     let data = input(&headers, &uri, &body)?;
     let mut errors = Map::new();
     let positions = data.get("positions");
@@ -707,6 +736,7 @@ async fn store_link(
         Ok(found) => found,
         Err(r) => return Ok(r),
     };
+    authorize_environment_update(&ctx, &env)?;
     let data = input(&headers, &uri, &body)?;
     let mut errors = Map::new();
     check_end(&mut errors, &data, "source");
@@ -788,6 +818,7 @@ async fn update_link(
         Ok(found) => found,
         Err(r) => return Ok(r),
     };
+    authorize_environment_update(&ctx, &env)?;
     let data = input(&headers, &uri, &body)?;
     let mut errors = Map::new();
     check_label(&mut errors, &data, true);
@@ -826,6 +857,7 @@ async fn destroy_link(
         Ok(found) => found,
         Err(r) => return Ok(r),
     };
+    authorize_environment_update(&ctx, &env)?;
     let Some(link) = db::find_link(&state.db, int(&env, "id"), &link_uuid).await? else {
         return Ok(message(StatusCode::NOT_FOUND, "Link not found."));
     };

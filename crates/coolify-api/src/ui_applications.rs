@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auth::AuthCtx;
 use crate::input::{Input, query_param};
+use crate::place_resource::Placement;
 use crate::response::{ApiError, ApiResult, PhpJson, created, ok};
 use crate::state::AppState;
 use crate::validation::{Field, Messages, Rule, patterns, validate};
@@ -192,6 +193,19 @@ pub async fn create_docker_image(
     } else {
         (base, t)
     };
+    // `find_resource_destination_for_current_team()` before the project, outside any `try`: a
+    // build server is not found, and a refused `placeResource` is a 403.
+    const DESTINATION_NOT_FOUND: ApiError =
+        ApiError::Message(StatusCode::NOT_FOUND, "Destination not found.");
+    let (destination_id, server_id) =
+        coolify_db::databases::team_destination(&state.db, ctx.team_id, &s(&m, "destination_uuid"))
+            .await?
+            .ok_or(DESTINATION_NOT_FOUND)?;
+    let server = match crate::place_resource::resource_destination(&state, &ctx, server_id).await? {
+        Placement::Allowed(server) => server,
+        Placement::Unusable => return Err(DESTINATION_NOT_FOUND),
+        Placement::Denied(message) => return Err(crate::auth::policy_denied(message)),
+    };
     let project = coolify_db::projects::find(&state.db, ctx.team_id, &s(&m, "project_uuid"))
         .await?
         .ok_or(ApiError::Message(
@@ -209,16 +223,6 @@ pub async fn create_docker_image(
     if !ctx.can_create_in(Some(env.id)) {
         return Err(ApiError::Unauthorized);
     }
-    let (destination_id, server_id) =
-        coolify_db::databases::team_destination(&state.db, ctx.team_id, &s(&m, "destination_uuid"))
-            .await?
-            .ok_or(ApiError::Message(
-                StatusCode::NOT_FOUND,
-                "Destination not found.",
-            ))?;
-    let server = servers::find_by_id(&state.db, server_id)
-        .await?
-        .ok_or(ApiError::Internal)?;
     let uuid = coolify_domain::new_public_id();
     let enc = state.encrypter.as_ref().ok_or(ApiError::Internal)?;
     let mut columns: Vec<(&'static str, ColumnValue)> = vec![

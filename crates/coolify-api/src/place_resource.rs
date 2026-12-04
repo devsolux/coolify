@@ -69,6 +69,38 @@ pub(crate) async fn allows(
     Ok(check(state, ctx, server).await?.is_ok())
 }
 
+/// What `find_resource_destination_for_current_team()` makes of the server of a destination
+/// the team owns.
+pub(crate) enum Placement {
+    /// `! $destination?->server?->canHostResources()`: no server, or a build server. The finder
+    /// returns null.
+    Unusable,
+    /// `Gate::authorize('placeResource', $server)` refused, with the message of the policy.
+    Denied(&'static str),
+    /// The server hosts resources and the actor can place one there.
+    Allowed(ServerRow),
+}
+
+/// `find_resource_destination_for_current_team()` after the team lookup of the destination:
+/// its server must host resources, then pass `Gate::authorize('placeResource', $server)`.
+pub(crate) async fn resource_destination(
+    state: &AppState,
+    ctx: &AuthCtx,
+    server_id: i64,
+) -> Result<Placement, ApiError> {
+    let Some(server) = coolify_db::servers::find_by_id(&state.db, server_id).await? else {
+        return Ok(Placement::Unusable);
+    };
+    if crate::routes::servers::effective_role_is_build(&server.settings.clone().unwrap_or_default())
+    {
+        return Ok(Placement::Unusable);
+    }
+    Ok(match check(state, ctx, &server).await? {
+        Ok(()) => Placement::Allowed(server),
+        Err(message) => Placement::Denied(message),
+    })
+}
+
 /// The ids of the team's servers that pass `Gate::allows('placeResource', $server)`, for the
 /// lists that filter servers with it (`Select::loadServers()`, `GlobalSearch::loadServers()`,
 /// `Destination`, `CloneMe`, `ResourceOperations`).
