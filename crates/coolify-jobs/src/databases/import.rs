@@ -561,6 +561,17 @@ pub fn is_upload_allowed(path: &Path, original_name: &str, max_bytes: u64) -> bo
     extension_for(original_name).is_some_and(|e| content_matches(path, e, meta.len()))
 }
 
+/// Whether `id` can name an upload: a UUID (Laravel's `uuid` rule), so its directory is one
+/// level below the database's own uploads, never a path elsewhere.
+pub fn is_upload_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => *c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
 /// The directory of a finished upload: `upload/imports/{team}/{uuid}/{upload_id}`.
 pub fn upload_dir(data_dir: &Path, team_id: i64, uuid: &str, upload_id: &str) -> PathBuf {
     data_dir
@@ -739,7 +750,7 @@ impl Jobs {
                 let upload = source.upload_id.clone().unwrap_or_default();
                 let dir = upload_dir(data_dir, team_id, &d.uuid, &upload);
                 let staged = dir.join("restore");
-                if !staged.exists() {
+                if !is_upload_id(&upload) || !staged.exists() {
                     return fail("The completed upload was not found.");
                 }
                 if d.kind == Kind::Postgresql && file_has_program_execution(&staged) {
@@ -1252,6 +1263,24 @@ pub fn iso_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_ids_are_uuids_only() {
+        assert!(is_upload_id("0f8fad5b-d9cb-469f-a165-70867728950e"));
+        assert!(is_upload_id("0F8FAD5B-D9CB-469F-A165-70867728950E"));
+        for bad in [
+            "",
+            "..",
+            "../../2/db/0f8fad5b-d9cb-469f-a165-70867728950e",
+            "/etc",
+            "0f8fad5b-d9cb-469f-a165-70867728950",
+            "0f8fad5b-d9cb-469f-a165-70867728950e/..",
+            "0f8fad5bxd9cb-469f-a165-70867728950e",
+            "0f8fad5b-d9cb-469f-a165-7086772895ée",
+        ] {
+            assert!(!is_upload_id(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn extensions() {
