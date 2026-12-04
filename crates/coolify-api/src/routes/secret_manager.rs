@@ -164,11 +164,14 @@ pub async fn show(
 ) -> ApiResult {
     let res = find_resource(&state, &ctx, &uri, &uuid, false).await?;
     let link = source_link(&state, &res).await?;
-    // `availableTokens()`: without write access on the whole team, only the linked token.
+    // `availableTokens()`: without write access on the whole team (`useTeamCredentials`), only
+    // the linked token.
     let tokens = store::tokens_of_team(&state.db, res.team_id).await?;
     let available: Vec<Value> = tokens
         .iter()
-        .filter(|t| ctx.is_team_admin() || link.as_ref().is_some_and(|l| l.token_id == t.id))
+        .filter(|t| {
+            ctx.can_use_team_credentials() || link.as_ref().is_some_and(|l| l.token_id == t.id)
+        })
         .map(|t| json!({"uuid": t.uuid, "name": t.name, "provider": t.provider}))
         .collect();
     Ok(ok(json!({
@@ -304,6 +307,9 @@ pub async fn update(
     }
     let settings = (!settings.is_empty()).then_some(Value::Object(settings));
     let encoded = settings.as_ref().map(php_json::encode);
+    // `ResourceSecretManager::link()`: `Gate::authorize('useTeamCredentials', $resource)`, on every
+    // link and every change of its settings, because the token reads the team's secrets.
+    ctx.authorize_team_credentials()?;
     store::update_or_create_link(
         &state.db,
         &res.morph,

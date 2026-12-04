@@ -208,6 +208,13 @@ pub async fn move_to_environment(
         StatusCode::NOT_FOUND,
         "Target environment not found or not owned by your team.",
     ))?;
+    // `Gate::authorize('update', $newEnvironment)`.
+    if !ctx.can(
+        AccessLevel::Write,
+        &coolify_domain::grants::Target::environment(environment_id),
+    ) {
+        return Err(ApiError::Unauthorized);
+    }
     if a.int("environment_id") == Some(environment_id) {
         return Err(ApiError::Message(
             StatusCode::BAD_REQUEST,

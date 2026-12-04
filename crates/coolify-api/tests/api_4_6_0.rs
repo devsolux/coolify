@@ -1019,6 +1019,164 @@ async fn set_member_access(h: &Harness, project: &str, levels: &str) {
         .unwrap();
 }
 
+/// `ResourceSecretManager::link()` authorizes `useTeamCredentials`: a member with write on one
+/// project may not link the team's secret manager token to their resource, nor change the settings
+/// of a link an admin made, because the token reads the team's secrets.
+#[tokio::test]
+async fn secret_manager_links_need_write_on_the_whole_team() {
+    const DENIED: &str = r#"{"message":"You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.","error":"Unauthorized"}"#;
+    let h = Harness::new().await;
+    let t = team(&h).await;
+    let app = uuid_of(
+        &h.call(
+            "POST",
+            "/api/v1/applications/public",
+            W,
+            Some(public_body(
+                &t,
+                "https://git.example.test/o/r.git",
+                json!({}),
+            )),
+        )
+        .await,
+    );
+    insert_token(
+        &h,
+        "vaulttoken000000000000009",
+        "vault",
+        r#"["secrets"]"#,
+        Some(r#"{"base_url":"https://vault.example.test"}"#),
+    )
+    .await;
+    let path = format!("/api/v1/applications/{app}/secret-manager");
+    let scope = format!(r#"[{{"scope":"project","uuid":"{}"}}]"#, t.project);
+    set_member_access(&h, &t.project, r#"["write"]"#).await;
+    let bob = member_token(&h, r#"["read","write"]"#, Some(&scope)).await;
+    let links = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(settings::text, '') FROM secret_manager_links",
+        )
+        .fetch_all(h.tdb.db.pool())
+        .await
+        .unwrap()
+    };
+
+    // Not linked: Bob sees no token of the team.
+    let r = as_bearer(&h, "GET", &path, &bob, None).await;
+    assert_eq!(r.json()["available_tokens"], json!([]), "{}", r.body);
+    let link = json!({"integration_token_uuid": "vaulttoken000000000000009", "settings": {"mount": "secret", "path": "prod/db"}});
+    as_bearer(&h, "PATCH", &path, &bob, Some(link.clone()))
+        .await
+        .assert(403, DENIED);
+    assert!(links().await.is_empty());
+
+    // An owner links it: Bob sees the linked token, but may not point it at other secrets.
+    let r = h
+        .call(
+            "PATCH",
+            &path,
+            W,
+            Some(json!({"integration_token_uuid": "vaulttoken000000000000009", "settings": {"mount": "kv", "path": "shop"}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = as_bearer(&h, "GET", &path, &bob, None).await;
+    assert_eq!(
+        r.json()["available_tokens"],
+        json!([{"uuid": "vaulttoken000000000000009", "name": "vault token", "provider": "vault"}]),
+        "{}",
+        r.body
+    );
+    as_bearer(&h, "PATCH", &path, &bob, Some(link))
+        .await
+        .assert(403, DENIED);
+    assert_eq!(
+        links().await,
+        vec![r#"{"mount":"kv","path":"shop"}"#.to_owned()]
+    );
+    h.finish().await;
+}
+
+/// `moveResourceToEnvironment()` authorizes `update` on the target environment: write on the
+/// resource alone does not let a member move it into a project they cannot write to.
+#[tokio::test]
+async fn moving_a_resource_needs_write_on_the_target_environment() {
+    const DENIED: &str =
+        r#"{"message":"You are not authorized to perform this action.","error":"Unauthorized"}"#;
+    let h = Harness::new().await;
+    let t = team(&h).await;
+    let app = uuid_of(
+        &h.call(
+            "POST",
+            "/api/v1/applications/public",
+            W,
+            Some(public_body(
+                &t,
+                "https://git.example.test/o/r.git",
+                json!({}),
+            )),
+        )
+        .await,
+    );
+    let other = uuid_of(
+        &h.call(
+            "POST",
+            "/api/v1/projects",
+            W,
+            Some(json!({"name": "Other"})),
+        )
+        .await,
+    );
+    let target: String = sqlx::query_scalar(
+        "SELECT e.uuid FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.uuid = $1 ORDER BY e.id LIMIT 1",
+    )
+    .bind(&other)
+    .fetch_one(h.tdb.db.pool())
+    .await
+    .unwrap();
+    let environment_of_app = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT e.uuid FROM applications a JOIN environments e ON e.id = a.environment_id WHERE a.uuid = $1",
+        )
+        .bind(&app)
+        .fetch_one(h.tdb.db.pool())
+        .await
+        .unwrap()
+    };
+    let before = environment_of_app().await;
+    let path = format!("/api/v1/applications/{app}/move");
+    let body = json!({"environment_uuid": target});
+
+    // Write on the Shop project only.
+    set_member_access(&h, &t.project, r#"["write"]"#).await;
+    let shop = format!(r#"[{{"scope":"project","uuid":"{}"}}]"#, t.project);
+    let bob = member_token(&h, r#"["read","write"]"#, Some(&shop)).await;
+    as_bearer(&h, "POST", &path, &bob, Some(body.clone()))
+        .await
+        .assert(403, DENIED);
+    assert_eq!(environment_of_app().await, before);
+
+    // With write on Other as well, the move goes through.
+    let access = format!(
+        r#"[{{"scope":"project","uuid":"{}","levels":["write"]}},{{"scope":"project","uuid":"{other}","levels":["write"]}}]"#,
+        t.project
+    );
+    sqlx::query("UPDATE team_user SET access = $1::json WHERE team_id = 1 AND user_id = 2")
+        .bind(access)
+        .execute(h.tdb.db.pool())
+        .await
+        .unwrap();
+    let both = format!(
+        r#"[{{"scope":"project","uuid":"{}"}},{{"scope":"project","uuid":"{other}"}}]"#,
+        t.project
+    );
+    let bob = member_token(&h, r#"["read","write"]"#, Some(&both)).await;
+    let r = as_bearer(&h, "POST", &path, &bob, Some(body)).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(environment_of_app().await, target);
+    h.finish().await;
+}
+
 /// The v4.6.0 DNS, secret manager, integration token and zone routes under access grants:
 /// `findResource()` hides resources without a grant (404), `authorize('view' | 'update')` is
 /// `canAccess(Read | Write)`, and the team-level routes refuse a member limited to some projects.

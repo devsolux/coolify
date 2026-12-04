@@ -744,6 +744,13 @@ pub async fn move_database(
             "Target environment not found or not owned by your team.",
         ));
     };
+    // `Gate::authorize('update', $newEnvironment)`.
+    if !ctx.can(
+        AccessLevel::Write,
+        &coolify_domain::grants::Target::environment(env_id),
+    ) {
+        return Err(ApiError::Unauthorized);
+    }
     if d.int("environment_id") == Some(env_id) {
         return Err(ApiError::Message(
             StatusCode::BAD_REQUEST,
