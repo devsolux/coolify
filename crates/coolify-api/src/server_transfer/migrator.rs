@@ -116,15 +116,23 @@ fn normalize_token(token: &str) -> Result<String, String> {
     Ok(t.to_owned())
 }
 
-/// `targetRequest`.
-fn client(url: &str, timeout: Duration) -> Result<reqwest::Client, String> {
-    // A redirect could send the token elsewhere: `SafeWebhookUrl::httpClientOptions`.
-    let _ = url;
-    reqwest::Client::builder()
-        .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| e.to_string())
+/// `targetRequest` with `SafeWebhookUrl::httpClientOptions`: the request is pinned to the checked
+/// addresses of the target host, so a DNS change after `validateInstanceUrl` cannot send the token
+/// to another address, and a redirect is not followed. A local development target is not checked
+/// (`validateInstanceUrl`), so it is not pinned either.
+async fn client(
+    db: &coolify_db::Db,
+    url: &str,
+    timeout: Duration,
+) -> Result<reqwest::Client, String> {
+    if is_local_development_target(url) {
+        return reqwest::Client::builder()
+            .timeout(timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| e.to_string());
+    }
+    coolify_jobs::integrations::provider_urls::pinned_client(db, url, timeout, timeout).await
 }
 
 /// `writeMigration` on the locked row.
@@ -404,6 +412,7 @@ async fn shared_project_notes(state: &AppState, server_id: i64) -> Result<Vec<St
 
 /// `targetChecks`, and the system sources the target lacks.
 async fn target_checks(
+    db: &coolify_db::Db,
     target: &str,
     token: &str,
     server: (&str, &str, i64),
@@ -434,7 +443,7 @@ async fn target_checks(
     for (kind, uuid, _, _) in sources {
         query.push((format!("system_{kind}_apps[]"), uuid.clone()));
     }
-    let response = match client(&url, CHECK_TIMEOUT) {
+    let response = match client(db, &url, CHECK_TIMEOUT).await {
         Ok(c) => {
             c.get(&url)
                 .bearer_auth(token)
@@ -555,8 +564,15 @@ pub async fn start(
     let sources = system_sources(state, server_id).await?;
     let mut checks = migration_checks(state, server_id, &metadata).await?;
     checks.push(ssh_check(state, server_id).await);
-    let (remote, missing) =
-        target_checks(&target, &token, (uuid, ip, port), &sources, &state.version).await;
+    let (remote, missing) = target_checks(
+        &state.db,
+        &target,
+        &token,
+        (uuid, ip, port),
+        &sources,
+        &state.version,
+    )
+    .await;
     checks.extend(remote);
     for c in &checks {
         let label = text(&c["label"]);
@@ -787,7 +803,8 @@ async fn post_import(
     bundle: &Value,
 ) -> Result<Value, String> {
     let url = format!("{target}/api/v1/servers/import");
-    let response = client(&url, IMPORT_TIMEOUT)?
+    let response = client(&state.db, &url, IMPORT_TIMEOUT)
+        .await?
         .post(&url)
         .bearer_auth(token)
         .header("Accept", "application/json")
@@ -876,7 +893,7 @@ async fn result_from_status(
     for attempt in 1..=STATUS_PROBE_ATTEMPTS {
         tokio::time::sleep(STATUS_PROBE_INTERVAL).await;
         log(state, server_id, &format!("Asking the target for the import result (attempt {attempt} of {STATUS_PROBE_ATTEMPTS})."), "info", json!({})).await;
-        let status = target_status(target, token, &uuid, &export_id).await;
+        let status = target_status(&state.db, target, token, &uuid, &export_id).await;
         if status == "rejected" {
             return None;
         }
@@ -893,9 +910,15 @@ async fn result_from_status(
 }
 
 /// `targetTransferStatus`.
-async fn target_status(target: &str, token: &str, uuid: &str, export_id: &str) -> &'static str {
+async fn target_status(
+    db: &coolify_db::Db,
+    target: &str,
+    token: &str,
+    uuid: &str,
+    export_id: &str,
+) -> &'static str {
     let url = format!("{target}/api/v1/servers/{uuid}/transfer");
-    let Ok(c) = client(&url, STATUS_TIMEOUT) else {
+    let Ok(c) = client(db, &url, STATUS_TIMEOUT).await else {
         return "unknown";
     };
     let Ok(r) = c
@@ -947,7 +970,8 @@ pub async fn request_transfer_back(
         return Err("Enter the URL at which the other instance reaches this instance.".into());
     }
     let url = format!("{manager}/api/v1/servers/{uuid}/migrate");
-    let response = client(&url, CHECK_TIMEOUT * 4)?
+    let response = client(&state.db, &url, CHECK_TIMEOUT * 4)
+        .await?
         .post(&url)
         .bearer_auth(&token)
         .header("Accept", "application/json")
@@ -1013,5 +1037,82 @@ mod token_tests {
         // `trim` runs first, as upstream: a bare "Bearer" is the token itself.
         assert_eq!(normalize_token("Bearer   ").as_deref(), Ok("Bearer"));
         assert!(normalize_token(" \n ").is_err());
+    }
+}
+
+#[cfg(test)]
+mod client_pinning_tests {
+    use super::*;
+    use coolify_db::testing::TestDb;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// The transfer client checks the target host again and pins the request to the checked
+    /// addresses: before, it was built for any URL, so a DNS change after `validateInstanceUrl`
+    /// sent the API token to whatever the name resolved to then.
+    #[tokio::test]
+    async fn the_transfer_client_only_reaches_checked_addresses() {
+        let tdb = TestDb::new("INSERT INTO instance_settings (id) VALUES (0);").await;
+        let db = &tdb.db;
+        for (url, message) in [
+            (
+                "https://127.0.0.2/api/v1/servers/import",
+                "Webhook URL resolved to an unsafe IP address.",
+            ),
+            (
+                "https://169.254.169.254/latest/meta-data",
+                "Webhook URL resolved to an unsafe IP address.",
+            ),
+            (
+                "https://10.0.0.1/api/v1/servers/import",
+                "Webhook URL resolved to an unsafe IP address.",
+            ),
+            // The HTTP client reads `\` as the end of the host and would connect to 127.0.0.2.
+            (
+                "https://127.0.0.2\\x.example.com/api",
+                "Webhook URL is invalid.",
+            ),
+        ] {
+            assert_eq!(
+                client(db, url, CHECK_TIMEOUT).await.err().as_deref(),
+                Some(message),
+                "{url}"
+            );
+        }
+        assert!(
+            client(db, "https://8.8.8.8/api/v1/servers/import", CHECK_TIMEOUT)
+                .await
+                .is_ok()
+        );
+
+        // An allowed internal target is reached at its checked address.
+        sqlx::query(
+            "UPDATE instance_settings SET webhook_allowed_internal_hosts = '[\"localhost\"]', \
+             webhook_allow_localhost = true WHERE id = 0",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        let url = format!("http://localhost:{port}/api/v1/servers/import/check");
+        let response = client(db, &url, CHECK_TIMEOUT)
+            .await
+            .unwrap()
+            .get(&url)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        server.await.unwrap();
+        tdb.drop_db().await;
     }
 }

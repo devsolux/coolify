@@ -217,14 +217,15 @@ impl Jobs {
             key.push_str(&new_public_id());
         }
         key.truncate(PREFIX.len() + 48);
-        // Queue the delete first, so a partial upload is removed as well.
+        // Queue the delete first, so a partial upload is removed as well. It goes to the
+        // addresses the instance allows for this storage, as the upload's checks do.
         let (delete_row, delete_key) = (storage.clone(), key.clone());
         let jobs = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(OBJECT_TTL).await;
-            if let Some(enc) = jobs.0.encrypter.as_ref()
-                && let Ok(s3) = S3Target::from_row(enc, &delete_row)
-                && let Err(e) = s3.delete_objects(&[delete_key]).await
+            if let Err(e) = jobs
+                .delete_backups_from_storage(&delete_row, &[delete_key])
+                .await
             {
                 tracing::warn!(error = %e, "file download object cleanup failed");
             }

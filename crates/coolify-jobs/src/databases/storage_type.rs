@@ -423,7 +423,14 @@ pub fn endpoint_has_path(endpoint: &str) -> bool {
 }
 
 /// `S3Storage::curlConfigValue()`: `addcslashes($value, '"\\')` in double quotes.
-pub fn curl_config_value(value: &str) -> String {
+///
+/// A curl config has one option per line, so a line break in a value would start a new option
+/// (`output = ...`, `upload-file = ...`). A value with a control character is refused, not
+/// escaped: upstream escapes only `"` and `\`.
+pub fn curl_config_value(value: &str) -> Result<String, String> {
+    if has_control_characters(value) {
+        return Err("A curl option must not contain control characters.".to_owned());
+    }
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for c in value.chars() {
@@ -433,25 +440,25 @@ pub fn curl_config_value(value: &str) -> String {
         out.push(c);
     }
     out.push('"');
-    out
+    Ok(out)
 }
 
 /// The `upload-file` options of `S3Storage::prepareCurlUpload()`. An S3 error is an XML body;
 /// curl writes it to stderr, so it becomes the error message of the backup.
-pub fn curl_upload_options(local_path: &str) -> Vec<String> {
-    vec![
-        format!("upload-file = {}", curl_config_value(local_path)),
+pub fn curl_upload_options(local_path: &str) -> Result<Vec<String>, String> {
+    Ok(vec![
+        format!("upload-file = {}", curl_config_value(local_path)?),
         "fail-with-body".to_owned(),
         "output = \"/dev/stderr\"".to_owned(),
-    ]
+    ])
 }
 
 /// The options of `S3Storage::prepareCurlDownload()`.
-pub fn curl_download_options(local_path: &str) -> Vec<String> {
-    vec![
-        format!("output = {}", curl_config_value(local_path)),
+pub fn curl_download_options(local_path: &str) -> Result<Vec<String>, String> {
+    Ok(vec![
+        format!("output = {}", curl_config_value(local_path)?),
         "fail".to_owned(),
-    ]
+    ])
 }
 
 /// The curl config of `S3Storage::prepareCurlTransfer()`. It holds the presigned URL, so the URL is
@@ -463,9 +470,9 @@ pub fn curl_transfer_config(
     options: &[String],
     resolve_entries: &[String],
     skip_tls_verification: bool,
-) -> String {
+) -> Result<String, String> {
     let mut lines = vec![
-        format!("url = {}", curl_config_value(url)),
+        format!("url = {}", curl_config_value(url)?),
         "silent".to_owned(),
         "show-error".to_owned(),
     ];
@@ -486,13 +493,13 @@ pub fn curl_transfer_config(
             .join(",");
         lines.push(format!(
             "resolve = {}",
-            curl_config_value(&format!("{host_port}:{ips}"))
+            curl_config_value(&format!("{host_port}:{ips}"))?
         ));
     }
     if skip_tls_verification {
         lines.push("insecure".to_owned());
     }
-    lines.join("\n") + "\n"
+    Ok(lines.join("\n") + "\n")
 }
 
 /// The command that writes `content` to `path` in a container. Upstream pipes the content into the
@@ -799,13 +806,14 @@ mod tests {
     fn curl_configs_hold_the_url_and_the_pins() {
         let config = curl_transfer_config(
             "https://h.example/storage/v1/s3/b/k?X-Amz-Signature=a\"b",
-            &curl_upload_options("/data/a \"b\".gz"),
+            &curl_upload_options("/data/a \"b\".gz").unwrap(),
             &[
                 "h.example:443=203.0.113.7".to_owned(),
                 "h.example:443=2001:db8::1".to_owned(),
             ],
             true,
-        );
+        )
+        .unwrap();
         assert_eq!(
             config,
             "url = \"https://h.example/storage/v1/s3/b/k?X-Amz-Signature=a\\\"b\"\nsilent\nshow-error\nupload-file = \"/data/a \\\"b\\\".gz\"\nfail-with-body\noutput = \"/dev/stderr\"\nresolve = \"h.example:443:203.0.113.7,[2001:db8::1]\"\ninsecure\n"
@@ -813,10 +821,11 @@ mod tests {
         assert_eq!(
             curl_transfer_config(
                 "https://h/k",
-                &curl_download_options("/tmp/restore"),
+                &curl_download_options("/tmp/restore").unwrap(),
                 &[],
                 false
-            ),
+            )
+            .unwrap(),
             "url = \"https://h/k\"\nsilent\nshow-error\noutput = \"/tmp/restore\"\nfail\n"
         );
         assert_eq!(
@@ -828,6 +837,44 @@ mod tests {
         assert_eq!(
             write,
             "echo 'dXJsID0gInUiCg==' | base64 -d | docker exec -i 'backup-of-x' sh -c 'umask 077 && cat > /tmp/s3-transfer.curl'"
+        );
+    }
+
+    /// A line break in a value would start a new option of the config (`output`, `upload-file`),
+    /// so a value with a control character is refused.
+    #[test]
+    fn curl_config_values_with_control_characters_are_refused() {
+        assert_eq!(
+            curl_config_value(r#"a "b" \c"#).unwrap(),
+            r#""a \"b\" \\c""#
+        );
+        for injected in [
+            "/tmp/a\noutput = \"/etc/cron.d/x\"",
+            "/tmp/a\rupload-file = \"/etc/shadow\"",
+            "DELE a\r\nquote = \"RMD /\"",
+            "a\0b",
+            "a\tb",
+            "a\u{7f}b",
+        ] {
+            assert_eq!(
+                curl_config_value(injected),
+                Err("A curl option must not contain control characters.".to_owned()),
+                "{injected:?}"
+            );
+        }
+        assert!(curl_upload_options("/tmp/a\noutput = \"/x\"").is_err());
+        assert!(curl_download_options("/tmp/a\nupload-file = \"/x\"").is_err());
+        assert!(
+            curl_transfer_config("https://h/k\nupload-file = \"/x\"", &[], &[], false).is_err()
+        );
+        assert!(
+            curl_transfer_config(
+                "https://h/k",
+                &[],
+                &["h:443\noutput = \"/x\"=203.0.113.7".to_owned()],
+                false
+            )
+            .is_err()
         );
     }
 

@@ -2,7 +2,7 @@
 //! checks and deletes used by backups, signed with AWS SigV4, with path-style or
 //! virtual-hosted-style URLs; `SafeWebhookUrl` for the endpoint; `ValidS3BucketName`.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -289,6 +289,12 @@ struct ParsedUrl {
 }
 
 /// The parts of `parse_url` the rule reads, after `FILTER_VALIDATE_URL`.
+///
+/// The HTTP client parses URLs as WHATWG does, where `\` ends the host and numeric or
+/// percent-encoded hosts are rewritten. A URL whose host the client would read differently is
+/// not valid, so the host checked here is always the host a request connects to:
+/// `http://169.254.169.254\x.example.com` is refused, not checked as one name.
+/// `FILTER_VALIDATE_URL` refuses these hosts as well.
 fn parse_url(url: &str) -> Option<ParsedUrl> {
     let (scheme, rest) = url.split_once("://")?;
     if scheme.is_empty()
@@ -299,6 +305,9 @@ fn parse_url(url: &str) -> Option<ParsedUrl> {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.contains('\\') {
+        return None;
+    }
     let path = rest[authority.len()..]
         .split(['?', '#'])
         .next()
@@ -322,7 +331,7 @@ fn parse_url(url: &str) -> Option<ParsedUrl> {
     } else {
         (hostport.to_owned(), None)
     };
-    if host.is_empty() {
+    if host.is_empty() || !client_reads_host(url, &host) {
         return None;
     }
     let scheme = scheme.to_ascii_lowercase();
@@ -334,6 +343,34 @@ fn parse_url(url: &str) -> Option<ParsedUrl> {
         port,
         path,
     })
+}
+
+/// Whether the HTTP client (`reqwest::Url`, WHATWG parsing) reads `host` as the host of `url`:
+/// the same name (case aside) or the same IPv6 address. An IPv4 host must be written as the
+/// client writes it, so `2130706433` or `0x7f.1` (127.0.0.1 to the client) do not match.
+fn client_reads_host(url: &str, host: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let Some(client_host) = parsed.host_str() else {
+        return false;
+    };
+    let unbracket = |h: &str| {
+        h.strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .map(str::to_owned)
+    };
+    match (unbracket(client_host), unbracket(host)) {
+        (Some(a), Some(b)) => match (
+            a.parse::<std::net::Ipv6Addr>(),
+            b.parse::<std::net::Ipv6Addr>(),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        },
+        (None, None) => client_host.eq_ignore_ascii_case(host),
+        _ => false,
+    }
 }
 
 async fn resolve(host: &str, port: u16) -> Vec<IpAddr> {
@@ -871,20 +908,28 @@ impl S3Target {
         }
     }
 
-    fn client(&self) -> Result<reqwest::Client, String> {
-        reqwest::Client::builder()
+    /// The client of one request to `host`, pinned to its checked addresses `ips` (none for an IP
+    /// host), so a DNS change after the check cannot send the request to another address.
+    fn client(&self, host: &str, ips: &[IpAddr], port: u16) -> Result<reqwest::Client, String> {
+        let mut builder = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             // `httpClientOptions()`: `'verify' => ! $this->skip_tls_verification`.
-            .danger_accept_invalid_certs(self.skip_tls_verification)
-            .build()
-            .map_err(|e| e.to_string())
+            .danger_accept_invalid_certs(self.skip_tls_verification);
+        if !ips.is_empty() {
+            let addrs: Vec<SocketAddr> = ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect();
+            builder = builder.resolve_to_addrs(host, &addrs);
+        }
+        builder.build().map_err(|e| e.to_string())
     }
 
-    /// One request signed with SigV4.
+    /// One request signed with SigV4. The host of the request URL (`bucket.host` with
+    /// virtual-hosted-style URLs) is checked against `policy` and the request is pinned to its
+    /// checked addresses (`SafeWebhookUrl::httpClientOptions`).
     async fn request(
         &self,
+        policy: &UrlPolicy,
         method: reqwest::Method,
         key: &str,
         query: &[(&str, &str)],
@@ -940,8 +985,9 @@ impl S3Target {
                 format!("?{canonical_query}")
             }
         );
+        let (host, ips, port) = safe_url_pin(&url, policy).await?;
         let resp = self
-            .client()?
+            .client(&host, &ips, port)?
             .request(method, url)
             .header("x-amz-content-sha256", payload)
             .header("x-amz-date", amz_date)
@@ -1061,10 +1107,11 @@ impl S3Target {
         ))
     }
 
-    /// `$disk->files()`: `ListObjectsV2` on the bucket root.
-    pub async fn list_root(&self) -> Result<(), String> {
+    /// `$disk->files()`: `ListObjectsV2` on the bucket root, to an address `policy` allows.
+    pub async fn list_root(&self, policy: &UrlPolicy) -> Result<(), String> {
         let (status, body, _) = self
             .request(
+                policy,
                 reqwest::Method::GET,
                 "",
                 &[("list-type", "2"), ("prefix", ""), ("delimiter", "/")],
@@ -1093,9 +1140,11 @@ impl S3Target {
         }
     }
 
-    /// `$disk->exists($key)` and `$disk->size($key)`.
-    pub async fn object_size(&self, key: &str) -> Result<Option<u64>, String> {
-        let (status, _, length) = self.request(reqwest::Method::HEAD, key, &[]).await?;
+    /// `$disk->exists($key)` and `$disk->size($key)`, to an address `policy` allows.
+    pub async fn object_size(&self, policy: &UrlPolicy, key: &str) -> Result<Option<u64>, String> {
+        let (status, _, length) = self
+            .request(policy, reqwest::Method::HEAD, key, &[])
+            .await?;
         if status.is_success() {
             Ok(Some(length.unwrap_or(0)))
         } else if status.as_u16() == 404 {
@@ -1109,10 +1158,20 @@ impl S3Target {
     /// A storage that is not S3 never gets here: `deleteBackupsFromS3()` hands it to
     /// `deleteBackupsFromFileStorage()` ([`Jobs::delete_backups_from_storage`]). The request client
     /// skips the TLS check with `skip_tls_verification` (`'http' => ['verify' => ...]`).
-    pub async fn delete_objects(&self, filenames: &[String]) -> Result<(), String> {
+    /// The requests go to addresses `policy` allows.
+    pub async fn delete_objects_with(
+        &self,
+        policy: &UrlPolicy,
+        filenames: &[String],
+    ) -> Result<(), String> {
         for f in filenames {
             let (status, _, _) = self
-                .request(reqwest::Method::DELETE, f.trim_start_matches('/'), &[])
+                .request(
+                    policy,
+                    reqwest::Method::DELETE,
+                    f.trim_start_matches('/'),
+                    &[],
+                )
                 .await
                 .map_err(|_| "One or more S3 backup files could not be deleted.".to_owned())?;
             if !status.is_success() {
@@ -1277,7 +1336,12 @@ impl Jobs {
             s3,
             container,
             &url,
-            &st::curl_upload_options(local_path),
+            &st::curl_upload_options(local_path).map_err(|message| {
+                coolify_remote::RemoteError {
+                    message,
+                    code: None,
+                }
+            })?,
         )
         .await
     }
@@ -1304,7 +1368,12 @@ impl Jobs {
             s3,
             container,
             &url,
-            &st::curl_download_options(local_path),
+            &st::curl_download_options(local_path).map_err(|message| {
+                coolify_remote::RemoteError {
+                    message,
+                    code: None,
+                }
+            })?,
         )
         .await
     }
@@ -1323,7 +1392,11 @@ impl Jobs {
     ) -> Result<String, coolify_remote::RemoteError> {
         use super::storage_type as st;
         let entries = minio_resolve_options(&s3.endpoint).await;
-        let config = st::curl_transfer_config(url, options, &entries, s3.skip_tls_verification);
+        let config = st::curl_transfer_config(url, options, &entries, s3.skip_tls_verification)
+            .map_err(|message| coolify_remote::RemoteError {
+                message,
+                code: None,
+            })?;
         let write =
             st::write_in_container_command(container, st::CURL_TRANSFER_CONFIG_PATH, &config);
         self.remote()
@@ -1346,14 +1419,9 @@ impl Jobs {
             .encrypter
             .as_ref()
             .ok_or("No application encryption key has been specified.")?;
-        let mut policy = UrlPolicy::load(&self.0.db).await;
-        let endpoint = parts::str_of(row, "endpoint").unwrap_or_default();
         // `trustedInternalHosts()`: the bundled MinIO is not a user-supplied destination.
-        if parts::str_of(row, "uuid") == Some("minio")
-            && parse_url(endpoint).is_some_and(|u| u.host == "coolify-minio")
-        {
-            policy.allowed.push("coolify-minio".to_owned());
-        }
+        let policy = self.storage_url_policy(row).await;
+        let endpoint = parts::str_of(row, "endpoint").unwrap_or_default();
         let bucket = parts::str_of(row, "bucket").unwrap_or_default();
         let mut result: Result<(), String> = Ok(());
         if endpoint.is_empty() {
@@ -1379,10 +1447,12 @@ impl Jobs {
             result = match S3Target::from_row(enc, row) {
                 Ok(mut target) => {
                     target.path_style = *path_style;
-                    match target.list_root().await {
+                    // Each attempt checks and pins the host it requests: with virtual-hosted-style
+                    // URLs, that is `bucket.host`, not the host of the endpoint checked above.
+                    match target.list_root(&policy).await {
                         Err(e) if target.path_style && is_path_style_rejection(&e) => {
                             target.path_style = false;
-                            match target.list_root().await {
+                            match target.list_root(&policy).await {
                                 Ok(()) => {
                                     *path_style = false;
                                     Ok(())
@@ -1458,6 +1528,157 @@ mod tests {
         let u = parse_url("http://minio:9000/x").unwrap();
         assert_eq!((u.host.as_str(), u.port), ("minio", 9000));
         assert!(parse_url("nope").is_none());
+    }
+
+    /// The HTTP client ends the host at `\` and rewrites numeric and percent-encoded hosts, so
+    /// such a URL would be checked as one host and connect to another: it is not a valid URL.
+    #[tokio::test]
+    async fn hosts_the_http_client_reads_differently_are_invalid() {
+        let policy = UrlPolicy::default();
+        for url in [
+            "http://169.254.169.254\\x.example.com",
+            "http://169.254.169.254\\x.example.com/latest/meta-data",
+            "http://example.com\\@169.254.169.254/",
+            "http://\\169.254.169.254/",
+            "http://2130706433/",
+            "http://0x7f.1/",
+            "http://127.1/",
+            "http://8.8.8/",
+            "http://%31%32%37.0.0.1/",
+            "http://exa%6dple.com/",
+            "sftp://backup\\x.example.com/srv",
+        ] {
+            assert!(parse_url(url).is_none(), "{url}");
+            assert_eq!(
+                endpoint_error(url, "endpoint", &policy, "http://c").await,
+                Some("The endpoint must be a valid URL.".to_owned()),
+                "{url}"
+            );
+            assert_eq!(
+                safe_url_pin(url, &policy).await,
+                Err("Webhook URL is invalid.".to_owned()),
+                "{url}"
+            );
+        }
+        // Hosts that the client reads as written are unchanged.
+        for (url, host) in [
+            ("http://MinIO:9000", "MinIO"),
+            (
+                "https://project.supabase.co/storage/v1/s3/",
+                "project.supabase.co",
+            ),
+            ("http://[::1]:9000", "[::1]"),
+            ("http://[0:0:0:0:0:0:0:1]:9000", "[0:0:0:0:0:0:0:1]"),
+            ("http://user:p%40ss@8.8.8.8/x?y#z", "8.8.8.8"),
+            ("http://my_minio:9000", "my_minio"),
+            ("http://s3.example.com.", "s3.example.com."),
+            ("sftp://backup.example.com:2222/srv", "backup.example.com"),
+            ("ftps://Backup.Example.com", "Backup.Example.com"),
+            ("sftp://[2001:db8::1]/srv", "[2001:db8::1]"),
+        ] {
+            assert_eq!(
+                parse_url(url).map(|u| u.host),
+                Some(host.to_owned()),
+                "{url}"
+            );
+        }
+        assert_eq!(
+            endpoint_error("http://s3.example.com.", "endpoint", &policy, "http://c").await,
+            Some("The endpoint host must not end with a trailing dot.".to_owned())
+        );
+    }
+
+    /// A local HTTP server that answers every request with `status` and an empty body, and
+    /// counts the connections it accepts.
+    async fn serve(status: &'static str) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = connections.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = [0u8; 8192];
+                let _ = socket.read(&mut buf).await;
+                let response =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        (port, connections)
+    }
+
+    fn local_target(port: u16) -> S3Target {
+        S3Target {
+            endpoint: format!("http://localhost:{port}"),
+            bucket: "backups".into(),
+            region: "us-east-1".into(),
+            key: "k".into(),
+            secret: "s".into(),
+            path_style: true,
+            skip_tls_verification: false,
+        }
+    }
+
+    /// With virtual-hosted-style URLs the request goes to `bucket.host`, another host than the
+    /// endpoint: it is checked itself, so an allowed endpoint does not open its subdomains.
+    #[tokio::test]
+    async fn virtual_hosted_requests_check_the_bucket_host() {
+        let (port, connections) = serve("200 OK").await;
+        let policy = UrlPolicy {
+            allowed: vec!["localhost".into()],
+            allow_localhost: true,
+            allow_private: false,
+        };
+        let mut target = local_target(port);
+        assert_eq!(target.list_root(&policy).await, Ok(()));
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
+        target.path_style = false;
+        let error = target.list_root(&policy).await.unwrap_err();
+        assert!(
+            error == "Webhook URL resolved to an unsafe IP address."
+                || error == "Webhook URL host could not be resolved.",
+            "{error}"
+        );
+        assert!(target.object_size(&policy, "a.dmp").await.is_err());
+        assert!(
+            target
+                .delete_objects_with(&policy, &["a.dmp".to_owned()])
+                .await
+                .is_err()
+        );
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The endpoint host itself is refused when the policy does not allow it.
+        target.path_style = true;
+        assert_eq!(
+            target.list_root(&UrlPolicy::default()).await,
+            Err("Webhook URL resolved to an unsafe IP address.".to_owned())
+        );
+        assert_eq!(
+            target
+                .delete_objects_with(&UrlPolicy::default(), &["a.dmp".to_owned()])
+                .await,
+            Err("One or more S3 backup files could not be deleted.".to_owned())
+        );
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// The client of a request connects to the checked addresses, never to what the host
+    /// resolves to later: a `.invalid` name never resolves, so only the pin reaches the server.
+    #[tokio::test]
+    async fn requests_connect_to_the_pinned_addresses() {
+        let (port, connections) = serve("204 No Content").await;
+        let target = local_target(port);
+        let response = target
+            .client("s3.invalid", &["127.0.0.1".parse().unwrap()], port)
+            .unwrap()
+            .get(format!("http://s3.invalid:{port}/backups/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 204);
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

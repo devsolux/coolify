@@ -179,9 +179,14 @@ fn ftps_url(storage: &FileStorage, path: &str, directory: bool) -> Result<String
 
 /// The curl config of one request of `FtpsFilesystemAdapter::request()`. curl reads it from its
 /// standard input, so the password is not an argument of the process.
-fn ftps_config(storage: &FileStorage, url: &str, options: &[String], transfer: bool) -> String {
+fn ftps_config(
+    storage: &FileStorage,
+    url: &str,
+    options: &[String],
+    transfer: bool,
+) -> Result<String, String> {
     let mut lines = vec![
-        format!("url = {}", st::curl_config_value(url)),
+        format!("url = {}", st::curl_config_value(url)?),
         "ssl-reqd".to_owned(),
         "proto = \"=ftp\"".to_owned(),
         format!("connect-timeout = {}", CONNECTION_TIMEOUT.as_secs()),
@@ -202,10 +207,10 @@ fn ftps_config(storage: &FileStorage, url: &str, options: &[String], transfer: b
             bracketed(&storage.host),
             storage.port,
             bracketed(&storage.address)
-        ))
+        ))?
     ));
     lines.extend(options.iter().cloned());
-    lines.join("\n") + "\n"
+    Ok(lines.join("\n") + "\n")
 }
 
 /// `curl_error()` from what the curl tool prints: `curl: (67) Access denied: 530`.
@@ -732,7 +737,7 @@ impl Disk {
     ) -> Result<String, FtpsRequestFailed> {
         let fail = |message: String| FtpsRequestFailed { code: -1, message };
         let url = ftps_url(&self.storage, path, directory).map_err(fail)?;
-        let config = ftps_config(&self.storage, &url, options, false);
+        let config = ftps_config(&self.storage, &url, options, false).map_err(fail)?;
         let mut child = curl_command()
             .spawn()
             .map_err(|e| fail(format!("Failed to start curl: {e}")))?;
@@ -855,17 +860,12 @@ impl Disk {
             }
             BackupStorageType::Ftps => {
                 let full = ftps_full_path(&self.storage.base_path, path)?;
-                self.ftps(
-                    "",
-                    true,
-                    &[
-                        "head".to_owned(),
-                        format!("quote = {}", st::curl_config_value(&format!("DELE {full}"))),
-                    ],
-                )
-                .await
-                .map(|_| ())
-                .map_err(|e| format!("Unable to delete file located at: {path}. {e}"))
+                let quote = st::curl_config_value(&format!("DELE {full}"))
+                    .map_err(|e| format!("Unable to delete file located at: {path}. {e}"))?;
+                self.ftps("", true, &["head".to_owned(), format!("quote = {quote}")])
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("Unable to delete file located at: {path}. {e}"))
             }
             BackupStorageType::Webdav => {
                 let response = self.webdav("DELETE", path, false, None).await;
@@ -959,15 +959,15 @@ impl Disk {
         tokio::fs::write(&local, contents)
             .await
             .map_err(|e| fail(format!("Failed to write the upload: {e}")))?;
-        let options = [
-            format!(
-                "upload-file = {}",
-                st::curl_config_value(&local.to_string_lossy())
-            ),
-            "ftp-create-dirs".to_owned(),
-        ];
-        let config = ftps_config(&self.storage, &url, &options, true);
         let result = async {
+            let options = [
+                format!(
+                    "upload-file = {}",
+                    st::curl_config_value(&local.to_string_lossy()).map_err(fail)?
+                ),
+                "ftp-create-dirs".to_owned(),
+            ];
+            let config = ftps_config(&self.storage, &url, &options, true).map_err(fail)?;
             let mut child = curl_command()
                 .spawn()
                 .map_err(|e| fail(format!("Failed to start curl: {e}")))?;
@@ -1026,15 +1026,9 @@ impl Disk {
             }
             BackupStorageType::Ftps => {
                 let full = ftps_full_path(&self.storage.base_path, path)?;
+                let quote = st::curl_config_value(&format!("RMD {full}"))?;
                 Ok(self
-                    .ftps(
-                        "",
-                        true,
-                        &[
-                            "head".to_owned(),
-                            format!("quote = {}", st::curl_config_value(&format!("RMD {full}"))),
-                        ],
-                    )
+                    .ftps("", true, &["head".to_owned(), format!("quote = {quote}")])
                     .await
                     .is_ok())
             }
@@ -1067,7 +1061,7 @@ impl Disk {
             }
             BackupStorageType::Ftps => {
                 let url = ftps_url(&self.storage, &path, false).map_err(unreadable)?;
-                let config = ftps_config(&self.storage, &url, &[], true);
+                let config = ftps_config(&self.storage, &url, &[], true).map_err(unreadable)?;
                 let mut child = curl_command()
                     .spawn()
                     .map_err(|e| unreadable(format!("Failed to start curl: {e}")))?;
@@ -1376,8 +1370,9 @@ impl Jobs {
                 .encrypter
                 .as_ref()
                 .ok_or("No application encryption key has been specified.")?;
+            let policy = self.storage_url_policy(row).await;
             return s3::S3Target::from_row(enc, row)?
-                .delete_objects(filenames)
+                .delete_objects_with(&policy, filenames)
                 .await;
         }
         let kind = BackupStorageType::of(row);
@@ -1443,7 +1438,10 @@ impl Jobs {
                 .encrypter
                 .as_ref()
                 .ok_or("No application encryption key has been specified.")?;
-            return s3::S3Target::from_row(enc, row)?.object_size(key).await;
+            let policy = self.storage_url_policy(row).await;
+            return s3::S3Target::from_row(enc, row)?
+                .object_size(&policy, key)
+                .await;
         }
         let mut disk = self.file_storage(row).await?.disk()?;
         match disk.entry(self, key).await? {
@@ -1542,12 +1540,13 @@ mod tests {
             "ftp://u:p@ftp.example.com:2121/",
             &["list-only".to_owned()],
             false,
-        );
+        )
+        .unwrap();
         assert_eq!(
             config,
             "url = \"ftp://u:p@ftp.example.com:2121/\"\nssl-reqd\nproto = \"=ftp\"\nconnect-timeout = 15\nftp-skip-pasv-ip\nsilent\nshow-error\nmax-time = 30\nresolve = \"ftp.example.com:2121:203.0.113.7\"\nlist-only\n"
         );
-        let transfer = ftps_config(&s, "ftp://h/a", &[], true);
+        let transfer = ftps_config(&s, "ftp://h/a", &[], true).unwrap();
         assert!(transfer.contains("speed-limit = 1\nspeed-time = 60\n"));
         assert!(!transfer.contains("max-time"));
     }

@@ -80,7 +80,7 @@ coolify-rs implements this format in `crates/coolify-compat/src/encrypter.rs`:
 | Token theft from DB | Medium | Only sha256 stored; constant-time comparison (implemented) |
 | Secret exposure in logs | High | Secret-bearing types redact `Debug`; tracing never logs bearer tokens or request bodies (implemented for tokens/keys) |
 | Command injection via deployment inputs | High | argv-only `ssh` spawning and quoted remote scripts (implemented for server validation, section 7); deployment inputs planned |
-| SSRF via webhook/S3/git URLs | High | Port `SafeWebhookUrl` semantics incl. DNS pinning (planned) |
+| SSRF via webhook/S3/git URLs | High | `SafeWebhookUrl` and `SafeExternalUrl` semantics: every A/AAAA record checked, DNS pinned for the request (`resolve_to_addrs`), redirects not followed or kept same-origin, hosts the HTTP client would read differently refused; notifications, providers, secret managers, git sources, backup storages (S3 bucket hosts included), server transfer and plugin egress (implemented). Git clones run on managed servers |
 | Malicious Git repos / Dockerfiles | High | Builds happen on managed servers, never in the control plane (design rule) |
 | SSH MITM | Medium | TOFU host-key pinning per server (implemented; section 7, ADR 0009) |
 | Resource exhaustion | Medium | Request body limit (2 MiB), timeouts, DB pool limits (implemented); rate limiting (planned) |

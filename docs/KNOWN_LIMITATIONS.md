@@ -289,6 +289,21 @@ These differences are deliberate.
 - **Release notes** in "What's new" show HTML written in their Markdown as text, and links whose target has a scheme
   other than `http`, `https` or `mailto` point to `#`. Upstream renders that HTML: the notes include contributors'
   pull request titles, and the page shows the result as markup.
+- **Endpoint hosts the HTTP client reads differently.** A backup storage endpoint (S3, SFTP, FTPS, WebDAV), a
+  notification or provider URL, and the target of a server transfer are refused when the host holds `\`, or when the
+  HTTP client (WHATWG URL parsing) would connect to another host than the one checked: an IPv4 address in a short,
+  octal, hexadecimal or whole-number form (`127.1`, `0x7f.1`, `2130706433`) or a percent-encoded name. Storages answer
+  "The endpoint must be a valid URL.", the others "Webhook URL is invalid.". `FILTER_VALIDATE_URL` refuses most of these
+  for `http` and `https`; upstream accepts them for the other schemes.
+- **S3 bucket hosts.** With virtual-hosted-style URLs (path-style off), each request checks and pins the bucket host
+  (`<bucket>.<endpoint host>`) as well as the endpoint, so an allowed internal endpoint does not open its subdomains.
+  An internal S3 storage then needs path-style URLs, or its bucket host in the allowed internal targets.
+- **Curl configuration values** of SFTP, FTPS and WebDAV storages (user names, passwords, paths) with control
+  characters are refused with "A curl option must not contain control characters.": curl's configuration syntax reads
+  a new line as a new option.
+- **Server transfer requests** check the target host again on each request and connect to the checked addresses only,
+  so a DNS change after the first check cannot send the API token elsewhere. A local development target (`APP_ENV`
+  local, `localhost`) is not checked, as upstream.
 
 ## Minor
 
