@@ -196,7 +196,9 @@ in `/data/managed-mysql/projects/<name>/`, `/data/managed-postgresql/projects/<n
 
 - **Names** have 2 to 24 lower-case letters, digits and dashes, start with a letter, and are not reserved.
 - **Tenant prefix** (MySQL, optional): the project may also create databases whose names start with the prefix,
-  for example `shop_t_acme`, one per tenant. A prefix may not cover another project's database or an existing one.
+  for example `shop_t_acme`, one per tenant. A prefix may not cover another project's database or an existing one,
+  nor a system schema: `performance_` and `information_` are refused, since the project's rights on its prefix would
+  reach `performance_schema` or `information_schema`.
 - **PostgreSQL options**: extensions from a fixed list (created in the project's database; the role cannot add
   others), and a connection limit, at most what the server takes in all. The project's role owns its database and may
   create roles of its own, which can reach the project's database only.

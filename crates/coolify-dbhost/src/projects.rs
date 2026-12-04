@@ -87,6 +87,33 @@ pub fn valid_prefix(p: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
+/// MySQL's own schemas and the agent's `managed` schema: no project's rights may reach them.
+pub const MYSQL_SYSTEM_SCHEMAS: &[&str] = &[
+    "information_schema",
+    "performance_schema",
+    "sys",
+    "mysql",
+    "managed",
+];
+
+/// The system schema a tenant prefix would reach, if any. A prefix's rights are granted on `PREFIX%`, which covers
+/// every database whose name starts with the prefix: `performance_` would give the project's accounts the statement
+/// history of every session. Compared without case, so that no setting of `lower_case_table_names` matters.
+pub fn reserved_prefix(prefix: &str) -> Option<&'static str> {
+    if prefix.is_empty() {
+        return None;
+    }
+    let p = prefix.to_ascii_lowercase();
+    MYSQL_SYSTEM_SCHEMAS
+        .iter()
+        .copied()
+        .find(|schema| schema.starts_with(&p))
+}
+
+fn reserved_prefix_message(prefix: &str, schema: &str) -> String {
+    format!("the prefix {prefix} would cover the system schema {schema}; choose another prefix")
+}
+
 /// A project's password: 48 hex characters, as `gen_hex 24` makes it.
 pub fn valid_password(p: &str) -> bool {
     p.len() == 48
@@ -182,6 +209,9 @@ impl MysqlProject {
         }
         if !valid_prefix(prefix) {
             return Err("a prefix has lower-case letters, digits and underscores and ends with an underscore".into());
+        }
+        if let Some(schema) = reserved_prefix(prefix) {
+            return Err(reserved_prefix_message(prefix, schema));
         }
         Ok(Self {
             name: name.to_owned(),
@@ -412,6 +442,9 @@ pub fn mysql_conflicts(
     projects: &[MysqlProject],
     databases: &[String],
 ) -> Result<(), String> {
+    if let Some(schema) = reserved_prefix(prefix) {
+        return Err(reserved_prefix_message(prefix, schema));
+    }
     if !prefix.is_empty() && prefix_covers(prefix, database) {
         return Err(format!(
             "the prefix {prefix} would cover the project's own central database {database}"
@@ -545,6 +578,11 @@ pub fn propose(
         problems.push(problem("prefix", "Tenant databases are only for MySQL."));
     } else if !o.prefix.is_empty() && !valid_prefix(&o.prefix) {
         problems.push(problem("prefix", "A prefix has lower-case letters, digits and underscores, and ends with an underscore, for example shop_."));
+    } else if let Some(schema) = reserved_prefix(&o.prefix) {
+        problems.push(problem(
+            "prefix",
+            sentence(&reserved_prefix_message(&o.prefix, schema)),
+        ));
     }
     if !o.extensions.is_empty() && !has(Engine::Postgresql) {
         problems.push(problem("extensions", "Extensions are only for PostgreSQL."));
@@ -933,6 +971,53 @@ mod tests {
             mysql_conflicts("x1", "old_", &[], &existing)
                 .unwrap_err()
                 .contains("existing database old_1")
+        );
+    }
+
+    #[test]
+    fn no_tenant_prefix_reaches_a_system_schema() {
+        // `GRANT … ON performance\_%.*` would cover performance_schema, and `information\_%` information_schema.
+        for prefix in ["performance_", "information_"] {
+            assert!(valid_prefix(prefix), "{prefix} is well formed");
+            let err = MysqlProject::new("shop", prefix).unwrap_err();
+            assert!(err.contains("would cover the system schema"), "{err}");
+            assert!(
+                mysql_conflicts("shop", prefix, &[], &[])
+                    .unwrap_err()
+                    .contains("system schema"),
+                "{prefix}"
+            );
+        }
+        assert_eq!(reserved_prefix("performance_"), Some("performance_schema"));
+        assert_eq!(reserved_prefix("PERFORMANCE_"), Some("performance_schema"));
+        assert_eq!(reserved_prefix("information_"), Some("information_schema"));
+        // sys, mysql and managed have no underscore, so no prefix (which ends with one) reaches them; a prefix that
+        // goes on past where a schema's name differs reaches none either.
+        for prefix in [
+            "sys_",
+            "mysql_",
+            "managed_",
+            "shop_t_",
+            "inform_x_",
+            "performance_x_",
+        ] {
+            assert_eq!(reserved_prefix(prefix), None, "{prefix}");
+            assert!(MysqlProject::new("shop", prefix).is_ok(), "{prefix}");
+        }
+        // No prefix is a single database, never a reserved one.
+        assert_eq!(reserved_prefix(""), None);
+        assert!(mysql_conflicts("shop", "", &[], &[]).is_ok());
+        // As you type, at the prefix field.
+        let o = Options {
+            prefix: "performance_".into(),
+            ..Options::default()
+        };
+        let e = propose("shop", &[Engine::Mysql], &o, &[Engine::Mysql], 256).unwrap_err();
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0].field, "prefix");
+        assert_eq!(
+            e[0].message,
+            "The prefix performance_ would cover the system schema performance_schema; choose another prefix."
         );
     }
 
