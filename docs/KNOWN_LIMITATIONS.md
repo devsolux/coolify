@@ -281,6 +281,8 @@ These differences are deliberate.
 - **RSA keys shorter than 1024 bits** are refused when loaded (rsa 0.10): private keys, GitHub App keys, and the RS256
   keys of passkeys and OpenID Connect providers. phpseclib loads them. OpenSSH 9.1 and newer refuse them by default
   (`RequiredRSASize`), so such a key could not log in to a current server anyway.
+- **Private keys longer than 16 KiB** are refused without being parsed; phpseclib has no limit. An OpenSSH or PEM key of
+  any size a server accepts (RSA 16384 bits included) is far shorter.
 - **Password rehashing.** Passwords are hashed at `BCRYPT_ROUNDS`, as upstream does, but a login does not rehash a
   password stored at another cost (Laravel's `rehash_on_login`). The hash is replaced when the password changes.
 - **YAML aliases** (Compose files, proxy configurations, cloud-init scripts and the other YAML coolify-rs parses) may

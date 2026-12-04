@@ -77,9 +77,17 @@ pub fn ed25519_public_key(seed: &[u8; 32]) -> [u8; 32] {
         .to_bytes()
 }
 
+/// The longest private key text that is parsed. An RSA key of 16384 bits takes about 12.5 KB in PEM and a little
+/// more in OpenSSH's format; a longer text would make the parser multiply numbers of millions of bits for every
+/// pasted key, which phpseclib allows but one process serving every team cannot.
+pub const MAX_KEY_TEXT: usize = 16 * 1024;
+
 /// The public key data of an unencrypted private key in a supported format.
 fn key_data(private_key: &str) -> Option<KeyData> {
     let key = private_key.trim();
+    if key.len() > MAX_KEY_TEXT {
+        return None;
+    }
     if key.contains("BEGIN OPENSSH PRIVATE KEY") {
         let parsed = PrivateKey::from_openssh(key).ok()?;
         if parsed.is_encrypted() {
@@ -224,6 +232,21 @@ mod tests {
             format_private_key("  -----BEGIN X-----\nabc\n-----END X-----\n\n"),
             "-----BEGIN X-----\nabc\n-----END X-----\n"
         );
+    }
+
+    /// A pasted key longer than any real one is refused before it is parsed, so it cannot keep a worker busy.
+    #[test]
+    fn an_oversized_key_is_refused_without_parsing() {
+        let body = "A".repeat(MAX_KEY_TEXT);
+        let pem =
+            format!("-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----\n");
+        let started = std::time::Instant::now();
+        assert!(validation_error(&pem, true).is_some());
+        assert!(inspect(&pem).is_none());
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        // A real 4096-bit key is far below the limit.
+        let rsa = generate(KeyKind::Rsa).expect("generate");
+        assert!(rsa.len() < MAX_KEY_TEXT / 3);
     }
 
     // `PrivateKey::validationError()` (upstream tests/Unit/PrivateKeyValidationTest).
