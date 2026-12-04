@@ -127,6 +127,10 @@ Logging (`coolify_rs_plugin::log`) is always available.
 - **Limited view of the caller.** A route never sees the caller's API token or cookies.
 - **Restricted responses.**
   - A route's response can set only `content-type`, `cache-control`, `etag` and `last-modified`.
+  - Responses carry `Vary: Cookie, Authorization`, and `Cache-Control: private, no-store` unless the plugin's
+    own `cache-control` already has a bare `private` or `no-store` and neither `public` nor `s-maxage`. An
+    answer belongs to one team, so no shared cache or CDN may keep it. To let the browser revalidate with
+    `etag`, send `private, no-cache`.
   - JSON, plain text and CSV are served as they are. Any other content type becomes a download, so a
     plugin cannot serve pages that run in the browser.
 

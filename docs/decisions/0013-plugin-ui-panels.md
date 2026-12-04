@@ -32,6 +32,7 @@ What a hostile panel would try, and what stops it:
 | **Abusing the bridge**: floods, huge bodies, responses to other frames | At most 8 requests in flight per panel, bodies up to 64 KiB, answers up to 1 MiB, only `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Messages are only accepted when `event.source` is that panel's own frame window; answers are posted only to it. |
 | **CSRF against the bridge's endpoint** | `/ui/ext/...` is behind the session guard: state-changing methods need the session's `X-CSRF-Token`, which only the page holds. The panel never sees the token. |
 | **A plugin serving script on coolify-rs's origin** | Unchanged from ADR 0010: `/api/v1/ext` and `/ui/ext` serve HTML as a download with `nosniff` and a sandboxing CSP. Only the panel endpoint serves a plugin's HTML as a document, and only with the policy above. |
+| **A shared cache keeping a team's answer** (web cache deception): a CDN in front of coolify-rs storing a plugin's per-team response under a URL that names no team | `/api/v1/ext` and `/ui/ext` answers carry `Vary: Cookie, Authorization` and `Cache-Control: private, no-store`, unless the plugin's own value already has a bare `private` or `no-store` and no `public` or `s-maxage`. Panel documents are always `no-store`. |
 
 **Residual risk: navigation of the frame.** A sandboxed frame may still navigate *itself*, and browsers have
 no policy that stops it (`navigate-to` was never shipped). A panel could therefore send what it holds to

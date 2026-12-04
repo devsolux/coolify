@@ -690,7 +690,43 @@ pub(crate) fn served(r: coolify_plugins::Response) -> Response {
         header::HeaderName::from_static("cross-origin-resource-policy"),
         HeaderValue::from_static("same-origin"),
     );
+    // The answer belongs to the caller's team, on a URL that names neither: a shared cache (a CDN or proxy in
+    // front of coolify-rs) must never keep it for the next caller. The plugin's own `Cache-Control` stays
+    // only when it already keeps the response private.
+    if !keeps_private(headers.get(header::CACHE_CONTROL)) {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    headers.insert(
+        header::VARY,
+        HeaderValue::from_static("Cookie, Authorization"),
+    );
     out
+}
+
+/// Whether a `Cache-Control` value keeps a response out of shared caches: a bare `private` or `no-store`, and
+/// neither `public` nor `s-maxage`, which let a shared cache store it anyway. `private="field"` names fields
+/// to drop, so the rest may still be stored; `no-cache` only asks a cache to revalidate.
+fn keeps_private(value: Option<&HeaderValue>) -> bool {
+    let Some(value) = value.and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let mut private = false;
+    for directive in value.split(',') {
+        let directive = directive.trim().to_ascii_lowercase();
+        let (name, bare) = match directive.split_once('=') {
+            Some((name, _)) => (name.trim(), false),
+            None => (directive.as_str(), true),
+        };
+        match name {
+            "public" | "s-maxage" => return false,
+            "private" | "no-store" if bare => private = true,
+            _ => {}
+        }
+    }
+    private
 }
 
 #[cfg(test)]
@@ -746,5 +782,38 @@ mod tests {
 
         assert_eq!(served(response(101, &[])).status(), StatusCode::BAD_GATEWAY);
         assert_eq!(served(response(999, &[])).status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[test]
+    fn plugin_responses_stay_out_of_shared_caches() {
+        let cache = |value: Option<&str>| {
+            let headers: Vec<(&str, &str)> = value
+                .map(|v| vec![("content-type", "application/json"), ("Cache-Control", v)])
+                .unwrap_or_else(|| vec![("content-type", "application/json")]);
+            let r = served(response(200, &headers));
+            assert_eq!(r.headers()["vary"], "Cookie, Authorization");
+            r.headers()["cache-control"].to_str().unwrap().to_owned()
+        };
+        // None given, or one a shared cache may store: private and not stored.
+        for shared in [
+            None,
+            Some("public, max-age=3600"),
+            Some("max-age=60"),
+            Some("no-cache"),
+            Some("private, s-maxage=60"),
+            Some("private=\"set-cookie\", max-age=60"),
+            Some("no-store, public"),
+        ] {
+            assert_eq!(cache(shared), "private, no-store", "{shared:?}");
+        }
+        // The plugin's own value when it already keeps the response private.
+        for private in [
+            "private, max-age=60",
+            "no-store",
+            "Private, no-cache",
+            "no-store, no-cache",
+        ] {
+            assert_eq!(cache(Some(private)), private);
+        }
     }
 }
