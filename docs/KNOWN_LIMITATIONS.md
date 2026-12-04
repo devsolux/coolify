@@ -280,6 +280,11 @@ These differences are deliberate.
 - **RSA keys shorter than 1024 bits** are refused when loaded (rsa 0.10): private keys, GitHub App keys, and the RS256
   keys of passkeys and OpenID Connect providers. phpseclib loads them. OpenSSH 9.1 and newer refuse them by default
   (`RequiredRSASize`), so such a key could not log in to a current server anyway.
+- **YAML aliases** (Compose files, proxy configurations, cloud-init scripts and the other YAML coolify-rs parses) may
+  copy at most 16 MiB of data in one document. PHP shares an aliased value, so Symfony's limit on the number of
+  collection aliases is enough there; coolify-rs copies each alias, and a chain of anchors that each repeat the one
+  before ("billion laughs") would otherwise exhaust its memory. A larger document is refused with "Aliases would copy
+  more than 16 MiB of data.", where upstream parses it.
 
 ## Minor
 

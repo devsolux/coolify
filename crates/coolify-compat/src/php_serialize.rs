@@ -12,10 +12,10 @@ pub fn unserialize_string(input: &str) -> Option<String> {
     let len: usize = len.parse().ok()?;
     let rest = rest.strip_prefix('"')?;
     let bytes = rest.as_bytes();
-    if bytes.len() != len + 2 || &bytes[len..] != b"\";" {
+    if bytes.len() != len.checked_add(2)? || bytes.get(len..)? != b"\";" {
         return None;
     }
-    String::from_utf8(bytes[..len].to_vec()).ok()
+    String::from_utf8(bytes.get(..len)?.to_vec()).ok()
 }
 
 #[cfg(test)]
@@ -33,6 +33,15 @@ mod tests {
         assert_eq!(unserialize_string("s:3:\"✓\";").as_deref(), Some("✓"));
         // Embedded quotes are fine because the length is authoritative.
         assert_eq!(unserialize_string("s:3:\"a\"b\";").as_deref(), Some("a\"b"));
+    }
+
+    /// A length near `usize::MAX` must not overflow into a panic: anyone who stores such a value
+    /// would otherwise break every request that reads it.
+    #[test]
+    fn rejects_lengths_that_overflow() {
+        assert_eq!(unserialize_string("s:18446744073709551615:\"x"), None);
+        assert_eq!(unserialize_string("s:18446744073709551614:\""), None);
+        assert_eq!(unserialize_string(&format!("s:{}:\"\";", usize::MAX)), None);
     }
 
     #[test]

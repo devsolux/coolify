@@ -15,6 +15,42 @@ use crate::yaml::{Key, PhpValue, php_is_numeric};
 /// `Parser::DEFAULT_MAX_NESTING_LEVEL`.
 const MAX_NESTING_LEVEL: usize = 128;
 
+/// About how many bytes the copies made for aliases may take in one parse.
+///
+/// PHP shares an aliased array (copy on write), so `maxAliasesForCollections` alone bounds
+/// Symfony's memory. Here every alias is a copy, and a chain of anchors that each repeat the one
+/// before grows exponentially within that count ("billion laughs"), as does a long string
+/// repeated through scalar aliases, which Symfony does not count. A document that needs more than
+/// this is refused (docs/KNOWN_LIMITATIONS.md).
+const MAX_ALIAS_BYTES: usize = 16 * 1024 * 1024;
+
+/// About how many bytes a copy of `value` takes, counted only up to just past `limit`.
+fn copy_weight(value: &PhpValue, limit: usize) -> usize {
+    /// What a value costs besides its strings.
+    const VALUE: usize = 64;
+    let mut total = 0usize;
+    let mut pending = vec![value];
+    while let Some(v) = pending.pop() {
+        total = total.saturating_add(VALUE);
+        match v {
+            PhpValue::Str(s) => total = total.saturating_add(s.len()),
+            PhpValue::Array(items) => {
+                for (k, item) in items {
+                    if let Key::Str(s) = k {
+                        total = total.saturating_add(s.len());
+                    }
+                    pending.push(item);
+                }
+            }
+            PhpValue::Null | PhpValue::Bool(_) | PhpValue::Int(_) | PhpValue::Float(_) => {}
+        }
+        if total > limit {
+            break;
+        }
+    }
+    total
+}
+
 /// `Symfony\Component\Yaml\Exception\ParseException`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
@@ -81,6 +117,7 @@ pub fn parse(input: &str, max_aliases: usize) -> Result<PhpValue> {
         nesting: 0,
         alias_count: 0,
         max_aliases,
+        alias_bytes: 0,
         parsed_line_number: -1,
     };
     let mut parser = Parser::new();
@@ -94,6 +131,7 @@ pub fn parse_inline(value: &str) -> Result<PhpValue> {
         nesting: 0,
         alias_count: 0,
         max_aliases: 128,
+        alias_bytes: 0,
         parsed_line_number: -1,
     };
     inline_parse(&mut ctx, value)
@@ -106,6 +144,8 @@ struct Ctx {
     nesting: usize,
     alias_count: usize,
     max_aliases: usize,
+    /// The bytes the aliases resolved so far have copied ([`MAX_ALIAS_BYTES`]).
+    alias_bytes: usize,
     parsed_line_number: i64,
 }
 
@@ -129,8 +169,20 @@ impl Ctx {
         self.nesting = self.nesting.saturating_sub(1);
     }
 
-    /// `ParserState::countAlias()`.
+    /// `ParserState::countAlias()`, and the size of the copy an alias makes ([`MAX_ALIAS_BYTES`]).
     fn count_alias(&mut self, value: &PhpValue, line: i64, snippet: Option<&str>) -> Result<()> {
+        let left = MAX_ALIAS_BYTES.saturating_sub(self.alias_bytes);
+        self.alias_bytes = self.alias_bytes.saturating_add(copy_weight(value, left));
+        if self.alias_bytes > MAX_ALIAS_BYTES {
+            return Err(ParseError::new(
+                format!(
+                    "Aliases would copy more than {} MiB of data.",
+                    MAX_ALIAS_BYTES / (1024 * 1024)
+                ),
+                line,
+                snippet,
+            ));
+        }
         if !matches!(value, PhpValue::Array(_)) {
             return Ok(());
         }
@@ -2978,6 +3030,45 @@ mod tests {
                 PhpValue::Int(12),
             ]
         );
+    }
+
+    #[test]
+    fn alias_copies_are_bounded() {
+        // Each anchor repeats the one before three times: 3^30 values from 90 aliases.
+        let mut doc = String::from("a0: &a0 [x, x, x]\n");
+        for i in 1..=30 {
+            let p = i - 1;
+            doc.push_str(&format!("a{i}: &a{i} [*a{p}, *a{p}, *a{p}]\n"));
+        }
+        let e = parse(&doc, 256).expect_err("the copies exceed the limit");
+        assert!(
+            e.to_string()
+                .contains("Aliases would copy more than 16 MiB"),
+            "{e}"
+        );
+        let inline = format!("{{{}}}", doc.trim_end().replace('\n', ", "));
+        assert!(parse_inline(&inline).is_err());
+
+        // Scalar aliases are not collections for `maxAliasesForCollections`, but they copy too.
+        let doc = format!(
+            "s: &s {}\nl:\n{}",
+            "y".repeat(32 * 1024),
+            "  - *s\n".repeat(600)
+        );
+        let e = parse(&doc, 256).expect_err("the copies exceed the limit");
+        assert!(
+            e.to_string().contains("Aliases would copy more than"),
+            "{e}"
+        );
+
+        // Ordinary use of anchors stays far below it.
+        let mut doc = String::from(
+            "x-common: &common\n  restart: always\n  environment:\n    A: b\nservices:\n",
+        );
+        for i in 0..200 {
+            doc.push_str(&format!("  s{i}:\n    <<: *common\n    image: nginx\n"));
+        }
+        p(&doc);
     }
 
     #[test]

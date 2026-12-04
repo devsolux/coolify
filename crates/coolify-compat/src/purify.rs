@@ -218,7 +218,9 @@ pub fn validation_logs(html: &str) -> String {
             }
             continue;
         }
-        let next = rest[1..].find('<').map_or(rest.len(), |i| i + 1);
+        // The text up to the next `<` after the first character, which can take several bytes.
+        let first = rest.chars().next().map_or(1, char::len_utf8);
+        let next = rest[first..].find('<').map_or(rest.len(), |i| i + first);
         if skip_until.is_none() {
             text.push_str(&rest[..next]);
         }
@@ -234,6 +236,14 @@ pub fn validation_logs(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::validation_logs as clean;
+
+    /// Text that starts with a character of several bytes, after a tag or at the start.
+    #[test]
+    fn text_may_start_with_any_character() {
+        assert_eq!(clean("é<br>ü"), "é<br>ü");
+        assert_eq!(clean("<div>✓ ok</div>"), "<div>✓ ok</div>");
+        assert_eq!(clean("<b>日本</b>"), "日本");
+    }
 
     // Inputs and outputs from the reference container's purifier.
     #[test]

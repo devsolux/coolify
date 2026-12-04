@@ -103,8 +103,12 @@ pub fn is_linkable_url(url: Option<&Value>) -> bool {
 /// `normalizeToken`.
 fn normalize_token(token: &str) -> Result<String, String> {
     let mut t = token.trim();
-    if t.len() >= 7 && t[..7].eq_ignore_ascii_case("bearer ") {
-        t = t[7..].trim();
+    if let Some(rest) = t
+        .get(..7)
+        .filter(|p| p.eq_ignore_ascii_case("bearer "))
+        .and_then(|_| t.get(7..))
+    {
+        t = rest.trim();
     }
     if t.is_empty() {
         return Err("A target instance API token is required (root or write + deploy).".into());
@@ -986,4 +990,28 @@ pub async fn request_transfer_back(
     }
     write_metadata(&mut tx, server_id, &metadata).await?;
     tx.commit().await.map_err(db_error)
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::normalize_token;
+
+    /// A token whose eighth byte is inside a character was sliced there and panicked the
+    /// request; it is now a token like any other.
+    #[test]
+    fn tokens_may_hold_any_character() {
+        assert_eq!(normalize_token(" Bearer 1|abc ").as_deref(), Ok("1|abc"));
+        assert_eq!(
+            normalize_token("bearer\t1|abc").as_deref(),
+            Ok("bearer\t1|abc")
+        );
+        assert_eq!(
+            normalize_token("abcdef\u{e9}xyz").as_deref(),
+            Ok("abcdef\u{e9}xyz")
+        );
+        assert_eq!(normalize_token("Bearer \u{e9}").as_deref(), Ok("\u{e9}"));
+        // `trim` runs first, as upstream: a bare "Bearer" is the token itself.
+        assert_eq!(normalize_token("Bearer   ").as_deref(), Ok("Bearer"));
+        assert!(normalize_token(" \n ").is_err());
+    }
 }
