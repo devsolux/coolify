@@ -44,6 +44,10 @@ const GUEST_LIFETIME: Duration = Duration::from_secs(2 * 3600);
 const MAX_SESSIONS: usize = 10_000;
 /// Login throttle keys kept at most; a flood of distinct emails evicts keys instead of growing.
 const MAX_ATTEMPT_KEYS: usize = 50_000;
+/// How many keys a full throttle map compares to choose the one it drops.
+const EVICTION_SAMPLE: usize = 64;
+/// How often a full throttle map is swept for expired keys, a pass over every key.
+const ATTEMPT_SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 /// Longest email a login is checked for (the `users.email` column length).
 const MAX_EMAIL_LENGTH: usize = 255;
 const ABSOLUTE_LIFETIME: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -103,6 +107,8 @@ pub const NO_TEAM: TeamId = -1;
 pub struct SessionStore {
     sessions: Mutex<HashMap<[u8; 32], Session>>,
     attempts: Mutex<HashMap<String, Vec<Instant>>>,
+    /// When the full throttle map was last swept for expired keys.
+    attempts_swept: Mutex<Option<Instant>>,
     totp_steps: Mutex<HashMap<i64, u64>>,
     guests: Mutex<HashMap<[u8; 32], Guest>>,
     idle: Duration,
@@ -130,6 +136,7 @@ impl SessionStore {
         Self {
             sessions: Mutex::new(HashMap::new()),
             attempts: Mutex::new(HashMap::new()),
+            attempts_swept: Mutex::new(None),
             totp_steps: Mutex::new(HashMap::new()),
             guests: Mutex::new(HashMap::new()),
             idle,
@@ -354,19 +361,32 @@ impl SessionStore {
 
     fn record_failure(&self, keys: &[String]) {
         let now = Instant::now();
-        if let Ok(mut m) = self.attempts.lock() {
-            if m.len() >= MAX_ATTEMPT_KEYS {
-                m.retain(|_, v| v.iter().any(|t| now.duration_since(*t) < LOGIN_WINDOW));
+        let Ok(mut m) = self.attempts.lock() else {
+            return;
+        };
+        // Full: drop the expired keys, at most once per interval, as a sweep reads every key.
+        if m.len() >= MAX_ATTEMPT_KEYS
+            && let Ok(mut swept) = self.attempts_swept.lock()
+            && swept.is_none_or(|t| now.duration_since(t) >= ATTEMPT_SWEEP_INTERVAL)
+        {
+            m.retain(|_, v| v.iter().any(|t| now.duration_since(*t) < LOGIN_WINDOW));
+            *swept = Some(now);
+        }
+        for k in keys {
+            // Still full of live keys: make room by dropping the key with the fewest attempts
+            // (the least recent first) of a sample. A flood of new keys, one attempt each, then
+            // never resets the count of a key someone is guessing passwords for.
+            if m.len() >= MAX_ATTEMPT_KEYS
+                && !m.contains_key(k)
+                && let Some(lightest) = m
+                    .iter()
+                    .take(EVICTION_SAMPLE)
+                    .min_by_key(|(_, v)| (v.len(), v.last().copied()))
+                    .map(|(key, _)| key.clone())
+            {
+                m.remove(&lightest);
             }
-            for k in keys {
-                if m.len() >= MAX_ATTEMPT_KEYS
-                    && !m.contains_key(k)
-                    && let Some(any) = m.keys().next().cloned()
-                {
-                    m.remove(&any);
-                }
-                m.entry(k.clone()).or_default().push(now);
-            }
+            m.entry(k.clone()).or_default().push(now);
         }
     }
 }
@@ -1527,11 +1547,13 @@ pub async fn login(
     let body = axum::body::to_bytes(req.into_body(), 64 * 1024)
         .await
         .map_err(|_| ApiError::InvalidRequest("Invalid JSON."))?;
-    // JSON only: a cross-site form cannot send it without a CORS preflight.
+    // JSON only: a cross-site form cannot send it without a CORS preflight. The media type
+    // itself must be `application/json`; `text/plain; x=application/json` needs no preflight.
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|c| c.contains("application/json"));
+        .and_then(|c| c.split(';').next())
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
     if !is_json {
         return Err(ApiError::InvalidRequest(
             "Content-Type must be application/json.",
@@ -1812,6 +1834,12 @@ mod tests {
         for _ in 0..5 {
             s.record_failure(&target);
         }
+        assert!(s.throttled(&target).is_some());
+        // A flood of new keys afterwards does not evict it, so its count does not start over.
+        for i in 0..MAX_ATTEMPT_KEYS + 50 {
+            s.record_failure(&[format!("flood{i}")]);
+        }
+        assert!(len() <= MAX_ATTEMPT_KEYS);
         assert!(s.throttled(&target).is_some());
     }
 

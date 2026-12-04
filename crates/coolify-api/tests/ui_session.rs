@@ -97,6 +97,44 @@ async fn login_logout_and_bridge() {
     h.finish().await;
 }
 
+/// Login takes JSON only, so a cross-site page cannot sign a browser in to another account
+/// (login CSRF): its media type must be `application/json` itself. `text/plain` with a parameter
+/// naming JSON is a CORS-safelisted type a page may send without a preflight.
+#[tokio::test]
+async fn login_needs_the_json_media_type_itself() {
+    let h = Harness::new().await;
+    let credentials = json!({"email": "alice@example.test", "password": PASSWORD});
+    for content_type in [
+        "text/plain; x=application/json",
+        "text/plain;charset=application/json",
+        "application/x-www-form-urlencoded; application/json",
+        "multipart/form-data; boundary=application/json",
+    ] {
+        let r = h
+            .request(
+                "POST",
+                "/ui/session",
+                &[("content-type", content_type)],
+                Some(credentials.clone()),
+            )
+            .await;
+        r.assert(
+            400,
+            r#"{"message":"Invalid request.","error":"Content-Type must be application\/json."}"#,
+        );
+        assert!(r.set_cookie.is_none(), "{content_type}");
+    }
+    let r = h
+        .request(
+            "POST",
+            "/ui/session",
+            &[("content-type", "Application/JSON; charset=utf-8")],
+            Some(credentials),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
 #[tokio::test]
 async fn members_are_read_only_in_the_ui() {
     let h = Harness::new().await;

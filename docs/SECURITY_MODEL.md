@@ -103,8 +103,11 @@ coolify-rs implements this format in `crates/coolify-compat/src/encrypter.rs`:
   (`coolify_rs_session_http`, `coolify_rs_guest_http`; Coolify 4.7.7 `TrustProxies`), because a browser does not let
   plain HTTP overwrite the Secure cookies of an HTTPS visit. Logout and password changes end sessions (the password hash fingerprint is checked
   on every request); membership, role and the team's 2FA requirement are re-checked on every request.
-- CSRF: non-GET requests need the per-session `X-CSRF-Token` (419 otherwise); login only accepts JSON, which a
-  cross-site form cannot send without a CORS preflight (no CORS is enabled).
+- CSRF: non-GET requests need the per-session `X-CSRF-Token` (419 otherwise); login only accepts the media type
+  `application/json` itself (parameters aside), which a cross-site page cannot send without a CORS preflight (no CORS
+  is enabled); `text/plain; x=application/json` is refused.
+- Login throttle: at most 50,000 keys. A full map drops expired keys (swept at most once a second) and then the key
+  with the fewest attempts of a sample, so a flood of new emails never resets the count of an account under attack.
 - The `/ui/api` bridge grants the role-based abilities upstream's `UseSessionTeamApiToken` grants and skips the REST
   API switch and IP allowlist, like upstream's canvas bridge.
 - UI responses carry `Content-Security-Policy: default-src 'self'` (no inline scripts), `X-Frame-Options: DENY`,
