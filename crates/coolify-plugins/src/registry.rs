@@ -1,4 +1,4 @@
-//! The plugin registry (ADR 0010, section 7): the reviewed `registry/` folder of the coolify-rs repository,
+//! The plugin registry (ADR 0010, section 7): the reviewed `registry/` folder of this repository,
 //! whose workflow (`.github/workflows/registry.yml`) publishes a signed `registry/dist/index.json`.
 //! coolify-rs fetches it, checks the signature against keys compiled in, and installs
 //! components whose SHA-256 matches the index. The index can yank versions and revoke plugins; revoked
@@ -29,10 +29,10 @@ use coolify_db::Db;
 
 use crate::PluginError;
 
-/// `COOLIFY_RS_PLUGIN_REGISTRY_URL`'s default: `registry/dist` on the `main` branch of the coolify-rs
-/// repository, where `.github/workflows/registry.yml` publishes the signed index.
+/// `COOLIFY_RS_PLUGIN_REGISTRY_URL`'s default: `registry/dist` on the `main` branch of this repository,
+/// `devsolux/coolify` on GitHub, where `.github/workflows/registry.yml` publishes the signed index.
 pub const DEFAULT_URL: &str =
-    "https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist";
+    "https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist";
 
 /// Where the registry is and whom to trust.
 #[derive(Debug, Clone)]

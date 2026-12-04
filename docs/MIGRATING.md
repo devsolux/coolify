@@ -64,7 +64,7 @@ refuses writes and says why in the dashboard and the log, instead of risking you
 On the Coolify server, as root:
 
 ```bash
-curl -fsSL https://github.com/devsolux/coolify-rs/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/devsolux/coolify/releases/latest/download/install.sh | sudo bash
 ```
 
 This is the normal coolify-rs installer. On a Coolify server it:

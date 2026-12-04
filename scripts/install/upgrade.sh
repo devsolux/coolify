@@ -23,12 +23,12 @@ existing_setting() {
     grep "^$1=" "$ENV_FILE" 2>/dev/null | head -n1 | cut -d '=' -f2- || true
 }
 CDN="${COOLIFY_RS_CDN:-$(existing_setting COOLIFY_RS_CDN)}"
-CDN="${CDN:-https://github.com/devsolux/coolify-rs/releases/latest/download}"
+CDN="${CDN:-https://github.com/devsolux/coolify/releases/latest/download}"
 CDN="${CDN%/}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-$(existing_setting COOLIFY_RS_REGISTRY)}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-ghcr.io}"
 COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-$(existing_setting COOLIFY_RS_IMAGE)}"
-COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-coolify-rs/coolify-rs}"
+COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-devsolux/coolify-rs}"
 COOLIFY_RS_PULL="${COOLIFY_RS_PULL:-$(existing_setting COOLIFY_RS_PULL)}"
 COOLIFY_RS_PULL="${COOLIFY_RS_PULL:-true}"
 
@@ -195,7 +195,7 @@ fi
 
 # Get all unique images from docker compose config
 # LATEST_IMAGE env var is needed for image substitution in compose files
-IMAGES=$(REGISTRY_URL=${REGISTRY_URL} COOLIFY_RS_REGISTRY=${COOLIFY_RS_REGISTRY} LATEST_IMAGE=${LATEST_IMAGE} docker compose --env-file "$ENV_FILE" $COMPOSE_FILES config --images 2>/dev/null | sort -u)
+IMAGES=$(REGISTRY_URL=${REGISTRY_URL} COOLIFY_RS_REGISTRY=${COOLIFY_RS_REGISTRY} COOLIFY_RS_IMAGE=${COOLIFY_RS_IMAGE} LATEST_IMAGE=${LATEST_IMAGE} docker compose --project-directory /data/coolify/source --env-file "$ENV_FILE" $COMPOSE_FILES config --images 2>/dev/null | sort -u)
 
 if [ -z "$IMAGES" ]; then
     log "ERROR: Failed to extract images from docker-compose files"
@@ -305,6 +305,7 @@ log "Checking environment variables..."
 quote_root_user_env_values
 set_env_var "REGISTRY_URL" "$REGISTRY_URL"
 set_env_var "COOLIFY_RS_REGISTRY" "$COOLIFY_RS_REGISTRY"
+set_env_var "COOLIFY_RS_IMAGE" "$COOLIFY_RS_IMAGE"
 update_env_var "PUSHER_APP_ID" "$(openssl rand -hex 32)"
 update_env_var "PUSHER_APP_KEY" "$(openssl rand -hex 32)"
 update_env_var "PUSHER_APP_SECRET" "$(openssl rand -hex 32)"

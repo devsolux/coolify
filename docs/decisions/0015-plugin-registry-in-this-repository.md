@@ -16,10 +16,10 @@ permissions. The first-party plugins are already built from this repository (`pl
 
 ## Decision
 
-1. **Where it lives.** The registry is the `registry/` folder of the coolify-rs repository.
+1. **Where it lives.** The registry is the `registry/` folder of this repository (`devsolux/coolify` on GitHub).
    - `registry/plugins/<publisher>/<name>.toml` holds the entries.
    - `registry/dist/` holds the signed `index.json` and `index.json.sig`.
-   - Instances fetch `https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist` by
+   - Instances fetch `https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist` by
      default (`coolify_plugins::registry::DEFAULT_URL`).
 2. **How it is published.** `.github/workflows/registry.yml` publishes the index, and it starts only by
    hand (`make registry-publish`), like CI and releases. It runs from `main` only, in two jobs:
@@ -37,7 +37,7 @@ permissions. The first-party plugins are already built from this repository (`pl
      - It signs with `REGISTRY_SIGNING_KEY`, verifies the result with the keys compiled into coolify-rs,
        and commits `registry/dist` to `main`.
 3. **First-party publisher.** `coolify-rs/` is reserved for the first-party plugins. Their versions must
-   come from `https://github.com/devsolux/coolify-rs` (`review::FIRST_PARTY_SOURCE`). Every other
+   come from `https://github.com/devsolux/coolify` (`review::FIRST_PARTY_SOURCE`). Every other
    publisher must own its source repository, as ADR 0010 says. A GitHub account named `coolify-rs`
    therefore publishes nothing as first party.
 4. **Keys.** The production key `coolify-rs-registry-2026` stays compiled in (`signing::PRODUCTION_KEYS`).

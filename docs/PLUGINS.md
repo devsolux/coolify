@@ -591,7 +591,7 @@ plugin that is not installed.
   "version": "1.0.0",
   "description": "Counts successful and failed deployments per team and serves the totals.",
   "license": "Apache-2.0",
-  "source": "https://github.com/devsolux/coolify-rs/tree/main/plugins/examples/deploy-stats",
+  "source": "https://github.com/devsolux/coolify/tree/main/plugins/examples/deploy-stats",
   "sha256": "5296…",
   "origin": "registry",
   "verified": true,
@@ -609,7 +609,7 @@ plugin that is not installed.
 ```json
 {
   "index": {
-    "url": "https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist",
+    "url": "https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist",
     "key_id": "coolify-rs-registry-2026",
     "generated_at": "2026-11-06T12:00:00Z",
     "fetched_at": "2026-11-06T12:01:00Z"
@@ -620,7 +620,7 @@ plugin that is not installed.
       "name": "Deploy stats",
       "description": "Counts successful and failed deployments per team and serves the totals.",
       "license": "Apache-2.0",
-      "source": "https://github.com/devsolux/coolify-rs",
+      "source": "https://github.com/devsolux/coolify",
       "latest_version": "1.1.0",
       "capabilities": ["events: deployment.succeeded, deployment.failed", "storage", "routes"],
       "verified": true,
@@ -658,7 +658,7 @@ These fields need explaining:
 
 ```json
 {
-  "url": "https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist",
+  "url": "https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist",
   "key_id": "coolify-rs-registry-2026",
   "generated_at": "2026-11-06T12:00:00Z",
   "fetched_at": "2026-11-06T12:01:00Z",
@@ -741,7 +741,7 @@ locally, and `make registry-publish` starts `.github/workflows/registry.yml`, wh
 | `COOLIFY_RS_PLUGINS` | on | `off` switches the plugin system off entirely |
 | `COOLIFY_RS_ALLOW_UNVERIFIED_PLUGINS` | `false` | `true` turns on development mode: uploads, test events, extra registry keys |
 | `COOLIFY_RS_PLUGIN_REGISTRY` | on | `off` stops the daily refresh. An admin can still refresh by hand. Without refreshes, revocations don't arrive |
-| `COOLIFY_RS_PLUGIN_REGISTRY_URL` | `https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist` | The folder that holds `index.json` and `index.json.sig` |
+| `COOLIFY_RS_PLUGIN_REGISTRY_URL` | `https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist` | The folder that holds `index.json` and `index.json.sig` |
 | `COOLIFY_RS_PLUGIN_REGISTRY_KEYS` | none | Extra trusted keys, as `id:hex-public-key:YYYY-MM-DD` separated by commas. They are read in development mode only and ignored otherwise |
 
 The development key, `coolify-rs-dev-insecure`, signs the test registries. Its secret half is in this

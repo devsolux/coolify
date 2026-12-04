@@ -88,7 +88,7 @@ Where coolify-rs and Coolify still differ, [docs/KNOWN_LIMITATIONS.md](docs/KNOW
 On a clean server (amd64 or arm64, 30 GB of disk; Ubuntu is tested), as root:
 
 ```bash
-curl -fsSL https://github.com/devsolux/coolify-rs/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/devsolux/coolify/releases/latest/download/install.sh | sudo bash
 ```
 
 Then open `http://<your-server>:8000` and register; the first account owns the instance. Back up

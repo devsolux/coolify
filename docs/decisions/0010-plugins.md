@@ -141,7 +141,7 @@ experience without a store backend; a website can be generated from the same ind
 can be reconsidered if paid plugins ever matter.
 
 **The registry.**
-- **Where it lives.** The registry is the `registry/` folder of the coolify-rs repository
+- **Where it lives.** The registry is the `registry/` folder of this repository (`devsolux/coolify`)
   ([ADR 0015](0015-plugin-registry-in-this-repository.md)). Each plugin has a file
   `registry/plugins/<publisher>/<name>.toml` listing its versions. For each version, the file records:
   - the source repository and the exact commit;

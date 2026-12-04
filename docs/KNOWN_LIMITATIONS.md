@@ -10,7 +10,7 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 ## Install and upgrades
 
 - **Install and update address.** Upstream installs and updates from Coolify's CDN. coolify-rs installs and updates
-  from its GitHub releases (`COOLIFY_RS_CDN`, default `https://github.com/devsolux/coolify-rs/releases/latest/download`)
+  from its GitHub releases (`COOLIFY_RS_CDN`, default `https://github.com/devsolux/coolify/releases/latest/download`)
   and pulls `ghcr.io/devsolux/coolify-rs` (`COOLIFY_RS_REGISTRY`). `REGISTRY_URL` applies to Coolify's helper image
   only. Update checks read coolify-rs's own version file (`COOLIFY_RS_VERSIONS_URL` or `CDN_URL`).
 - **Update channels.** The Preview and Nightly channels of the update settings take a version only from a version

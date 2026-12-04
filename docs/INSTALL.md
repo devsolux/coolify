@@ -16,13 +16,13 @@ Moving an existing Coolify server to coolify-rs is a different procedure: see [M
 ## Install
 
 ```bash
-curl -fsSL https://github.com/devsolux/coolify-rs/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/devsolux/coolify/releases/latest/download/install.sh | sudo bash
 ```
 
 This installs the newest release. To install a particular one, pass its version:
 
 ```bash
-curl -fsSL https://github.com/devsolux/coolify-rs/releases/latest/download/install.sh | sudo bash -s 1.0.0
+curl -fsSL https://github.com/devsolux/coolify/releases/latest/download/install.sh | sudo bash -s 1.0.0
 ```
 
 When the script finishes, open `http://<your-server>:8000` and register. The first account owns the instance.
@@ -37,8 +37,8 @@ the database cannot be read. Running the installer again keeps the secrets, the 
 Each release lists a `SHA256SUMS` file next to the installer files. To read the script before running it:
 
 ```bash
-curl -fsSLO https://github.com/devsolux/coolify-rs/releases/latest/download/install.sh
-curl -fsSLO https://github.com/devsolux/coolify-rs/releases/latest/download/SHA256SUMS
+curl -fsSLO https://github.com/devsolux/coolify/releases/latest/download/install.sh
+curl -fsSLO https://github.com/devsolux/coolify/releases/latest/download/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 less install.sh
 sudo bash install.sh
@@ -51,9 +51,9 @@ Set these in the environment of `bash`, for example `curl ... | sudo AUTOUPDATE=
 | Variable | Meaning |
 |---|---|
 | `COOLIFY_RS_CDN` | Where `install.sh`, `upgrade.sh`, the Compose files and `versions.json` come from. Default: the latest GitHub release. Kept for later upgrades |
-| `COOLIFY_RS_REGISTRY`, `COOLIFY_RS_IMAGE` | Registry and name of the coolify-rs image. Default `ghcr.io` and `coolify-rs/coolify-rs` |
-| `COOLIFY_RS_IMAGE_FILE` | Load the image from a `docker save` file instead of pulling it |
-| `COOLIFY_RS_PULL=false` | Use the image already on the server |
+| `COOLIFY_RS_REGISTRY`, `COOLIFY_RS_IMAGE` | Registry and name of the coolify-rs image. Default `ghcr.io` and `devsolux/coolify-rs`. Kept for later upgrades |
+| `COOLIFY_RS_IMAGE_FILE` | Load the image from a `docker save` file instead of pulling it. Implies `COOLIFY_RS_PULL=false` |
+| `COOLIFY_RS_PULL=false` | Use the image already on the server, now and on later upgrades. Set it back to `true` in `.env` to pull releases again |
 | `REGISTRY_URL` | Registry of Coolify's helper image. Default `docker.io`, as in Coolify |
 | `ROOT_USER_EMAIL`, `ROOT_USER_PASSWORD`, `ROOT_USERNAME` | Create the first user during the install |
 | `AUTOUPDATE=false` | Turn off automatic updates |
@@ -95,8 +95,8 @@ the version in `scripts/install/versions.json`:
 
 ```bash
 VERSION=$(python3 -c "import json; print(json.load(open('scripts/install/versions.json'))['coolify']['v4']['version'])")
-docker build -t "coolify-rs/coolify-rs:$VERSION" .
-docker save "coolify-rs/coolify-rs:$VERSION" -o coolify-rs.tar
+docker build -t "ghcr.io/devsolux/coolify-rs:$VERSION" .
+docker save "ghcr.io/devsolux/coolify-rs:$VERSION" -o coolify-rs.tar
 ```
 
 Copy `coolify-rs.tar` and the `scripts/install` folder to the server. Then, as root on the server, publish the folder at
@@ -106,7 +106,7 @@ an address that both the server and its containers can reach, and run the instal
 grep -q host.docker.internal /etc/hosts || echo "127.0.0.1 host.docker.internal" >> /etc/hosts
 (cd install && nohup python3 -m http.server 8899 --bind 0.0.0.0 > /tmp/coolify-rs-cdn.log 2>&1 &)
 curl -fsSL http://host.docker.internal:8899/install.sh |
-  COOLIFY_RS_CDN=http://host.docker.internal:8899 COOLIFY_RS_REGISTRY=docker.io COOLIFY_RS_IMAGE_FILE="$PWD/coolify-rs.tar" bash
+  COOLIFY_RS_CDN=http://host.docker.internal:8899 COOLIFY_RS_IMAGE_FILE="$PWD/coolify-rs.tar" bash
 ```
 
 A throwaway virtual machine (Multipass, OrbStack, UTM or a cloud server) is a good place for a first try.

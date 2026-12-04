@@ -3,7 +3,7 @@ name = "Deploy stats"
 version = "1.0.0"
 description = "Counts successful and failed deployments per team and serves the totals."
 license = "Apache-2.0"
-source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/examples/deploy-stats"
+source = "https://github.com/devsolux/coolify/tree/main/plugins/examples/deploy-stats"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
 api = "1"
 

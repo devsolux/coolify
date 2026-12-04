@@ -8,7 +8,7 @@ explains the design, and [PLUGINS.md](../docs/PLUGINS.md) explains how instances
 | `plugins/<publisher>/<name>.toml` | One file per plugin, listing its published versions. The id `<publisher>/<name>` comes from the path |
 | `dist/index.json`, `dist/index.json.sig` | The signed index that instances fetch. Only the registry workflow writes it; never edit it by hand |
 
-Instances fetch `https://raw.githubusercontent.com/devsolux/coolify-rs/main/registry/dist` (the default of
+Instances fetch `https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist` (the default of
 `COOLIFY_RS_PLUGIN_REGISTRY_URL`). They accept the index only if a key compiled into coolify-rs signed it
 (`crates/coolify-plugins/src/registry/signing.rs`).
 

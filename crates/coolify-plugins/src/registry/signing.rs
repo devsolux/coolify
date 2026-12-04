@@ -22,7 +22,7 @@ pub struct TrustedKey {
 
 /// Production registry keys, compiled in: `(id, public key, not_after)`.
 ///
-/// The secret halves live only in the `registry-signing` environment of the coolify-rs repository, as the
+/// The secret halves live only in the `registry-signing` environment of the `devsolux/coolify` repository, as the
 /// `REGISTRY_SIGNING_KEY` secret that `.github/workflows/registry.yml` signs with. Ship the next key here
 /// well before the current one's `not_after`, then switch the secret.
 const PRODUCTION_KEYS: &[(&str, &str, &str)] = &[(

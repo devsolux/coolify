@@ -3,7 +3,7 @@ name = "Inventory"
 version = "1.0.0"
 description = "Lists the team's applications with their status and domains."
 license = "Apache-2.0"
-source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/examples/inventory"
+source = "https://github.com/devsolux/coolify/tree/main/plugins/examples/inventory"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
 api = "1"
 

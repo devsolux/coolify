@@ -5,7 +5,7 @@
 ## Environment variables that can be set:
 ## COOLIFY_RS_CDN - Where install.sh, upgrade.sh, the Compose files and versions.json are published (default: the latest GitHub release)
 ## COOLIFY_RS_REGISTRY - Registry of the coolify-rs image (default: ghcr.io)
-## COOLIFY_RS_IMAGE - Image name without registry and tag (default: coolify-rs/coolify-rs)
+## COOLIFY_RS_IMAGE - Image name without registry and tag (default: devsolux/coolify-rs)
 ## COOLIFY_RS_PULL - Set to "false" when the coolify-rs image is already on this server and must not be pulled
 ## COOLIFY_RS_IMAGE_FILE - Load the coolify-rs image from this file (docker save) instead of pulling it
 ## ROOT_USERNAME - Predefined root username
@@ -36,12 +36,12 @@ existing_setting() {
     fi
 }
 CDN="${COOLIFY_RS_CDN:-$(existing_setting COOLIFY_RS_CDN)}"
-CDN="${CDN:-https://github.com/devsolux/coolify-rs/releases/latest/download}"
+CDN="${CDN:-https://github.com/devsolux/coolify/releases/latest/download}"
 CDN="${CDN%/}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-$(existing_setting COOLIFY_RS_REGISTRY)}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-ghcr.io}"
 COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-$(existing_setting COOLIFY_RS_IMAGE)}"
-COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-coolify-rs/coolify-rs}"
+COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-devsolux/coolify-rs}"
 COOLIFY_RS_PULL="${COOLIFY_RS_PULL:-$(existing_setting COOLIFY_RS_PULL)}"
 COOLIFY_RS_PULL="${COOLIFY_RS_PULL:-true}"
 

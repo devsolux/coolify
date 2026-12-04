@@ -111,7 +111,7 @@ impl Server {
         self.put(&path, component.to_vec());
         Release {
             version: version.into(),
-            source: "https://github.com/devsolux/coolify-rs".into(),
+            source: "https://github.com/devsolux/coolify".into(),
             commit: "0123456789abcdef0123456789abcdef01234567".into(),
             toolchain: "rust 1.99.1".into(),
             builder: format!("docker.io/library/rust:1.99.1@sha256:{}", "a".repeat(64)),

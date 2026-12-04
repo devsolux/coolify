@@ -52,12 +52,12 @@ const EXCEPTIONS: &[&str] = &["LLVM-exception", "Classpath-exception-2.0"];
 /// Publishers that cannot be used: `catalog` would collide with `/api/v1/plugins/catalog/...`.
 const RESERVED_PUBLISHERS: &[&str] = &["catalog"];
 
-/// The publisher of the first-party plugins, `plugins/official` in the coolify-rs repository.
+/// The publisher of the first-party plugins, `plugins/official` in this repository.
 pub const FIRST_PARTY: &str = "coolify-rs";
 /// The only repository first-party versions are built from. Other publishers must own their source
 /// repository; this one is held by the `devsolux` account instead, and a GitHub account named
 /// `coolify-rs` publishes nothing as first party.
-pub const FIRST_PARTY_SOURCE: &str = "https://github.com/devsolux/coolify-rs";
+pub const FIRST_PARTY_SOURCE: &str = "https://github.com/devsolux/coolify";
 
 static AFFILIATION: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [

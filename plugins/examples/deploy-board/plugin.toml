@@ -3,7 +3,7 @@ name = "Deploy board"
 version = "1.0.0"
 description = "Shows deployment counts on the dashboard and on each application's Plugins tab."
 license = "Apache-2.0"
-source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/examples/deploy-board"
+source = "https://github.com/devsolux/coolify/tree/main/plugins/examples/deploy-board"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
 api = "1"
 

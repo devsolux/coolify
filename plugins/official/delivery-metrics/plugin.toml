@@ -3,7 +3,7 @@ name = "Delivery metrics"
 version = "1.0.0"
 description = "The four DORA metrics per team and per application, with CSV exports of metrics, deployments and inventory."
 license = "Apache-2.0"
-source = "https://github.com/devsolux/coolify-rs/tree/main/plugins/official/delivery-metrics"
+source = "https://github.com/devsolux/coolify/tree/main/plugins/official/delivery-metrics"
 # Version of the plugin interface (crates/coolify-plugins/wit/plugin.wit) the component targets.
 api = "1"
 

@@ -3,11 +3,11 @@ services:
   # installation. Without this entry, such an override is an incomplete service and every upgrade fails.
   # It uses the coolify-rs image, so install and upgrade do not pull another image.
   soketi:
-    image: "${COOLIFY_RS_REGISTRY:-ghcr.io}/${COOLIFY_RS_IMAGE:-coolify-rs/coolify-rs}:${LATEST_IMAGE:-latest}"
+    image: "${COOLIFY_RS_REGISTRY:-ghcr.io}/${COOLIFY_RS_IMAGE:-devsolux/coolify-rs}:${LATEST_IMAGE:-latest}"
     deploy:
       replicas: 0
   coolify:
-    image: "${COOLIFY_RS_REGISTRY:-ghcr.io}/${COOLIFY_RS_IMAGE:-coolify-rs/coolify-rs}:${LATEST_IMAGE:-latest}"
+    image: "${COOLIFY_RS_REGISTRY:-ghcr.io}/${COOLIFY_RS_IMAGE:-devsolux/coolify-rs}:${LATEST_IMAGE:-latest}"
     command: ["boot"]
     volumes:
       - /data/coolify/ssh:/data/coolify-rs/ssh
