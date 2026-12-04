@@ -239,6 +239,9 @@ set. With both, a run writes to the server, then copies the backup to S3.
   dump and its accounts apart; each PostgreSQL database as a dump, and its roles; each Redis's files. PostgreSQL also
   gets a physical backup with pgBackRest, full on `POSTGRES_FULL_BACKUP_WEEKDAY` or when the repository has none, and
   differential otherwise. A part that fails is listed and the run is **Partial**; the other parts are still stored.
+  The MySQL dump is checked as it is stored: a dump that a restore would refuse fails here and is not kept. The usual
+  cause is a stored routine, trigger or event holding a `-- Current Database:` line, which the restore would read
+  as the start of another database's section; the error names that line and the database it sits in.
 - **When**: `coolify-dbhost-backup.timer` at `BACKUP_ONCALENDAR`, catching up after the server was off. A setup with
   no recent backup starts one at once.
 - **Retention**: after a complete run that reached every target, the oldest runs go: every run of the last 48 hours

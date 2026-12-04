@@ -497,17 +497,7 @@ impl<'a> Restore<'a> {
     /// `check_full`: the dump is complete, and its sections are exactly the databases of its manifest.
     fn check_full(&self, sel: &Selected) -> io::Result<()> {
         let full = sel.require("managed-mysql/full")?;
-        let databases: Vec<String> = full
-            .meta
-            .get("databases")
-            .and_then(Value::as_object)
-            .map(|m| m.keys().cloned().collect())
-            .unwrap_or_default();
-        let views = full
-            .meta
-            .get("views")
-            .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
-            .unwrap_or(0);
+        let (databases, views) = crate::backup::full_dump_manifest(&full.meta);
         let (id, path) = self.snapshot(sel, "managed-mysql/full")?;
         let mut sections = Sections::default();
         let (dumped, _) = self.r.through(

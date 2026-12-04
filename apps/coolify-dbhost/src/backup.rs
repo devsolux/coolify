@@ -18,11 +18,12 @@ use coolify_dbhost::paths::{AGENT, CLIENT_DIR, ETC_DIR, STATE_DIR};
 use coolify_dbhost::postgres::PG_PROJECTS;
 use coolify_dbhost::projects::{Engine, MYSQL_PROJECTS, MYSQL_SYSTEM_ACCOUNTS, sql_quote};
 use coolify_dbhost::redis::{REDIS_HOME, dir as redis_dir};
+use coolify_dbhost::restore::Sections;
 use serde_json::{Map, Value, json};
 
 use crate::host::Host;
 use crate::log::Sink;
-use crate::restic::{Restic, State, Writing, clip, last_line, pause, unpause_all};
+use crate::restic::{Restic, State, StreamCheck, Writing, clip, last_line, pause, unpause_all};
 use crate::{docker, mysql, pg_projects, pgbackrest, postgresql, projects, redis};
 
 pub const COMPONENT: &str = "backup";
@@ -66,6 +67,50 @@ impl Drop for Scratch<'_> {
 
 /// One part of a run: it stores what it can and records what failed in the run.
 type Part<'a> = fn(&Backup<'a>, &mut Writing) -> io::Result<()>;
+
+/// What the manifest says a full MySQL dump holds, as the restore reads it: the databases in the order of their
+/// sections, and the count of views.
+pub(crate) fn full_dump_manifest(meta: &Map<String, Value>) -> (Vec<String>, u64) {
+    let databases = meta
+        .get("databases")
+        .and_then(Value::as_object)
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    let views = meta
+        .get("views")
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+        .unwrap_or(0);
+    (databases, views)
+}
+
+/// The restore's check of a full MySQL dump (`check_full`), made while the backup stores it, so a dump every restore
+/// would refuse is not kept and the operator learns why that night instead of during a restore.
+struct DumpCheck {
+    sections: Sections,
+    databases: Vec<String>,
+    views: u64,
+}
+
+impl DumpCheck {
+    fn new(meta: &Map<String, Value>) -> Self {
+        let (databases, views) = full_dump_manifest(meta);
+        Self {
+            sections: Sections::default(),
+            databases,
+            views,
+        }
+    }
+}
+
+impl StreamCheck for DumpCheck {
+    fn feed(&mut self, line: &[u8]) {
+        self.sections.feed(line);
+    }
+
+    fn verdict(&self) -> Result<(), String> {
+        self.sections.backup_verdict(&self.databases, self.views)
+    }
+}
 
 /// The paths the `files` part may hold, those of them that exist. A recovery restores no other path.
 pub fn file_paths() -> [String; 12] {
@@ -392,11 +437,17 @@ impl<'a> Backup<'a> {
             }
             let stored = match self.mysql_meta(&databases) {
                 Ok(m) => {
+                    let mut check = DumpCheck::new(&m);
                     let argv =
                         Self::mysqldump(&["--source-data=2", "--add-drop-database"], &databases);
                     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-                    self.r
-                        .store_stream(w, "managed-mysql/full", m, ("docker", &refs))?
+                    self.r.store_checked_stream(
+                        w,
+                        "managed-mysql/full",
+                        m,
+                        ("docker", &refs),
+                        &mut check,
+                    )?
                 }
                 Err(e) => {
                     log.error(&format!("managed-mysql/full: {e}"))?;
@@ -1345,6 +1396,83 @@ mod tests {
         assert!(
             h.content(&format!("{STATE_DIR}/{LAST_SUCCESS_FILE}"))
                 .is_none()
+        );
+    }
+
+    /// A server with MySQL and the databases `crm` and `shop`, whose mysqldump prints `dump`.
+    fn mysql_server(dump: &str) -> Fake {
+        let h = Fake::default();
+        h.file(BACKUP_KEY, &"ab".repeat(32))
+            .file(SERVER_ID_FILE, "abc\n")
+            .file("/var/backups/coolify-dbhost/restic/config", "x")
+            .file(ETC_DIR, "")
+            .answer(RESTIC, 0, SUMMARY)
+            .answer_inner(" snapshots --json", 0, "[]")
+            .answer("df -Pm", 0, "Filesystem 1M-blocks Used Available Capacity Mounted\n/dev/sda 150000 10000 140000 7% /\n")
+            .answer("df --output=pcent", 0, "Use%\n 7%\n")
+            .answer("docker container inspect -f", 0, "healthy\n")
+            .answer("docker exec managed-mysql mysqldump", 0, dump)
+            .answer_stdin("SELECT schema_name FROM information_schema.schemata", 0, "crm\nshop\n", "")
+            .answer_stdin("SELECT VERSION()", 0, "8.4.3\n", "")
+            .answer_stdin("information_schema.innodb_trx", 0, "0\n", "")
+            .answer_stdin("SELECT CONCAT('CHARACTER SET '", 0, "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci\n", "")
+            .answer_stdin("FROM information_schema.views", 0, "0\n", "");
+        h
+    }
+
+    const CLEAN_DUMP: &str = "-- MySQL dump 10.13\n--\n-- Current Database: `crm`\n--\n\nCREATE TABLE `notes` (id int);\n\n--\n-- Current Database: `shop`\n--\n\nCREATE TABLE `orders` (id int);\n-- Dump completed on 2026-12-04  2:00:00\n";
+
+    fn manifest_items(h: &Fake) -> Vec<String> {
+        let manifest = calls(h, "--stdin-filename /manifest.json");
+        let m: rules::Manifest = serde_json::from_str(&h.stdin_of(&manifest[0]).unwrap()).unwrap();
+        m.items.into_iter().map(|i| i.item).collect()
+    }
+
+    #[test]
+    fn a_mysql_dump_that_no_restore_would_take_is_not_kept_and_says_why() {
+        // shop's routine has a line that reads like the header of crm's section.
+        let planted = CLEAN_DUMP.replace(
+            "CREATE TABLE `orders` (id int);\n",
+            "CREATE TABLE `orders` (id int);\nDELIMITER ;;\nCREATE PROCEDURE `p`()\nBEGIN\n-- Current Database: `crm`\nSELECT 1;\nEND ;;\nDELIMITER ;\n",
+        );
+        let h = mysql_server(&planted);
+        let c = config("BACKUP_LOCAL_ENABLED=true\nMANAGED_POSTGRES_ENABLED=false\n");
+        let log = Lines::default();
+        let err = Backup::new(&h, &c, &log).run().unwrap_err();
+        assert_eq!(err.to_string(), "not backed up: managed-mysql/full");
+        assert!(
+            log.text().contains(
+                "managed-mysql/full: a stored routine, trigger or event (in the dump after the start of `shop`) holds \
+                 the line \"-- Current Database: `crm`\", which a restore takes for the start of a database"
+            ),
+            "{}",
+            log.text()
+        );
+        // The dump reached the repository through the check, and what was stored is forgotten again.
+        let stored = calls(&h, "--stdin-filename /managed-mysql/full");
+        assert_eq!(stored.len(), 1);
+        assert_eq!(h.stdin_of(&stored[0]).unwrap(), planted);
+        assert_eq!(calls(&h, " forget --quiet s1").len(), 1);
+        let items = manifest_items(&h);
+        assert!(
+            !items.contains(&"managed-mysql/full".to_owned()),
+            "{items:?}"
+        );
+        assert!(items.contains(&"managed-mysql/accounts".to_owned()));
+        assert!(
+            calls(&h, "--stdin-filename /manifest.json")[0]
+                .ends_with("--tag manifest --tag partial")
+        );
+
+        // The same server without the line keeps its dump.
+        let h = mysql_server(CLEAN_DUMP);
+        Backup::new(&h, &c, &Lines::default()).run().unwrap();
+        assert!(calls(&h, " forget --quiet s1").is_empty());
+        assert!(manifest_items(&h).contains(&"managed-mysql/full".to_owned()));
+        assert_eq!(
+            h.stdin_of(&calls(&h, "--stdin-filename /managed-mysql/full")[0])
+                .unwrap(),
+            CLEAN_DUMP
         );
     }
 

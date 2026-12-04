@@ -80,6 +80,14 @@ impl Writing {
 /// What a producer of a stream is: a program and its arguments.
 pub type Command<'a> = (&'a str, &'a [&'a str]);
 
+/// What reads a stream on its way into the repository, and says at its end whether it may be kept.
+pub trait StreamCheck {
+    /// One line, line break included.
+    fn feed(&mut self, line: &[u8]);
+    /// Why what was read must not be kept.
+    fn verdict(&self) -> Result<(), String>;
+}
+
 impl<'a> Restic<'a> {
     pub fn new(h: &'a dyn Host, c: &'a Config, log: &'a dyn Sink) -> Self {
         Self {
@@ -259,6 +267,28 @@ impl<'a> Restic<'a> {
         let argv = self.argv(repo, &[], env.as_ref(), args);
         let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
         self.h.pipe(producer, ("docker", &refs))
+    }
+
+    /// `COMMAND | filter | restic REPOSITORY ARGS...`, where the agent is the filter: `check` reads every line on its
+    /// way into the repository, which gets it unchanged.
+    pub fn from_stream_through(
+        &self,
+        repo: Repository,
+        producer: Command<'_>,
+        args: &[&str],
+        check: &mut dyn StreamCheck,
+    ) -> io::Result<(Output, Output)> {
+        let env = self.s3_env(repo, args)?;
+        let argv = self.argv(repo, &[], env.as_ref(), args);
+        let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.h.stream(
+            producer,
+            &mut |line, out| {
+                check.feed(line);
+                out.extend_from_slice(line);
+            },
+            Some(("docker", &refs)),
+        )
     }
 
     /// `restic REPOSITORY ARGS... | COMMAND`.
@@ -531,12 +561,45 @@ impl<'a> Restic<'a> {
         meta: Map<String, Value>,
         producer: Command<'_>,
     ) -> io::Result<bool> {
+        self.store_from(w, item, meta, producer, None)
+    }
+
+    /// [`Self::store_stream`] with `check` reading the stream on its way: what it refuses is not kept either, and its
+    /// reason is logged as the item's error.
+    pub fn store_checked_stream(
+        &self,
+        w: &mut Writing,
+        item: &str,
+        meta: Map<String, Value>,
+        producer: Command<'_>,
+        check: &mut dyn StreamCheck,
+    ) -> io::Result<bool> {
+        self.store_from(w, item, meta, producer, Some(check))
+    }
+
+    fn store_from(
+        &self,
+        w: &mut Writing,
+        item: &str,
+        meta: Map<String, Value>,
+        producer: Command<'_>,
+        check: Option<&mut dyn StreamCheck>,
+    ) -> io::Result<bool> {
         let repo = rules::primary(self.c);
         let tag = w.tag();
         let filename = format!("/{item}");
         let mut args = vec!["backup", "--json", "--stdin", "--stdin-filename", &filename];
         args.extend(self.backup_args(w, &tag));
-        let (made, stored) = self.from_stream(repo, producer, &args)?;
+        let (made, stored, refused) = match check {
+            None => {
+                let (made, stored) = self.from_stream(repo, producer, &args)?;
+                (made, stored, None)
+            }
+            Some(check) => {
+                let (made, stored) = self.from_stream_through(repo, producer, &args, check)?;
+                (made, stored, check.verdict().err())
+            }
+        };
         let Some(summary) = summary(&stored.stdout) else {
             self.log
                 .error(&format!("{item}: the repository did not accept it"))?;
@@ -547,12 +610,16 @@ impl<'a> Restic<'a> {
                 .error(&format!("{item}: the repository did not accept it"))?;
             return Ok(false);
         }
-        if !made.ok() {
+        let failed = if made.ok() {
+            refused
+        } else {
+            Some(clip(&last_line(&made.stderr), 200))
+        };
+        if let Some(why) = failed {
             if let Some(id) = summary.get("snapshot_id").and_then(Value::as_str) {
                 let _ = self.run(repo, &["forget", "--quiet", id]);
             }
-            self.log
-                .error(&format!("{item}: {}", clip(&last_line(&made.stderr), 200)))?;
+            self.log.error(&format!("{item}: {why}"))?;
             return Ok(false);
         }
         w.items.push(Item::new(item, &summary, meta));

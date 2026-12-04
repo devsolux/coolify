@@ -711,6 +711,52 @@ impl Sections {
         }
         Ok(())
     }
+
+    /// [`Self::verdict`] while the backup is made, with the cause named for the operator: a dump the restore would
+    /// refuse is not kept. A section header the manifest does not have comes from a line of a stored routine, trigger
+    /// or event that reads like one; mysqldump writes their bodies as they are, so a project could otherwise make every
+    /// restore of the server's MySQL fail without anybody noticing before the restore.
+    pub fn backup_verdict(&self, databases: &[String], views: u64) -> Result<(), String> {
+        let Err(why) = self.verdict(databases, views) else {
+            return Ok(());
+        };
+        let mut expected: Vec<Vec<u8>> = databases
+            .iter()
+            .map(|d| d.replace('`', "``").into_bytes())
+            .collect();
+        if views > 0 {
+            expected.extend(expected.clone());
+        }
+        let at = self
+            .names
+            .iter()
+            .zip(&expected)
+            .position(|(n, e)| n != e)
+            .unwrap_or_else(|| self.names.len().min(expected.len()));
+        let Some(stray) = self.names.get(at) else {
+            return Err(format!("{why}: a restore would refuse this dump"));
+        };
+        let after = at
+            .checked_sub(1)
+            .and_then(|i| self.names.get(i))
+            .map(|n| format!(" (in the dump after the start of `{}`)", shown(n)))
+            .unwrap_or_default();
+        Err(format!(
+            "a stored routine, trigger or event{after} holds the line \"-- Current Database: `{}`\", which a restore takes \
+             for the start of a database, so every restore from this dump would be refused. Change that line, then back \
+             up again",
+            shown(stray)
+        ))
+    }
+}
+
+/// A name from a dump for a message: at most 64 characters, control characters replaced.
+fn shown(name: &[u8]) -> String {
+    String::from_utf8_lossy(name)
+        .chars()
+        .take(64)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 /// `extract_section DATABASE`: the session settings and one database's sections of a full dump, without the DROP
@@ -1452,6 +1498,41 @@ USE `crm`;
             "CREATE TABLE `notes` (id int);\n-- Current Database: `mysql`",
         );
         assert!(sections(&planted).verdict(&dbs, 1).is_err());
+    }
+
+    #[test]
+    fn a_backup_names_the_header_a_routine_planted_and_where() {
+        let dbs = ["shop".to_owned(), "crm".to_owned()];
+        assert_eq!(sections(DUMP).backup_verdict(&dbs, 1), Ok(()));
+        // A routine of crm whose body has a line that reads like a section header.
+        let planted = DUMP.replace(
+            "CREATE TABLE `notes` (id int);",
+            "CREATE TABLE `notes` (id int);\nDELIMITER ;;\nCREATE PROCEDURE `p`()\nBEGIN\n-- Current Database: `mysql`\nSELECT 1;\nEND ;;\nDELIMITER ;",
+        );
+        assert!(sections(&planted).verdict(&dbs, 1).is_err());
+        assert_eq!(
+            sections(&planted).backup_verdict(&dbs, 1).unwrap_err(),
+            "a stored routine, trigger or event (in the dump after the start of `crm`) holds the line \"-- Current \
+             Database: `mysql`\", which a restore takes for the start of a database, so every restore from this dump \
+             would be refused. Change that line, then back up again"
+        );
+        // At the very end, after the last section; a name is shown without control characters, and short.
+        let last = DUMP.replace(
+            "/*!40103 SET TIME_ZONE",
+            &format!(
+                "-- Current Database: `x\u{7}{}`\n/*!40103 SET TIME_ZONE",
+                "y".repeat(100)
+            ),
+        );
+        let why = sections(&last).backup_verdict(&dbs, 1).unwrap_err();
+        assert!(why.contains("after the start of `crm`"), "{why}");
+        assert!(why.contains(&format!("`x?{}`", "y".repeat(62))), "{why}");
+        // A dump that stopped is named as such.
+        let cut = DUMP.rsplit_once("-- Dump completed").unwrap().0;
+        assert_eq!(
+            sections(cut).backup_verdict(&dbs, 1).unwrap_err(),
+            "the dump is incomplete: a restore would refuse this dump"
+        );
     }
 
     fn filter(dump: &str, db: &str) -> String {
