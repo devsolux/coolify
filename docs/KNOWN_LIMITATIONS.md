@@ -283,6 +283,8 @@ These differences are deliberate.
   (`RequiredRSASize`), so such a key could not log in to a current server anyway.
 - **Private keys longer than 16 KiB** are refused without being parsed; phpseclib has no limit. An OpenSSH or PEM key of
   any size a server accepts (RSA 16384 bits included) is far shorter.
+- **Database import uploads** refuse a form field other than the file that is longer than 4 KiB, and more than 64
+  fields, with `413` "The upload request has too many or too long fields."; upstream reads them whole.
 - **Password rehashing.** Passwords are hashed at `BCRYPT_ROUNDS`, as upstream does, but a login does not rehash a
   password stored at another cost (Laravel's `rehash_on_login`). The hash is replaced when the password changes.
 - **YAML aliases** (Compose files, proxy configurations, cloud-init scripts and the other YAML coolify-rs parses) may

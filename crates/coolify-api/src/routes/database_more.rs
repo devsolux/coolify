@@ -962,6 +962,12 @@ pub(crate) fn import_data_dir(state: &AppState) -> std::path::PathBuf {
     state.data_dir.clone()
 }
 
+/// The longest text field of an upload request: Dropzone's fields (`upload_id`, `dzuuid`, the chunk numbers) are
+/// short, and the request may be 10 GiB long only for its file.
+const MAX_UPLOAD_FIELD_BYTES: usize = 4096;
+/// The most text fields an upload request has; Dropzone sends fewer than ten.
+const MAX_UPLOAD_FIELDS: usize = 64;
+
 /// `POST /databases/{uuid}/imports/uploads` (`uploadDatabaseImport`): one file, or Dropzone chunks.
 pub async fn upload_import(
     State(state): State<AppState>,
@@ -1076,8 +1082,21 @@ pub(crate) async fn receive_upload(
                 }
                 f.write_all(&chunk).map_err(|_| ApiError::Internal)?;
             }
-        } else if let Ok(text) = field.text().await {
-            fields.insert(name, Value::String(text));
+        } else {
+            // Text is held in memory, so it is read in chunks up to its limit, never whole.
+            if fields.len() >= MAX_UPLOAD_FIELDS {
+                return Err(field_too_large());
+            }
+            let mut text = Vec::new();
+            while let Ok(Some(chunk)) = field.chunk().await {
+                if text.len() + chunk.len() > MAX_UPLOAD_FIELD_BYTES {
+                    return Err(field_too_large());
+                }
+                text.extend_from_slice(&chunk);
+            }
+            if let Ok(text) = String::from_utf8(text) {
+                fields.insert(name, Value::String(text));
+            }
         }
     }
     let cleanup = || {
@@ -1201,6 +1220,14 @@ fn chunk_part_path(
         .filter(|u| UUID.is_match(u))?;
     fields.get("dzchunkindex")?;
     Some(base.join(format!("{upload_id}.part")))
+}
+
+/// A text field over [`MAX_UPLOAD_FIELD_BYTES`], or more than [`MAX_UPLOAD_FIELDS`] of them.
+fn field_too_large() -> ApiError {
+    ApiError::Message(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "The upload request has too many or too long fields.",
+    )
 }
 
 fn too_large() -> ApiError {
