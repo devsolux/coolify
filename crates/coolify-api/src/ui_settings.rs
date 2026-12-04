@@ -1351,9 +1351,9 @@ fn latest_version(state: &AppState, channel: &coolify_jobs::updates::UpdateChann
     coolify_jobs::updates::latest_in(&data, channel, RELEASE).unwrap_or_else(|| "0.0.0".to_owned())
 }
 
+/// The file the update check writes, so the dashboard and the upgrade read the same one.
 fn data_versions_path(_state: &AppState) -> std::path::PathBuf {
-    let dir = std::env::var("COOLIFY_RS_DATA_DIR").unwrap_or_else(|_| "/data/coolify".to_owned());
-    std::path::Path::new(&dir).join("versions.json")
+    coolify_jobs::updates::versions_path()
 }
 
 /// `Upgrade::refreshUpgradeState`.

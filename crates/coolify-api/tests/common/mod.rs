@@ -124,6 +124,12 @@ impl coolify_dbhost_control::transport::Transport for NoServers {
     }
 }
 
+/// The data folder of this test process (`Options::data_dir`): files the API keeps, such as unfinished uploads,
+/// stay out of the machine's `/data/coolify-rs`.
+pub fn data_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("coolify-rs-test-data-{}", std::process::id()))
+}
+
 pub struct Harness {
     pub tdb: TestDb,
     pub app: Router,
@@ -511,6 +517,7 @@ fn state_for(
             // The suites send many requests that must fail; `ThrottleFailedApiRequests`
             // has its own tests.
             failed_api_request_limit: Some(0),
+            data_dir: data_dir(),
             ..Options::default()
         },
     )

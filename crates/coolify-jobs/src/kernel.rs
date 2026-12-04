@@ -346,10 +346,15 @@ pub async fn run_job(jobs: &Jobs, job: KernelJob, now: DateTime<Utc>) -> Result<
     }
 }
 
-/// `{COOLIFY_RS_DATA_DIR}`, upstream's `base_path()` for files it replaces at run time.
+/// Where coolify-rs keeps its files when `COOLIFY_RS_DATA_DIR` is not set: the image's data folder.
+pub const DEFAULT_DATA_DIR: &str = "/data/coolify-rs";
+
+/// `{COOLIFY_RS_DATA_DIR}`, upstream's `base_path()` for files it replaces at run time. Remote execution, the
+/// version file and the changelogs all use this one folder.
 pub fn data_dir() -> PathBuf {
     std::env::var_os("COOLIFY_RS_DATA_DIR")
-        .map_or_else(|| PathBuf::from("/data/coolify"), PathBuf::from)
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| PathBuf::from(DEFAULT_DATA_DIR), PathBuf::from)
 }
 
 /// `CleanupInstanceStuffsJob::handle`.

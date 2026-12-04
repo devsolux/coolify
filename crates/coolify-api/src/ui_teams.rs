@@ -105,12 +105,10 @@ fn body_str<'a>(body: &'a Value, key: &str) -> &'a str {
     body.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// Data dir of `Storage::disk('images')`.
+/// `Storage::disk('images')`: `images` in the data folder (`COOLIFY_RS_DATA_DIR`), which the install mounts from
+/// `/data/coolify/images`.
 pub(crate) fn images_dir() -> PathBuf {
-    std::env::var_os("COOLIFY_RS_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("images")
+    coolify_jobs::kernel::data_dir().join("images")
 }
 
 /// The largest side `uploadAvatar` accepts (`dimensions:max_width=6000,max_height=6000`).

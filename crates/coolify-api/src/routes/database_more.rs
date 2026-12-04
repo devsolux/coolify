@@ -956,10 +956,10 @@ static UUID: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap_or_else(|_| unreachable!())
 });
 
-/// `Storage::path('')`: where finished uploads wait for the import.
-pub(crate) fn import_data_dir(_state: &AppState) -> std::path::PathBuf {
-    std::env::var_os("COOLIFY_RS_DATA_DIR")
-        .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
+/// `Storage::path('')`: where finished uploads wait for the import, the data folder (`COOLIFY_RS_DATA_DIR`), whose
+/// `upload-tmp` the kernel sweeps.
+pub(crate) fn import_data_dir(state: &AppState) -> std::path::PathBuf {
+    state.data_dir.clone()
 }
 
 /// `POST /databases/{uuid}/imports/uploads` (`uploadDatabaseImport`): one file, or Dropzone chunks.

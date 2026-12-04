@@ -41,6 +41,8 @@ pub struct Inner {
     pub dbhosts: Option<coolify_dbhost_control::DbHosts>,
     /// `ThrottleFailedApiRequests`: the failed API requests of each client.
     pub failed_api_requests: crate::throttle_failed_api::FailedApiRequests,
+    /// The data folder for files the API keeps (database imports waiting to run); see [`Options::data_dir`].
+    pub data_dir: PathBuf,
 }
 
 /// Optional settings; `Default` is suitable for tests.
@@ -57,6 +59,8 @@ pub struct Options {
     /// `config('api.failed_request_rate_limit')`; `None` reads `API_FAILED_REQUEST_RATE_LIMIT`
     /// (default 30). 0 turns the throttle of failed API requests off.
     pub failed_api_request_limit: Option<i64>,
+    /// The data folder, `COOLIFY_RS_DATA_DIR` ([`coolify_jobs::kernel::data_dir`]); tests give each run its own.
+    pub data_dir: PathBuf,
 }
 
 impl Default for Options {
@@ -72,6 +76,7 @@ impl Default for Options {
             allow_unverified_plugins: false,
             dbhosts: None,
             failed_api_request_limit: None,
+            data_dir: coolify_jobs::kernel::data_dir(),
         }
     }
 }
@@ -120,6 +125,7 @@ impl AppState {
             failed_api_requests: crate::throttle_failed_api::FailedApiRequests::new(
                 o.failed_api_request_limit,
             ),
+            data_dir: o.data_dir,
         }));
         crate::plugin_bridge::connect(&state);
         state

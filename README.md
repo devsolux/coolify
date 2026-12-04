@@ -159,7 +159,7 @@ docs/                   architecture, compatibility, security model and decision
 | `APP_KEY`, `APP_PREVIOUS_KEYS` | | Coolify's encryption key; needed for private keys, secrets and two-factor sign-in |
 | `COOLIFY_RS_LISTEN` | `0.0.0.0:8080` | Listen address |
 | `COOLIFY_RS_UI_DIR` | `frontend/dist` | Built web UI |
-| `COOLIFY_RS_DATA_DIR` | `/data/coolify-rs` | Pinned host keys, short-lived key files and other state |
+| `COOLIFY_RS_DATA_DIR` | `/data/coolify-rs` | Pinned host keys, short-lived key files, the version file, changelogs and other state |
 | `COOLIFY_RS_SCHEDULER` | on | `off` stops the scheduler, for example when Coolify shares the database |
 | `COOLIFY_RS_SECURE_COOKIES` | `false` | `true` marks cookies Secure on every request. Without it they are Secure on requests that reach a trusted proxy over HTTPS |
 | `COOLIFY_RS_TRUSTED_PROXIES` | the `coolify` network (set by the installer) | IPs or CIDRs whose `X-Forwarded-*` headers are trusted |

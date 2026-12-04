@@ -41,9 +41,9 @@ fn upgrade_script_url() -> Option<String> {
     setting("COOLIFY_RS_UPGRADE_SCRIPT_URL")
 }
 
-fn versions_path() -> PathBuf {
-    PathBuf::from(setting("COOLIFY_RS_DATA_DIR").unwrap_or_else(|| "/data/coolify-rs".to_owned()))
-        .join("versions.json")
+/// The version file the dashboard and the upgrade read (`{COOLIFY_RS_DATA_DIR}/versions.json`).
+pub fn versions_path() -> PathBuf {
+    crate::kernel::data_dir().join("versions.json")
 }
 
 /// `refresh_versions_file`: `None` when the file could not be fetched.

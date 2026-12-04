@@ -23,9 +23,7 @@ const BOUNDARY: &str = "XboundaryX";
 
 /// Where the API keeps unfinished uploads (`import_data_dir()/upload-tmp`).
 fn upload_tmp() -> std::path::PathBuf {
-    std::env::var_os("COOLIFY_RS_DATA_DIR")
-        .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
-        .join("upload-tmp")
+    common::data_dir().join("upload-tmp")
 }
 
 fn multipart(fields: &[(&str, &str)], file: &[u8], file_first: bool) -> Vec<u8> {

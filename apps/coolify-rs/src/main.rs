@@ -135,8 +135,8 @@ fn urlencode(s: &str) -> String {
 
 /// Remote execution (ADR 0009). `SSH_COMMAND_TIMEOUT` is upstream's variable.
 fn remote_config() -> Result<RemoteConfig> {
-    let mut r =
-        RemoteConfig::new(env("COOLIFY_RS_DATA_DIR").unwrap_or_else(|| "/data/coolify-rs".into()));
+    // The one data folder (`COOLIFY_RS_DATA_DIR`), shared with the version file and the changelogs.
+    let mut r = RemoteConfig::new(coolify_jobs::kernel::data_dir());
     // Upstream `constants.ssh.host_key_checking`: warn (connect, report a changed key), enforce
     // (refuse a changed key), off. Upstream's default is warn; coolify-rs's is enforce, also for an
     // unknown value.
@@ -699,6 +699,7 @@ async fn run() -> Result<()> {
                         .is_some_and(|v| v == "true"),
                     dbhosts,
                     failed_api_request_limit: None,
+                    data_dir: coolify_jobs::kernel::data_dir(),
                 },
             );
             if let Some(hosts) = &state.dbhosts {
