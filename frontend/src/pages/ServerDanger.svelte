@@ -17,7 +17,7 @@
   let missing = $state(false);
   let deleting = $state(false);
 
-  /** `Server\Delete::render` at v4.7.5: what the delete removes and what it only detaches. */
+  /** `Server\Delete::render`: what the delete removes and what it only detaches. */
   interface DeleteData {
     transferred: boolean;
     resources_to_delete: string[];

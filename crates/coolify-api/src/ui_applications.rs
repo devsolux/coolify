@@ -1305,7 +1305,7 @@ pub async fn update(
         crate::ui_shared::dns::previous_hostnames(&state, apps::MORPH, a.id).await;
     let fx = general::apply(&a, &m, &mut values);
     // `isDirty(['docker_registry_image_name', 'build_pack'])` after `syncData(toModel: true)`: no
-    // other application of the team may build the same image (v4.6.0).
+    // other application of the team may build the same image.
     let pending = |k: &str| {
         values.iter().rev().find(|(c, _)| *c == k).map_or_else(
             || a.str(k).map(str::to_owned),
@@ -1373,8 +1373,8 @@ pub async fn update(
         previous_dns_hostnames.clone(),
         a.team_id,
     );
-    // v4.7.5 `General::submit`: `ResourceDnsRecords::queueAutomaticRecords()` for the hostnames
-    // this save added.
+    // `General::submit`: `ResourceDnsRecords::queueAutomaticRecords()` for the hostnames this
+    // save added.
     crate::routes::dns_records::queue_automatic_records(
         &state,
         crate::routes::dns_records::Kind::Application,

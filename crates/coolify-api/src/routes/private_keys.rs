@@ -26,7 +26,7 @@ use crate::state::AppState;
 use crate::validation::{Field, Rule, validate};
 
 const NOT_FOUND: ApiError = ApiError::Message(StatusCode::NOT_FOUND, "Private Key not found.");
-/// `PrivateKey::validationError()` (4.7.5): `create_key` answers 422 with the reason (a key that
+/// `PrivateKey::validationError()`: `create_key` answers 422 with the reason (a key that
 /// cannot be loaded, PuTTY format, DSA, RSA below 2048 bits, an unsupported key type).
 const fn invalid(reason: &'static str) -> ApiError {
     ApiError::Message(StatusCode::UNPROCESSABLE_ENTITY, reason)
@@ -171,7 +171,7 @@ pub async fn create(
 ) -> ApiResult {
     require_admin(&ctx)?;
     let input = validated_json(&headers, &uri, &body)?;
-    // `nameRules(required: false, nullable: false)`, `descriptionRules()` (4.7.5).
+    // `nameRules(required: false, nullable: false)`, `descriptionRules()`.
     let fields = [
         Field {
             name: "name",
@@ -192,8 +192,8 @@ pub async fn create(
     let name = truthy_str(&input, "name").unwrap_or_else(random_name);
     let description =
         truthy_str(&input, "description").unwrap_or_else(|| "Created by Coolify via API".into());
-    // 4.7.5: a key that is not PEM text can be sent base64 encoded. Other text is validated as
-    // it is (`base64_decode($request->private_key, true)`).
+    // A key that is not PEM text can be sent base64 encoded. Other text is validated as it is
+    // (`base64_decode($request->private_key, true)`).
     let raw = input.str("private_key").unwrap_or_default();
     let key = if raw.starts_with("-----BEGIN") {
         raw.to_string()
@@ -295,7 +295,7 @@ pub async fn update(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let input = validated_json(&headers, &uri, &body)?;
-    // `nameRules(required: false, nullable: false)`, `descriptionRules()` (4.7.5).
+    // `nameRules(required: false, nullable: false)`, `descriptionRules()`.
     let fields = [
         Field {
             name: "name",
@@ -324,8 +324,7 @@ pub async fn update(
     let effective = new_plain
         .clone()
         .unwrap_or_else(|| format_private_key(&current));
-    // v4.7.5: `validationError()` checks only new or changed keys, so older keys can still be
-    // renamed.
+    // `validationError()` checks only new or changed keys, so older keys can still be renamed.
     let normalize = |k: &str| format_private_key(k).replace("\r\n", "\n");
     let is_changed = new_plain
         .as_deref()
@@ -425,7 +424,7 @@ pub(crate) fn random_name() -> String {
 mod tests {
     use super::*;
 
-    /// `base64_decode($value, true)` (4.7.5 `create_key`).
+    /// `base64_decode($value, true)` (`create_key`).
     #[test]
     fn php_base64_strict_rejects_what_is_not_base64() {
         let d = |s: &str| php_base64_decode_strict(s);

@@ -408,7 +408,7 @@ fn session_cookie(headers: &HeaderMap) -> Option<String> {
 }
 
 /// The suffix of the session cookie names on plain HTTP (`Str::finish(config('session.cookie'),
-/// '_http')` of `TrustProxies`, 4.7.7).
+/// '_http')` of `TrustProxies`).
 const PLAIN_HTTP_SUFFIX: &str = "_http";
 
 /// The cookie header of a plain HTTP request with the names of its own cookies: the `_http`
@@ -451,7 +451,7 @@ fn https_request_cookies(raw: &str) -> String {
         .join("; ")
 }
 
-/// `getTerminalAuthHeaders()` of `docker/coolify-terminal` (4.7.7): the request headers a terminal
+/// `getTerminalAuthHeaders()` of `docker/coolify-terminal`: the request headers a terminal
 /// websocket can authenticate with, one per scheme whose session cookie the browser sent, the
 /// scheme of the page (its `Origin`) first. Upstream's terminal server takes the scheme from the
 /// cookies, never from the connection, so the scheme the proxy forwards on the terminal route
@@ -515,7 +515,7 @@ fn plain_http_set_cookie(raw: &str) -> Option<String> {
 /// https domain gets Secure cookies without `COOLIFY_RS_SECURE_COOKIES`, and plain-http access
 /// on the IP keeps working.
 ///
-/// `TrustProxies` (4.7.7): without `COOLIFY_RS_SECURE_COOKIES`, a plain HTTP request uses its own
+/// `TrustProxies`: without `COOLIFY_RS_SECURE_COOKIES`, a plain HTTP request uses its own
 /// session cookie names (`coolify_rs_session_http`, `coolify_rs_guest_http`). A browser does not
 /// let plain HTTP overwrite the Secure cookies of an HTTPS visit to the same host, so shared names
 /// broke the sign-in on port 8000 after a visit over the domain (#4313).
@@ -698,7 +698,7 @@ fn bridge_abilities(role: Role, access: &Access) -> Abilities {
     Abilities::new(levels.iter().map(|l| l.as_str().to_string()).collect())
 }
 
-/// The abilities of the in-memory token of `UseSessionTeamApiToken` (4.7.7): owners and admins get
+/// The abilities of the in-memory token of `UseSessionTeamApiToken`: owners and admins get
 /// read, write, deploy and read:sensitive; members the ones their access grants give (each grant
 /// level with the levels it includes).
 fn canvas_abilities(m: &Membership) -> Abilities {

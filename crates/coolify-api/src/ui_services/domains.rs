@@ -294,8 +294,8 @@ async fn save_list(
             ));
         }
     }
-    // `ServiceApplication::portRequiresConfirmation($fqdn, $requiredPort)` (4.7: a domain
-    // without a port routes to the required port).
+    // `ServiceApplication::portRequiresConfirmation($fqdn, $requiredPort)`: a domain without a
+    // port routes to the required port.
     if options.check_ports
         && !options.force_port
         && let Some(required) = required_port(s, app)

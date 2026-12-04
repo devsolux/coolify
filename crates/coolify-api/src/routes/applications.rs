@@ -242,8 +242,8 @@ pub(crate) async fn present_preloaded(
         None => swarm_server(state, a).await?,
     };
     let mut r = APPLICATION.present(a.raw.clone());
-    // 4.7.7: `removeSensitiveData()` asks `canReadResourceSecretsFromApi($application)`; the plain
-    // model of `exposeSensitiveFields()` keeps `can_read_sensitive`.
+    // `removeSensitiveData()` asks `canReadResourceSecretsFromApi($application)`; the plain model
+    // of `exposeSensitiveFields()` keeps `can_read_sensitive`.
     let secrets = if model {
         ctx.can_read_sensitive
     } else {
@@ -565,7 +565,7 @@ pub(crate) static DOCKER_IMAGE_TAG: std::sync::LazyLock<regex::Regex> = std::syn
 );
 
 /// `CancelPreviousDeployments::tryFrom($request->string('cancel_previous', 'none')->trim()->lower())`
-/// of `DeployController::deploy` (4.7.5): the canonical value, or `None` for anything else.
+/// of `DeployController::deploy`: the canonical value, or `None` for anything else.
 /// A missing, null or blank parameter is `none`.
 pub(crate) fn parse_cancel_previous(raw: Option<&str>) -> Option<&'static str> {
     let value = raw.map(|v| php_trim(v).to_lowercase());
@@ -577,7 +577,7 @@ pub(crate) fn parse_cancel_previous(raw: Option<&str>) -> Option<&'static str> {
     }
 }
 
-/// `$changesPreview` of `DeployController::by_uuids` (4.7.5): a docker tag that is not the one
+/// `$changesPreview` of `DeployController::by_uuids`: a docker tag that is not the one
 /// the preview has (or a tag for a preview that does not exist yet).
 pub(crate) fn deploy_changes_preview(docker_tag: Option<&str>, stored_tag: Option<&str>) -> bool {
     docker_tag.is_some_and(|t| Some(t) != stored_tag)
@@ -600,7 +600,7 @@ static PORTS_EXPOSES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::n
 static HEALTH_PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"^[a-zA-Z0-9/\-_.~%,;]+$").unwrap_or_else(|_| unreachable!())
 });
-/// `not_regex:/[\x00-\x1F\x7F]/` of `health_check_response_text` (4.7.7).
+/// `not_regex:/[\x00-\x1F\x7F]/` of `health_check_response_text`.
 static HEALTH_RESPONSE_CONTROL_CHARS: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new(r"[\x00-\x1F\x7F]").unwrap_or_else(|_| unreachable!())
@@ -962,7 +962,7 @@ pub(super) fn shared_rules(overrides: Vec<Field>) -> Vec<Field> {
         ),
         field(
             "ports_mappings",
-            // `ValidationPatterns::portMappingRules()` (v4.6.0): the mappings the UI accepts.
+            // `ValidationPatterns::portMappingRules()`: the mappings the UI accepts.
             vec![
                 Rule::Nullable,
                 Rule::String,
@@ -1007,7 +1007,7 @@ pub(super) fn shared_rules(overrides: Vec<Field>) -> Vec<Field> {
             "health_check_method",
             vec![Rule::String, Rule::In(&["GET", "HEAD", "POST", "OPTIONS"])],
         ),
-        // 4.7.7: `integer|between:100,599`.
+        // `integer|between:100,599`.
         field(
             "health_check_return_code",
             vec![Rule::Integer, Rule::Between(100, 599)],
@@ -1016,7 +1016,7 @@ pub(super) fn shared_rules(overrides: Vec<Field>) -> Vec<Field> {
             "health_check_scheme",
             vec![Rule::String, Rule::In(&["http", "https"])],
         ),
-        // 4.7.7: `['string', 'nullable', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/']`.
+        // `['string', 'nullable', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/']`.
         field(
             "health_check_response_text",
             vec![
@@ -1154,7 +1154,7 @@ async fn create_prologue(
     // Base validation, with the extra-field messages appended.
     let base = [
         // `ValidationPatterns::nameRules(required: false, nullable: false)` and
-        // `descriptionRules()` (4.7.5: names and descriptions validated like the UI).
+        // `descriptionRules()` (names and descriptions validated like the UI).
         field("name", crate::validation::patterns::present_name_rules()),
         field(
             "description",
@@ -1293,7 +1293,7 @@ async fn create_prologue(
         StatusCode::NOT_FOUND,
         "Server not found.",
     ))?;
-    // `$this->authorize('placeResource', $server)` (4.7.5).
+    // `$this->authorize('placeResource', $server)`.
     crate::place_resource::authorize(state, ctx, &server).await?;
     let server_settings = server.settings.clone().unwrap_or_default();
     if crate::routes::servers::effective_role_is_build(&server_settings) {
@@ -1536,7 +1536,7 @@ const IMAGE_SETTINGS: &[(&str, &str)] = &[
 ];
 
 /// PHP `trim()` (the model's `saving` hook trims git and command columns).
-/// The host binding check of `validateDataApplications()` (v4.6.0): the container port is after
+/// The host binding check of `validateDataApplications()`: the container port is after
 /// the last `:`, and an empty host port makes Docker pick a free port.
 pub(crate) fn duplicate_host_binding(text: &str) -> Option<&'static str> {
     static PROTOCOL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -1571,7 +1571,7 @@ pub(crate) fn php_trim(s: &str) -> String {
 
 /// `$application->save()` and the rest of the type branch: the `created` hook, the
 /// generated domain, read-only labels, `isConfigurationChanged(true)`, instant deploy, 201.
-/// `sharedImageNameValidationResponse()` (v4.6.0): another application of the team builds the same
+/// `sharedImageNameValidationResponse()`: another application of the team builds the same
 /// Docker image name.
 pub(crate) async fn shared_image_name_check(
     state: &AppState,
@@ -1616,7 +1616,7 @@ async fn finish_create(
             _ => None,
         })
         .unwrap_or_default();
-    // `sharedImageNameValidationResponse($application)` right before `save()` (v4.6.0).
+    // `sharedImageNameValidationResponse($application)` right before `save()`.
     let image_name = columns
         .iter()
         .rev()
@@ -1732,7 +1732,7 @@ async fn finish_create(
         ctx.team_id,
     )
     .await?;
-    // 4.7.5: `ResourceDnsRecords::queueAutomaticRecords($application, [])`.
+    // `ResourceDnsRecords::queueAutomaticRecords($application, [])`.
     crate::routes::dns_records::queue_automatic_records(
         state,
         crate::routes::dns_records::Kind::Application,
@@ -2174,25 +2174,19 @@ async fn create_git(
                 ));
             }
             // fill() takes both from the request; the password goes through the `encrypted` cast.
-            if state
-                .db
-                .schema()
-                .has_column("applications", "git_https_password")
-            {
-                let enc = state.encrypter.as_ref().ok_or(ApiError::Internal)?;
-                if let Some(v) = cx.input.get("git_https_username") {
-                    source_columns.push((
-                        "git_https_username",
-                        ColumnValue::Text(fields::php_text(v)?),
-                    ));
-                }
-                if let Some(v) = cx.input.get("git_https_password") {
-                    let plain = fields::php_text(v)?;
-                    source_columns.push((
-                        "git_https_password",
-                        ColumnValue::Text(plain.map(|p| enc.encrypt_string(&p))),
-                    ));
-                }
+            let enc = state.encrypter.as_ref().ok_or(ApiError::Internal)?;
+            if let Some(v) = cx.input.get("git_https_username") {
+                source_columns.push((
+                    "git_https_username",
+                    ColumnValue::Text(fields::php_text(v)?),
+                ));
+            }
+            if let Some(v) = cx.input.get("git_https_password") {
+                let plain = fields::php_text(v)?;
+                source_columns.push((
+                    "git_https_password",
+                    ColumnValue::Text(plain.map(|p| enc.encrypt_string(&p))),
+                ));
             }
             if let Some(p) = parts.filter(|p| p.host == "github.com") {
                 let path = p.path_or_root();
@@ -2210,7 +2204,7 @@ async fn create_git(
             }
         }
         GitKind::GithubApp => {
-            // 4.7.5 (8011d0d6a): a Git source is a team credential.
+            // 8011d0d6a: a Git source is a team credential.
             ctx.authorize_team_credentials()?;
             let github_app = apps::github_app_for_team(
                 &state.db,
@@ -2245,7 +2239,7 @@ async fn create_git(
                 tracing::error!(error = %e, "github repository check failed");
                 SERVER_ERROR
             })?;
-            // 4.7.7: a rate limit is reported as such, not as a missing repository.
+            // A rate limit is reported as such, not as a missing repository.
             if let Some(message) = coolify_jobs::github::github_rate_limit_message(
                 answer.status,
                 &answer.headers,
@@ -2297,7 +2291,7 @@ async fn create_git(
             ));
         }
         GitKind::GiteaApp => {
-            // 4.7.5 (8011d0d6a): a Git source is a team credential.
+            // 8011d0d6a: a Git source is a team credential.
             ctx.authorize_team_credentials()?;
             // `giteaAppRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository)`.
             let source = super::gitea_apps::team_source_by_uuid(
@@ -2345,7 +2339,7 @@ async fn create_git(
                 StatusCode::NOT_FOUND,
                 "Private Key not found.",
             ))?;
-            // 4.7.5 (8011d0d6a): a private key is a team credential.
+            // 8011d0d6a: a private key is a team credential.
             ctx.authorize_team_credentials()?;
             source_columns.push(("private_key_id", ColumnValue::Int(key.id)));
         }
@@ -2671,7 +2665,7 @@ pub(crate) async fn model_array(
 }
 
 /// `removeSensitiveData($deployment)` + `serializeApiResponse`. `secrets`:
-/// `canReadResourceSecretsFromApi($deployment->application)` (4.7.7).
+/// `canReadResourceSecretsFromApi($deployment->application)`.
 fn present_deployment(secrets: bool, d: &Deployment, serialize: bool) -> Value {
     let mut r: Record = APPLICATION_DEPLOYMENT_QUEUE.present(d.raw.clone());
     for k in ["configuration_snapshot", "configuration_diff"] {
@@ -2708,7 +2702,7 @@ pub async fn deployments(
         d.str("application_id")
             .is_some_and(|id| team_apps.contains(id))
     }) {
-        // 4.7.7: a member reads the logs of the applications their grants allow.
+        // A member reads the logs of the applications their grants allow.
         let secrets = ctx.can_read_sensitive
             || (ctx.has_read_sensitive_ability()
                 && apps::find_by_id(&state.db, d.application_id)
@@ -2814,7 +2808,7 @@ pub async fn cancel_deployment(
     if !matches!(prev.as_deref(), Some("queued" | "in_progress")) {
         return Ok(message(prev.as_deref().unwrap_or_default()));
     }
-    // 4.7.7: `'finished_at' => now()` with the cancelled status.
+    // `'finished_at' => now()` with the cancelled status.
     coolify_db::database_parts::update_row(
         &state.db,
         "application_deployment_queues",
@@ -3055,7 +3049,7 @@ pub async fn deploy(
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty());
     let bad = |m: &'static str| Err(ApiError::Message(StatusCode::BAD_REQUEST, m));
-    // 4.7.5: `CancelPreviousDeployments::tryFrom(...)` of `cancel_previous` (default `none`).
+    // `CancelPreviousDeployments::tryFrom(...)` of `cancel_previous` (default `none`).
     let Some(cancel_previous) = parse_cancel_previous(s("cancel_previous").as_deref())
         .and_then(CancelPreviousDeployments::parse)
     else {
@@ -3070,7 +3064,7 @@ pub async fn deploy(
     if tag.is_some() && pr != 0 {
         return bad("You can only use tag or pr, not both.");
     }
-    // 4.7.5 (f4cbf63e7): `ValidationPatterns::isValidDockerImageTag($dockerTag, allowVariables: false)`.
+    // f4cbf63e7: `ValidationPatterns::isValidDockerImageTag($dockerTag, allowVariables: false)`.
     if docker_tag
         .as_deref()
         .is_some_and(|t| !is_valid_docker_image_tag(t, false))
@@ -3115,7 +3109,7 @@ pub async fn deploy(
                 } else if crate::routes::services::require(&ctx, &s, AccessLevel::Deploy).is_err() {
                     json!({"message": "Unauthorized to deploy this service.", "resource_uuid": u})
                 } else {
-                    // 4.7.7: `StartService::run($resource, pullLatestImages: true)`.
+                    // `StartService::run($resource, pullLatestImages: true)`.
                     jobs.spawn_service_start(s.id, true, false);
                     tracing::info!(target: "audit", event = "api.service.deployed", team_id = ctx.team_id, service_uuid = %s.uuid, "service deployed");
                     json!({
@@ -3147,13 +3141,13 @@ pub async fn deploy(
         let mut git_type = None;
         if pr != 0 {
             if a.str("build_pack") == Some("dockerimage") {
-                // 4.7.5 (25b4236e3): deploy access is checked before the deploy writes a Docker
+                // 25b4236e3: deploy access is checked before the deploy writes a Docker
                 // Image preview.
                 if !ctx.can_app(AccessLevel::Deploy, &a) {
                     items.push(json!({"message": "Unauthorized to deploy this application.", "resource_uuid": u}));
                     continue;
                 }
-                // 4.7.5 (c75e7078b): opening a preview or changing its docker tag changes what
+                // c75e7078b: opening a preview or changing its docker tag changes what
                 // runs, so it needs the write permission and the update policy (`canChangePreview`).
                 let current = coolify_db::application_ops::preview(&state.db, a.id, pr).await?;
                 let stored_tag = current
@@ -3258,7 +3252,7 @@ pub async fn deploy(
 mod tests {
     use super::*;
 
-    /// `DeployController::deploy` (4.7.5): `cancel_previous`.
+    /// `DeployController::deploy`: `cancel_previous`.
     #[test]
     fn cancel_previous_values() {
         assert_eq!(parse_cancel_previous(None), Some("none"));
@@ -3270,7 +3264,7 @@ mod tests {
         assert_eq!(parse_cancel_previous(Some("true")), None);
     }
 
-    /// `DeployController::deploy` (4.7.5, f4cbf63e7): `docker_tag` is a literal Docker tag.
+    /// `DeployController::deploy` (f4cbf63e7): `docker_tag` is a literal Docker tag.
     #[test]
     fn deploy_docker_tags_are_literal_tags() {
         for ok in ["pr-12", "v1.2.3", "a_b.c-d", "latest"] {
@@ -3282,7 +3276,7 @@ mod tests {
         assert!(!is_valid_docker_image_tag(&"a".repeat(129), false));
     }
 
-    /// `DeployController::by_uuids` (4.7.5, c75e7078b): which deploys change a preview.
+    /// `DeployController::by_uuids` (c75e7078b): which deploys change a preview.
     #[test]
     fn deploys_that_change_a_docker_image_preview() {
         // Redeploying without a tag, or with the stored tag, changes nothing.

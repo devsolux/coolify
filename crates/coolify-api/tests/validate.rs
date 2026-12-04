@@ -16,7 +16,7 @@ use coolify_remote::{Remote, RemoteConfig};
 use serde_json::json;
 
 const W: Option<&str> = Some("acme_owner_write");
-/// DELETE routes need the `delete` ability since 4.6.0.
+/// DELETE routes need the `delete` ability.
 const DEL: Option<&str> = Some("acme_owner_delete");
 
 /// Answers validation's commands; the SSH user picks the scenario.
@@ -275,7 +275,7 @@ async fn changing_the_address_drops_the_pinned_host_key() {
         .await;
     assert_eq!(r.status, 201, "{}", r.body);
     assert!(pin.exists(), "a rename keeps the pin");
-    // v4.7.5: the pinned key is in `server_settings`, with a known_hosts file named by its hash.
+    // The pinned key is in `server_settings`, with a known_hosts file named by its hash.
     sqlx::query(
         "UPDATE server_settings SET ssh_host_key = 'ssh-ed25519 AAAA', ssh_host_key_source = 'tofu', \
          ssh_host_key_pending = 'ssh-ed25519 BBBB' WHERE server_id = (SELECT id FROM servers WHERE uuid = $1)",

@@ -106,10 +106,10 @@ fn format_preview(r: &Record) -> Value {
 }
 
 /// `'errors' => [$field => [$message]]`.
-/// `ApplicationPreviewsController::store` (4.7.5): the 403 of a token without `write`.
+/// `ApplicationPreviewsController::store`: the 403 of a token without `write`.
 pub(crate) const PREVIEW_CHANGE_NEEDS_WRITE: &str = "Missing required permissions: write. Opening a preview, changing its pull request URL, git type, or docker tag, or choosing a commit needs the write permission. The deploy permission only redeploys an existing preview.";
 
-/// `$changesPreview` of `ApplicationPreviewsController::store` (4.7.5): the request opens a
+/// `$changesPreview` of `ApplicationPreviewsController::store`: the request opens a
 /// preview, changes its pull request URL, git type or docker tag, or chooses a commit.
 pub(crate) fn changes_preview(
     existing: Option<&Record>,
@@ -439,7 +439,7 @@ pub async fn store(
         ));
     }
     let html_url = input.str("pull_request_html_url");
-    // 4.7.5 (c75e7078b, 769bddb32): opening a preview, changing what it runs, or choosing a commit
+    // c75e7078b, 769bddb32: opening a preview, changing what it runs, or choosing a commit
     // needs the write permission and the update policy. The deploy permission only redeploys.
     if changes_preview(
         existing.as_ref(),
@@ -915,7 +915,7 @@ mod tests {
         r
     }
 
-    /// 4.7.5: the deploy permission only redeploys an existing preview.
+    /// The deploy permission only redeploys an existing preview.
     #[test]
     fn redeploying_an_existing_preview_changes_nothing() {
         let p = preview("https://example.test/pr/1", Some("github"), None);

@@ -83,7 +83,7 @@ pub static SERVICE_APPLICATION: ModelSpec = ModelSpec {
         "is_permanent_redirect_enabled",
         "domain_dns_statuses",
         "domain_port_overrides",
-        // v4.7.5 (`markServicePartsRemovedFromCompose()`).
+        // `markServicePartsRemovedFromCompose()`.
         "is_removed_from_compose",
     ],
     hidden: &["domain_dns_statuses", "domain_port_overrides"],
@@ -124,7 +124,7 @@ pub static SERVICE_DATABASE: ModelSpec = ModelSpec {
         "is_migrated",
         "custom_type",
         "public_port_timeout",
-        // v4.7.5 (`markServicePartsRemovedFromCompose()`).
+        // `markServicePartsRemovedFromCompose()`.
         "is_removed_from_compose",
     ],
     hidden: &[],
@@ -1325,9 +1325,9 @@ pub async fn replicate_children(
         .execute(db.pool())
         .await?;
     }
-    // Each copy goes through `EnvironmentVariable::performInsert()` (v4.7): the second row of a key
-    // fails the clone like upstream's unique check. The new service has no variables yet, so only
-    // a duplicate in the source can collide.
+    // Each copy goes through `EnvironmentVariable::performInsert()`: the second row of a key fails
+    // the clone like upstream's unique check. The new service has no variables yet, so only a
+    // duplicate in the source can collide.
     let duplicate: Option<String> = sqlx::query_scalar(
         "SELECT key FROM (SELECT id, key, row_number() OVER (PARTITION BY key, is_preview ORDER BY id) AS n \
          FROM environment_variables WHERE resourceable_type = $1 AND resourceable_id = $2) x WHERE n = 2 ORDER BY id LIMIT 1",

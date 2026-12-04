@@ -91,8 +91,8 @@ const WS: &[&[Ability]] = &[&[Ability::WriteSensitive]];
 const D: &[&[Ability]] = &[&[Deploy]];
 /// `api.ability:write` then `api.ability:deploy`.
 const WD: &[&[Ability]] = &[&[Write], &[Deploy]];
-/// `api.ability:delete`: every DELETE route since upstream 4.6.0, where delete became its own
-/// ability (`add_access_grants_to_team_members_and_tokens` gave it to tokens that could write).
+/// `api.ability:delete`: every DELETE route, where delete is its own ability
+/// (`add_access_grants_to_team_members_and_tokens` gave it to tokens that could write).
 const DEL: &[&[Ability]] = &[&[Ability::Delete]];
 
 pub const ROUTES: &[RouteSpec] = &[
@@ -306,7 +306,7 @@ pub const ROUTES: &[RouteSpec] = &[
         group: Group::Main,
         abilities: W,
     },
-    // v4.6.0 `api.ability:delete` (access grants); write until that ability is ported.
+    // `api.ability:delete` (access grants); write until that ability is ported.
     RouteSpec {
         method: "DELETE",
         uri: "api/v1/security/integration-tokens/{uuid}",
@@ -715,7 +715,7 @@ pub const ROUTES: &[RouteSpec] = &[
         group: Group::Main,
         abilities: W,
     },
-    // v4.6.0 `api.ability:delete` (access grants); write until that ability is ported.
+    // `api.ability:delete` (access grants); write until that ability is ported.
     RouteSpec {
         method: "DELETE",
         uri: "api/v1/{resource_type}/{uuid}/secret-manager",
@@ -758,7 +758,7 @@ pub const ROUTES: &[RouteSpec] = &[
         group: Group::Main,
         abilities: W,
     },
-    // v4.6.0 `api.ability:delete` (access grants); write until that ability is ported.
+    // `api.ability:delete` (access grants); write until that ability is ported.
     RouteSpec {
         method: "DELETE",
         uri: "api/v1/applications/{uuid}/dns/{hostname}",
@@ -783,7 +783,7 @@ pub const ROUTES: &[RouteSpec] = &[
         group: Group::Main,
         abilities: W,
     },
-    // v4.6.0 `api.ability:delete` (access grants); write until that ability is ported.
+    // `api.ability:delete` (access grants); write until that ability is ported.
     RouteSpec {
         method: "DELETE",
         uri: "api/v1/services/{uuid}/dns/{hostname}",
@@ -2158,7 +2158,7 @@ pub const ROUTES: &[RouteSpec] = &[
         group: Group::Main,
         abilities: W,
     },
-    // Image scanning (4.7.x): `VulnerabilitiesController`, `ServerImageScanningController`.
+    // Image scanning: `VulnerabilitiesController`, `ServerImageScanningController`.
     RouteSpec {
         method: "GET",
         uri: "api/v1/vulnerabilities",

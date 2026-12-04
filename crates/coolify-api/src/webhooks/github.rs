@@ -190,7 +190,7 @@ async fn process_pull_request(
         }
     }
     if let Err(e) =
-        // `recordSameRepository(! $this->isForkPullRequest)` (4.7.7).
+        // `recordSameRepository(! $this->isForkPullRequest)`.
         ensure_preview(
             &state,
             &a,
@@ -824,7 +824,7 @@ async fn handle_workflow_job(
             store::set_conclusion(&state.db, e.id, &details, conclusion.as_deref(), now).await?;
             let fresh = store::execution_by_id(&state.db, e.id).await?;
             let status = fresh.map(|f| f.status).unwrap_or_default();
-            // 4.7.7: a run that Coolify cancelled after the runner container failed stays failed.
+            // A run that Coolify cancelled after the runner container failed stays failed.
             if is_active(&status)
                 || (status == "failed" && conclusion.as_deref() != Some("cancelled"))
             {

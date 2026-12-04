@@ -1,5 +1,5 @@
-//! Session endpoints behind `Livewire\Security\PrivateKey\Show` (upstream v4.7.5): the editor of
-//! the keys list without the stored key, the password-confirmed reveal, and the "Used by" list.
+//! Session endpoints behind `Livewire\Security\PrivateKey\Show`: the editor of the keys list
+//! without the stored key, the password-confirmed reveal, and the "Used by" list.
 //! The save goes through `PATCH /ui/api/v1/security/keys/{uuid}` with the new key only when one
 //! was pasted (`newPrivateKey`).
 

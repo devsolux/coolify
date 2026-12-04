@@ -150,8 +150,8 @@ pub async fn list_certificates(srv: &Srv) -> Result<Vec<Value>, String> {
     if list.is_empty() {
         return Ok(list);
     }
-    // v4.7.5: `in_use` is false when no route of the proxy and no resource on the server uses a
-    // domain of the certificate, and null when Coolify could not check it.
+    // `in_use` is false when no route of the proxy and no resource on the server uses a domain of
+    // the certificate, and null when Coolify could not check it.
     let known = routing_configuration(srv)
         .await
         .map(|text| hostnames(&text));
@@ -303,8 +303,8 @@ fn delete_many_from_contents(contents: &[u8], ids: &[String]) -> Result<String, 
     Ok(php_json::encode_pretty(&data) + "\n")
 }
 
-/// `DeleteTraefikCertificate::handle($server, $certificateIds)` (v4.7.5): deletes the
-/// certificates in one write, so acme.json gets one backup.
+/// `DeleteTraefikCertificate::handle($server, $certificateIds)`: deletes the certificates in one
+/// write, so acme.json gets one backup.
 pub async fn delete_certificates(srv: &mut Srv, ids: &[String]) -> Result<Vec<Value>, String> {
     if !is_traefik(srv) {
         return Err("TLS certificates can only be managed for Traefik proxies.".to_string());

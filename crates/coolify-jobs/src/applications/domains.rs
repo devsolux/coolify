@@ -408,7 +408,7 @@ pub async fn generate_url(
     format!("{}://{uuid}.{}{path}", p.scheme, p.host)
 }
 
-/// The last step of `domainConflictKey($domain)` (v4.7): the URL port is the container port, and
+/// The last step of `domainConflictKey($domain)`: the URL port is the container port, and
 /// the public address does not include it. `domain` has no scheme anymore.
 pub fn conflict_key_without_port(domain: &str) -> String {
     static PORT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {

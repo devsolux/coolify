@@ -195,7 +195,7 @@ fn docker_tag_errors(tag: Option<&str>, attribute: &str) -> Vec<String> {
     errors
 }
 
-/// `validatePreviewInput()` (v4.7.7): the pull request URL must be an http(s) URL
+/// `validatePreviewInput()`: the pull request URL must be an http(s) URL
 /// (`url:http,https|max:2048`) and the Docker tag a valid image tag. The `handleError` toast of a
 /// failure (`ValidationException::summarize`).
 fn preview_input_error(html_url: Option<&str>, tag: Option<&str>) -> Option<String> {
@@ -1014,7 +1014,7 @@ async fn add_docker_image_preview(
         }
     };
     let tag = body_text(&body, "tag").trim();
-    // `validateOnly('manualDockerTag')` with `dockerImageTagRules()` (v4.7.7).
+    // `validateOnly('manualDockerTag')` with `dockerImageTagRules()`.
     if let Some(message) = docker_tag_errors(Some(tag), "manual docker tag").first() {
         return Ok(field_error("tag", message));
     }
@@ -1120,7 +1120,7 @@ async fn save_tag(
     let a = admin_application(&state, &ctx, &kind, &uuid).await?;
     let preview = preview_of(&state, &a, pr).await?;
     let tag = body.get("tag").and_then(Value::as_str);
-    // `validateOnly("previewDockerTags.{$preview->id}")` (v4.7.7) inside the `try`: a toast.
+    // `validateOnly("previewDockerTags.{$preview->id}")` inside the `try`: a toast.
     if let Some(message) = crate::ui_notifications::summarize(&docker_tag_errors(tag, "docker tag"))
     {
         return Ok(toast(message));
@@ -1541,7 +1541,7 @@ async fn domain_remove(
 mod tests {
     use super::*;
 
-    /// `validatePreviewInput()` (v4.7.7): only http(s) URLs and valid Docker image tags.
+    /// `validatePreviewInput()`: only http(s) URLs and valid Docker image tags.
     #[test]
     fn preview_input_is_validated() {
         assert_eq!(preview_input_error(None, None), None);

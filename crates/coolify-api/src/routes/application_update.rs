@@ -481,7 +481,7 @@ pub async fn update(
     }
     let mut github_app = None;
     let mut gitea = None;
-    // 4.7.5 (cc996a1d9): a request names one Git source.
+    // cc996a1d9: a request names one Git source.
     if input.has("github_app_uuid") && input.has("gitea_app_uuid") {
         let mut errors = Map::new();
         errors.insert(
@@ -550,7 +550,7 @@ pub async fn update(
             StatusCode::NOT_FOUND,
             "Github App not found.",
         ))?;
-        // 4.7.5 (8011d0d6a): `if (! $application->source?->is($newSource))
+        // 8011d0d6a: `if (! $application->source?->is($newSource))
         // $this->authorize('useTeamCredentials', $application)`.
         let same_source = found.str("source_type") == Some("App\\Models\\GithubApp")
             && found.int("source_id").is_some()
@@ -582,7 +582,7 @@ pub async fn update(
     let app_settings = fields::settings_from_request(&input);
     fields::check_container_name_prefix(&state, &app_settings, server_id, Some(found.id)).await?;
     // `(clone $application)->fill($request->only(['docker_registry_image_name', 'build_pack']))`:
-    // when either changes, no other application of the team may build the same image (v4.6.0).
+    // when either changes, no other application of the team may build the same image.
     let requested = |k: &str| match input.get(k) {
         Some(v) => v.as_str().map(str::to_owned),
         None => found.str(k).map(str::to_owned),
@@ -814,36 +814,30 @@ async fn apply(
     }
     // fill() with `git_https_username` / `git_https_password`, then the explicit password write:
     // an empty or null password removes the credentials.
-    if state
-        .db
-        .schema()
-        .has_column("applications", "git_https_password")
-    {
-        if let Some(v) = input.get("git_https_username") {
+    if let Some(v) = input.get("git_https_username") {
+        p.set(
+            "git_https_username",
+            ColumnValue::Text(fields::php_text(v)?),
+        );
+    }
+    if input.has("git_https_password") {
+        let plain = if input.filled("git_https_password") {
+            input
+                .get("git_https_password")
+                .map(fields::php_text)
+                .transpose()?
+                .flatten()
+        } else {
+            None
+        };
+        if decrypted(enc, &original, "git_https_password")? != plain {
             p.set(
-                "git_https_username",
-                ColumnValue::Text(fields::php_text(v)?),
+                "git_https_password",
+                ColumnValue::Text(plain.as_deref().map(|v| enc.encrypt_string(v))),
             );
         }
-        if input.has("git_https_password") {
-            let plain = if input.filled("git_https_password") {
-                input
-                    .get("git_https_password")
-                    .map(fields::php_text)
-                    .transpose()?
-                    .flatten()
-            } else {
-                None
-            };
-            if decrypted(enc, &original, "git_https_password")? != plain {
-                p.set(
-                    "git_https_password",
-                    ColumnValue::Text(plain.as_deref().map(|v| enc.encrypt_string(v))),
-                );
-            }
-            if plain.is_none() {
-                p.set("git_https_username", ColumnValue::Text(None));
-            }
+        if plain.is_none() {
+            p.set("git_https_username", ColumnValue::Text(None));
         }
     }
     let proxy_runs = fields::proxy_should_run(&server);
@@ -990,7 +984,7 @@ async fn apply(
         previous_dns_hostnames.clone(),
         ctx.team_id,
     );
-    // `ResourceDnsRecords::queueAutomaticRecords()` (v4.6.0).
+    // `ResourceDnsRecords::queueAutomaticRecords()`.
     crate::routes::dns_records::queue_automatic_records(
         state,
         crate::routes::dns_records::Kind::Application,

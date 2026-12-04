@@ -268,7 +268,7 @@ pub enum RegistryAuth {
     None,
 }
 
-/// `DockerRegistryLogins::registryAuthConfig()` (v4.7.5): the `auths` login of one registry from
+/// `DockerRegistryLogins::registryAuthConfig()`: the `auths` login of one registry from
 /// the server's Docker config, for the scanner commands. The result is never stored or logged.
 pub async fn registry_auth_config(srv: &Srv, registry: &str) -> RegistryAuth {
     let config = srv

@@ -201,8 +201,8 @@
       return;
     }
     if (background) {
-      // v4.7.5 `background-validation-finished`: the dialog was opened for a background
-      // validation job, which does not drive its checkpoints; it closes when the job ends.
+      // `background-validation-finished`: the dialog was opened for a background validation
+      // job, which does not drive its checkpoints; it closes when the job ends.
       background = false;
       validating = false;
       await load();
@@ -319,7 +319,8 @@
 {/snippet}
 
 {#snippet hostKeyChangedCallout()}
-  <!-- v4.7.5 livewire/server/show.blade.php: outside the layout switch, so that the localhost server shows it too. -->
+  <!-- livewire/server/show.blade.php: outside the layout switch, so that the localhost server
+       shows it too. -->
   {#if facts?.ssh_host_key_changed}
     <Callout type="danger" title="The SSH host key of this server changed" class="mb-4">
       The server sent a host key that does not match the key that coolify-rs trusts. Check it on the

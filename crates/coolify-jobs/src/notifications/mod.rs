@@ -313,7 +313,7 @@ pub async fn deliver(
     notification: Notification,
 ) {
     plugin_events::emit(team_id, &notification);
-    // 4.7.7: a notification without enabled channels is not sent and does not claim the throttle.
+    // A notification without enabled channels is not sent and does not claim the throttle.
     if !channels::has_channels(db, encrypter, team_id, &notification).await {
         return;
     }

@@ -1,6 +1,6 @@
-//! UI read models and writes changed by the Coolify v4.7.5 port of the general interface: the
-//! dashboard's deployment lists (`Dashboard\ActiveDeployments`), the new resource page
-//! (`Project\Resource\Create`), the command palette (`GlobalSearch`) and onboarding (`Boarding\Index`).
+//! UI read models and writes of the general interface: the dashboard's deployment lists
+//! (`Dashboard\ActiveDeployments`), the new resource page (`Project\Resource\Create`), the command
+//! palette (`GlobalSearch`) and onboarding (`Boarding\Index`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

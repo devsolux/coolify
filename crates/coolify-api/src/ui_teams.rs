@@ -514,7 +514,7 @@ pub(crate) fn instance_base_url(
     app_url.to_owned()
 }
 
-/// `InviteLink::invitationUrl` (4.7.5, b31c06a7e): `rtrim(base_url(), '/')` and the route path.
+/// `InviteLink::invitationUrl` (b31c06a7e): `rtrim(base_url(), '/')` and the route path.
 /// The link is built from the instance URL, not from the request host, which a client can set.
 async fn invitation_url(state: &AppState, path: &str) -> Result<String, ApiError> {
     let (fqdn, ipv4, ipv6) = coolify_db::servers::instance_urls(&state.db).await?;
@@ -627,7 +627,7 @@ async fn invite(
     if role.trim().is_empty() {
         add("role", "The role field is required.");
     } else if Role::parse(role).is_none() {
-        // 4.7.5: `['required', Rule::enum(Role::class)]`.
+        // `['required', Rule::enum(Role::class)]`.
         add("role", "The selected role is invalid.");
     }
     if let Some(m) = summarize(&errors) {
@@ -685,7 +685,7 @@ async fn invite(
     let uuid = public_id(32);
     let mut link = invitation_url(&state, &format!("/invitations/{uuid}")).await?;
     let existing_user = coolify_db::users::find_by_email(&state.db, &email).await?;
-    // 4.7.5: `canReceiveInvitationLoginFrom()`. A pending invitation of another team keeps the
+    // `canReceiveInvitationLoginFrom()`. A pending invitation of another team keeps the
     // only login, so the admin of a second team cannot sign in as the invitee.
     let unused = match existing_user {
         Some(_) => match tp::needs_initial_invitation_login(&state.db, &email).await? {
@@ -737,14 +737,10 @@ async fn invite(
         return Ok(doubled("Invitation already sent."));
     }
     tp::set_invitation_access(&state.db, &uuid, access.as_deref()).await?;
-    let stored_access: Value = if coolify_db::access::has_invitation_access_column(&state.db) {
-        access
-            .as_deref()
-            .and_then(|a| serde_json::from_str(a).ok())
-            .unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    };
+    let stored_access: Value = access
+        .as_deref()
+        .and_then(|a| serde_json::from_str(a).ok())
+        .unwrap_or(Value::Null);
     crate::audit::log(
         &state,
         &ctx,
@@ -834,8 +830,8 @@ async fn checked_invitation(
             "You are not allowed to accept this invitation.",
         ));
     }
-    // 4.7.5: a magic link session accepts only the invitation of its own link, until the user
-    // sets a password.
+    // A magic link session accepts only the invitation of its own link, until the user sets a
+    // password.
     if invitee.force_password_reset {
         return Err(ApiError::Message(
             StatusCode::BAD_REQUEST,
@@ -1087,14 +1083,14 @@ async fn accept_link(
     let random: String = public_id(64);
     let hash = coolify_compat::password::hash(&random).ok_or(ApiError::Internal)?;
     tp::set_password(&state.db, user.id, &hash, state.now()).await?;
-    // 4.7.5: only an emailed token proves the address. A copied link can be used by the inviting
-    // admin, so it does not verify the email.
+    // Only an emailed token proves the address. A copied link can be used by the inviting admin,
+    // so it does not verify the email.
     if invitation.via == "email" {
         tp::verify_email_if_unverified(&state.db, user.id, state.now()).await?;
     }
     tp::delete_invitation(&state.db, invitation.id).await?;
     state.sessions.remove_user(user.id);
-    // 4.7.7: start a new session; the browser can hold the session of another user.
+    // Start a new session; the browser can hold the session of another user.
     crate::session::end_browser_session(&state, &headers);
     let (cookie, _) = crate::session::start_session(&state, user.id, invitation.team_id, &hash);
     audit_accepted(&state, &meta, user.id, &invitation, member).await;
@@ -1405,7 +1401,7 @@ async fn admin_delete(
 mod tests {
     use super::*;
 
-    /// `InviteLink::invitationUrl` (4.7.5, b31c06a7e): `base_url()`, never the request host.
+    /// `InviteLink::invitationUrl` (b31c06a7e): `base_url()`, never the request host.
     #[test]
     fn invitation_links_use_the_instance_url() {
         let url =

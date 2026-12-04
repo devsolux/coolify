@@ -672,7 +672,7 @@ async fn cookies_are_secure_behind_an_https_proxy() {
             plain.iter().all(|c| !c.contains("Secure")),
             "{peer} {proto} {plain:?}"
         );
-        // 4.7.7 `TrustProxies`: plain HTTP has its own session cookie name.
+        // `TrustProxies`: plain HTTP has its own session cookie name.
         assert!(
             plain
                 .iter()

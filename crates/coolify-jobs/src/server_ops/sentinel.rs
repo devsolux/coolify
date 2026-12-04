@@ -268,7 +268,7 @@ async fn start_inner(
         ),
     ];
     environments.extend(traffic_environment(&srv));
-    // v4.7.5: the settings go through an env file, so the token is in no command line.
+    // The settings go through an env file, so the token is in no command line.
     let env_file = format!("{BASE_CONFIG_DIR}/sentinel.env");
     let env_file_content = env_file_content(&environments)?;
     let traffic_dir = traffic_log_directory(&srv);

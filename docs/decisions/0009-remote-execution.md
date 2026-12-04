@@ -44,7 +44,7 @@ review comes first. The threat model is in SECURITY_MODEL.md section 8; this ADR
 4. **Hardened options.** Upstream's options, plus `BatchMode=yes`, `IdentitiesOnly=yes`, `IdentityAgent=none`,
    `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `UpdateHostKeys=no`.
    The Cloudflare tunnel `ProxyCommand=cloudflared access ssh --hostname %h` is kept as upstream has it.
-5. **Host keys: trust on first use, pinned per server, as upstream v4.7.5 does.** The pinned key is
+5. **Host keys: trust on first use, pinned per server, as upstream does.** The pinned key is
    `server_settings.ssh_host_key`. A connection gets `HostKeyAlias=coolify-<server uuid>`,
    `UserKnownHostsFile=<data>/ssh/known_hosts/known_hosts_<server uuid>_<hash>` (written from the database) and
    `StrictHostKeyChecking=no` (warn mode: connect and report a changed key) or `yes` (enforce mode: refuse it), always

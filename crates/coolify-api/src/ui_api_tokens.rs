@@ -1,6 +1,6 @@
-//! `App\Livewire\Security\ApiTokens` and `App\Livewire\Forms\ApiTokenForm` (upstream 4.6.0):
-//! tokens limited to projects, environments or resources, edited in place, paused, resumed and
-//! rolled. A member can never give a token more access than the member has.
+//! `App\Livewire\Security\ApiTokens` and `App\Livewire\Forms\ApiTokenForm`: tokens limited to
+//! projects, environments or resources, edited in place, paused, resumed and rolled. A member can
+//! never give a token more access than the member has.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -158,37 +158,22 @@ impl TokenRow {
     }
 
     /// `$token->scopes`: `None` when the token is not limited, else the readable scopes
-    /// (`Grant::listFrom($token->scopes)`, 4.7.5: an item that is not a scope is left out, so the
-    /// page opens when a token has unreadable scopes).
+    /// (`Grant::listFrom($token->scopes)`: an item that is not a scope is left out, so the page
+    /// opens when a token has unreadable scopes).
     fn scopes(&self) -> Option<Vec<Value>> {
         readable_scopes(self.scopes.as_deref())
     }
 }
 
-fn columns(state: &AppState) -> String {
-    let scopes = if acc::has_token_scopes_column(&state.db) {
-        "scopes::text"
-    } else {
-        "NULL::text"
-    };
-    let paused = if acc::has_token_paused_column(&state.db) {
-        "paused_at"
-    } else {
-        "NULL::timestamp"
-    };
-    format!(
-        "id, name, team_id, abilities, {scopes} AS scopes, {paused} AS paused_at, last_used_at, \
-         created_at, expires_at, tokenable_id"
-    )
-}
+const COLUMNS: &str = "id, name, team_id, abilities, scopes::text AS scopes, paused_at, last_used_at, \
+     created_at, expires_at, tokenable_id";
 
 /// `auth()->user()->tokens()->where('team_id', currentTeam()->id)->latest()`.
 async fn own_tokens(state: &AppState, ctx: &AuthCtx) -> Result<Vec<TokenRow>, coolify_db::DbError> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM personal_access_tokens \
+        "SELECT {COLUMNS} FROM personal_access_tokens \
          WHERE tokenable_type = 'App\\Models\\User' AND tokenable_id = $1 AND team_id = $2 \
-         ORDER BY created_at DESC, id DESC",
-        columns(state)
+         ORDER BY created_at DESC, id DESC"
     )))
     .bind(ctx.user_id)
     .bind(ctx.team_id.to_string())
@@ -203,9 +188,8 @@ async fn find_own(
     id: i64,
 ) -> Result<Option<TokenRow>, coolify_db::DbError> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM personal_access_tokens \
-         WHERE tokenable_type = 'App\\Models\\User' AND tokenable_id = $1 AND team_id = $2 AND id = $3",
-        columns(state)
+        "SELECT {COLUMNS} FROM personal_access_tokens \
+         WHERE tokenable_type = 'App\\Models\\User' AND tokenable_id = $1 AND team_id = $2 AND id = $3"
     )))
     .bind(ctx.user_id)
     .bind(ctx.team_id.to_string())
@@ -460,8 +444,6 @@ async fn index(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>
         },
         "scope_options": options.iter().map(ScopeOption::to_value).collect::<Vec<_>>(),
         "scope_labels": labels,
-        "scopes_supported": acc::has_token_scopes_column(&state.db),
-        "pause_supported": acc::has_token_paused_column(&state.db),
     }))
     .into_response())
 }
@@ -680,11 +662,6 @@ async fn validate_form(
             "A token cannot have more access than you have. Choose fewer permissions or narrower projects, environments, or resources.",
         ));
     }
-    if scopes.is_some() && !acc::has_token_scopes_column(&state.db) {
-        return Err(fail(
-            "Limiting a token to projects needs the database schema of Coolify 4.6.0.",
-        ));
-    }
     Ok(Validated {
         description,
         permissions: perms,
@@ -763,17 +740,15 @@ async fn create(
     .fetch_one(&mut *tx)
     .await
     .map_err(coolify_db::DbError::from)?;
-    if acc::has_token_scopes_column(&state.db) {
-        sqlx::query(
-            "UPDATE personal_access_tokens SET scopes = $2::json, updated_at = $3 WHERE id = $1",
-        )
-        .bind(id)
-        .bind((!scopes.is_null()).then(|| php_json(&scopes)))
-        .bind(now)
-        .execute(&mut *tx)
-        .await
-        .map_err(coolify_db::DbError::from)?;
-    }
+    sqlx::query(
+        "UPDATE personal_access_tokens SET scopes = $2::json, updated_at = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind((!scopes.is_null()).then(|| php_json(&scopes)))
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(coolify_db::DbError::from)?;
     tx.commit().await.map_err(coolify_db::DbError::from)?;
     crate::audit::log(
         &state,
@@ -823,18 +798,13 @@ async fn update(
         Expiry::Days(d) => Some(now + chrono::Duration::days(d)),
         Expiry::Never => None,
     };
-    let scopes_sql = if acc::has_token_scopes_column(&state.db) {
-        ", scopes = $5::json"
-    } else {
-        ""
-    };
     let expiry_sql = if keep {
         ""
     } else {
         ", expires_at = $4, api_token_expiration_warning_sent_at = NULL"
     };
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE personal_access_tokens SET name = $2, abilities = $3, updated_at = $6{expiry_sql}{scopes_sql} \
+        "UPDATE personal_access_tokens SET name = $2, abilities = $3, updated_at = $6{expiry_sql}, scopes = $5::json \
          WHERE id = $1"
     )))
     .bind(token.id)
@@ -880,12 +850,6 @@ async fn set_paused(
     let Some(token) = find_own(&state, &ctx, id).await? else {
         return Ok(toast_error(StatusCode::NOT_FOUND, NOT_FOUND));
     };
-    if !acc::has_token_paused_column(&state.db) {
-        return Ok(toast_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Pausing a token needs the database schema of Coolify 4.6.0.",
-        ));
-    }
     if token.paused_at.is_some() != paused {
         let now = state.now();
         sqlx::query(
@@ -980,8 +944,7 @@ async fn revoke(
 mod tests {
     use super::*;
 
-    /// `Grant::listFrom($token->scopes)` (4.7.5): the page opens when a token has unreadable
-    /// scopes.
+    /// `Grant::listFrom($token->scopes)`: the page opens when a token has unreadable scopes.
     #[test]
     fn unreadable_token_scopes_are_left_out() {
         assert_eq!(readable_scopes(None), None);

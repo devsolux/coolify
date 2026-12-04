@@ -687,8 +687,8 @@ pub async fn check_updates(srv: &Srv) -> Map<String, Value> {
             "reboot_required".into(),
             parse_reboot(&quiet(REBOOT_CHECK).await),
         );
-        // v4.7.5: the kernels, so the vulnerability list can tell an installed fix that waits
-        // for a reboot from a kernel that does not run.
+        // The kernels, so the vulnerability list can tell an installed fix that waits for a reboot
+        // from a kernel that does not run.
         out.insert(
             "kernels".into(),
             parse_kernels(&quiet(KERNELS_COMMAND).await).unwrap_or(Value::Null),
@@ -903,7 +903,7 @@ pub async fn update_package(
     update_packages(srv, &packages, package_manager, all).await
 }
 
-/// `UpdatePackage::handle` at v4.7.5: `$packages` is a list; it is ignored when `$all` is true.
+/// `UpdatePackage::handle`: `$packages` is a list; it is ignored when `$all` is true.
 pub async fn update_packages(
     srv: &Srv,
     packages: &[String],
@@ -1109,7 +1109,7 @@ pub fn escaped_packages(packages: &[String]) -> Result<String, String> {
         .join(" "))
 }
 
-/// `RemoveUnusedPackages::commands()` (v4.7.5): apt autoremove also removes old kernels. dnf
+/// `RemoveUnusedPackages::commands()`: apt autoremove also removes old kernels. dnf
 /// autoremove does not, so old install-only packages (kernels) are removed separately; dnf fails
 /// when there are none. zypper removes old kernels with purge-kernels. `None` when the package
 /// manager is not supported.
@@ -1184,7 +1184,7 @@ async fn scan_host_packages_after_update(jobs: &Jobs, server_id: i64) {
     }
 }
 
-/// `CheckUpdates::KERNELS_COMMAND` (v4.7.5): prints the running kernel (`RUNNING|<uname -r>`),
+/// `CheckUpdates::KERNELS_COMMAND`: prints the running kernel (`RUNNING|<uname -r>`),
 /// each installed kernel (`KERNEL|<package>|<version>[|<arch>]`), and the kernel that boots next
 /// (`BOOT|<uname -r>`, or `BOOT|newest`) when the boot loader tells it.
 pub const KERNELS_COMMAND: &str = r#"sh -c 'echo "RUNNING|$(uname -r)"; if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f="\${db:Status-Abbrev}|\${Package}|\${Version}\n" "linux-image-[0-9]*" 2>/dev/null | sed -n "s/^ii *|/KERNEL|/p"; fi; if command -v rpm >/dev/null 2>&1; then rpm -q --qf "KERNEL|%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}\n" kernel-core kernel kernel-uek-core 2>/dev/null | grep "^KERNEL|"; rpm -qa --qf "KERNEL|%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}\n" "kernel6.[0-9]" "kernel6.[0-9][0-9]" 2>/dev/null; fi; if command -v grubby >/dev/null 2>&1; then b=$(grubby --default-kernel 2>/dev/null); case "$b" in */vmlinuz-*) echo "BOOT|${b##*/vmlinuz-}";; esac; elif [ -f /etc/default/grub ]; then d=$(cat /etc/default/grub /etc/default/grub.d/*.cfg 2>/dev/null | sed -n "s/^[[:space:]]*GRUB_DEFAULT=//p" | tail -n 1 | tr -d "\042\047"); if [ "$d" = saved ]; then d=$(grub-editenv list 2>/dev/null | sed -n "s/^saved_entry=//p"); fi; case "$d" in ""|0) echo "BOOT|newest";; *) r=$(printf "%s\n" "$d" | sed -n -e "s/.*with Linux \([^ ]*\).*/\1/p" -e "s/.*gnulinux-\([0-9][^>]*\)-\(advanced\|recovery\)-.*/\1/p" | head -n 1); if [ -n "$r" ]; then echo "BOOT|$r"; fi;; esac; fi; exit 0'"#;
@@ -1335,7 +1335,7 @@ fn kernel_flavor(package: &str) -> Option<String> {
     )
 }
 
-/// `CheckUpdates::fixingUpdates()` (v4.7.5): updates of a saved check result that fix a vulnerable
+/// `CheckUpdates::fixingUpdates()`: updates of a saved check result that fix a vulnerable
 /// package: its own update, or for a kernel package that has the version in its name (Debian,
 /// Ubuntu: linux-modules-6.8.0-139-generic) the kernel updates of the same flavor, because the
 /// fixed kernel comes as a new package of the kernel meta packages. Empty on systems that only do
@@ -1372,7 +1372,7 @@ pub fn fixing_updates(package: &str, patch_result: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// `CheckUpdates::bootKernel()` (v4.7.5): the installed kernel (`{package, version, release}`)
+/// `CheckUpdates::bootKernel()`: the installed kernel (`{package, version, release}`)
 /// that the boot loader starts at the next reboot, or `None` when the last patch check could not
 /// tell.
 pub fn boot_kernel(patch_result: &Value) -> Option<Value> {
@@ -1398,7 +1398,7 @@ fn kernel_has_package(kernel: &Value, package: &str, version: &str) -> bool {
         && without_epoch(version) == without_epoch(str_at(kernel, "version").unwrap_or_default())
 }
 
-/// `CheckUpdates::kernelStatus()` (v4.7.5): kernel state of a vulnerable package, from the kernels
+/// `CheckUpdates::kernelStatus()`: kernel state of a vulnerable package, from the kernels
 /// of the last patch check:
 /// - `fixed_after_reboot`: the package belongs to the running kernel, and the kernel that boots
 ///   next has the fix.
@@ -1446,7 +1446,7 @@ fn is_rpm_kernel_package(package: &str) -> bool {
     risk_for("dnf", package) == Some("kernel") || risk_for("zypper", package) == Some("kernel")
 }
 
-/// `CheckUpdates::isOtherKernelPackage()` (v4.7.5): true for a package of an installed kernel that
+/// `CheckUpdates::isOtherKernelPackage()`: true for a package of an installed kernel that
 /// the server does not run (`uname -r`), older or newer. Its vulnerabilities are no risk now; a
 /// newer one runs after the next reboot and then replaces the running kernel. Debian kernel
 /// packages carry the release in the name (linux-modules-6.8.0-139-generic,

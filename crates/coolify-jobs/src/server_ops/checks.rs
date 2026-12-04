@@ -567,7 +567,7 @@ pub async fn check_traefik_version(jobs: &Jobs, server_id: i64) -> Result<(), St
         let latest = latest.trim_start_matches('v').to_string();
         if version_compare(&current, &latest) == std::cmp::Ordering::Less {
             clear_info(Some(store(latest.clone(), "patch_update", None))).await?;
-            // v4.7.5 `storeOutdatedInfo`: notify once per new patch version.
+            // `storeOutdatedInfo`: notify once per new patch version.
             let already_notified = previous.get("type").and_then(Value::as_str)
                 == Some("patch_update")
                 && previous.get("latest").and_then(Value::as_str) == Some(latest.as_str());

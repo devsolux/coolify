@@ -405,7 +405,7 @@ pub async fn endpoint_error(
     endpoint_error_for(url, attribute, policy, settings_url, &["http", "https"]).await
 }
 
-/// `SafeWebhookUrl::validate` of a rule with `schemes` (Coolify v4.7.0): the URL schemes to
+/// `SafeWebhookUrl::validate` of a rule with `schemes`: the URL schemes to
 /// accept, for example `sftp` for a backup storage.
 pub async fn endpoint_error_for(
     url: &str,
@@ -836,7 +836,7 @@ pub struct S3Target {
     pub secret: String,
     /// `usesPathStyleEndpoint()`: `endpoint/bucket` URLs, else `bucket.endpoint`.
     pub path_style: bool,
-    /// `skip_tls_verification` (v4.7.0): no check of the TLS certificate of the endpoint, for a
+    /// `skip_tls_verification`: no check of the TLS certificate of the endpoint, for a
     /// storage with a self-signed or private CA certificate.
     pub skip_tls_verification: bool,
 }

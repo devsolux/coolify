@@ -5,13 +5,13 @@
 //! columns, the environment variables (in insertion order, decrypted), the file storages and the
 //! persistent volumes. Generated secrets are compared by key, length and character class.
 //! The fixtures were recorded at b5823c7; the port-suffixed `SERVICE_URL_*_<port>` and
-//! `SERVICE_FQDN_*_<port>` values were updated by hand for v4.5.3 (1440ea83d,
-//! `syncComposeServiceUrlVariables`), which keeps them in sync with the service domain, and the
+//! `SERVICE_FQDN_*_<port>` values were updated by hand for 1440ea83d
+//! (`syncComposeServiceUrlVariables`), which keeps them in sync with the service domain, and the
 //! clone line of the `load-*` read commands for 1a2a5362a and 56af27d46 (`exec >&2`, the Git LFS
 //! skip, and the submodule step inside the clone script). For 1a2a5362a the preview copies the
 //! `created` hook made of generated magic variables (`SERVICE_PASSWORD_*` and friends) of these
 //! compose applications were removed by hand: a compose preview now generates its own.
-//! For v4.7.5 the `load-*` commands got the `--` before the repository (`git ls-remote --`,
+//! The `load-*` commands got the `--` before the repository (`git ls-remote --`,
 //! `git clone ... -b <branch> --`) and the fluentd log driver options of `reference-settings` got
 //! the `labels` option, both by hand.
 
@@ -29,8 +29,9 @@ const APP_KEY: &str = "base64:JgOyH5GGzVhKpVXBi9VwoVxVN2T8j3tfdGFmFzT0g5E=";
 
 const SEED: &str = "INSERT INTO instance_settings (id) VALUES (0);";
 
-/// The captured rows are upstream v4.6.0 rows: columns added later are left out of the insert, so
-/// they get their database defaults (a NOT NULL column with a default would get NULL otherwise).
+/// The captured rows are rows of an older upstream release: columns added later are left out of
+/// the insert, so they get their database defaults (a NOT NULL column with a default would get
+/// NULL otherwise).
 fn insert_row(table: &str, row: &Value) -> String {
     let cols: Vec<String> = row
         .as_object()
@@ -859,8 +860,9 @@ async fn public_pull_request_parse_does_not_use_production_values() {
         Some("shared-value")
     );
 
-    // 2dcf8eeca: a preview from before v4.5.1 (`keeps_production_values`) is not treated as
-    // public, so it keeps production values and secrets and `{{...}}` in the compose file resolves.
+    // 2dcf8eeca: a preview created by an older Coolify release (`keeps_production_values`) is
+    // not treated as public, so it keeps production values and secrets and `{{...}}` in the
+    // compose file resolves.
     sqlx::query(
         "INSERT INTO application_previews (uuid, pull_request_id, pull_request_html_url, application_id, keeps_production_values) \
          VALUES ('keepsproductionvalues', $1, 'https://example.test/pull/7', $2, true)",

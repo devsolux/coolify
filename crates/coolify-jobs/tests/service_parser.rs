@@ -47,7 +47,8 @@ async fn insert(pool: &sqlx::PgPool, table: &str, row: &Value) {
     if let Some(o) = row.as_object_mut() {
         o.retain(|k, _| table_columns.contains(k));
     }
-    // The captured rows are upstream v4.6.0 rows: columns added later get their database defaults.
+    // The captured rows are rows of an older upstream release: columns added later get their
+    // database defaults.
     let cols: Vec<String> = row
         .as_object()
         .map(|o| o.keys().map(|k| format!("\"{k}\"")).collect())

@@ -153,7 +153,7 @@ async fn mount(
     Ok(ok(res).into_response())
 }
 
-/// `createNewPrivateKey`: `generateSSHKey()`, whose default type is Ed25519 (v4.7).
+/// `createNewPrivateKey`: `generateSSHKey()`, whose default type is Ed25519.
 fn generate_pair() -> Value {
     let key = generate(KeyKind::Ed25519).unwrap_or_default();
     let public = inspect(&key).map(|i| i.public_key).unwrap_or_default();

@@ -2,8 +2,8 @@
 //!
 //! Writes reproduce upstream model behaviour:
 //! * `HasSafeStringAttribute` runs `strip_tags` on name/description when they
-//!   are assigned (an assigned `null` name becomes `""`; since 4.7.5 a `null`
-//!   description stays `NULL`);
+//!   are assigned (an assigned `null` name becomes `""`; a `null` description
+//!   stays `NULL`);
 //! * `Project::created` inserts a `project_settings` row and a `production`
 //!   environment;
 //! * `Project::deleting` deletes its environments and settings.
@@ -252,7 +252,7 @@ pub async fn create(
     )
     .bind(new_public_id())
     .bind(strip_tags(name))
-    // `HasSafeStringAttribute`: a null description stays NULL (4.7.5).
+    // `HasSafeStringAttribute`: a null description stays NULL.
     .bind(coolify_domain::naming::strip_tags_nullable(description))
     .bind(team_id)
     .bind(now)

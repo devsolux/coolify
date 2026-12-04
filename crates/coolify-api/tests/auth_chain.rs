@@ -1,5 +1,5 @@
 //! The authentication/authorization chain. Expected bodies are the bytes
-//! observed from the 4.5.0 reference (compat/diff) and upstream Pest specs:
+//! observed from the reference instance (compat/diff) and upstream Pest specs:
 //! ApiAuthorizationTest, LegacyMemberTokenTest, ApiTokenTeamLifecycleSecurityTest,
 //! ApiTokenExpirationTest, IpAllowlistTest, StateChangingRoutesUsePostTest.
 
@@ -9,7 +9,7 @@ mod common;
 
 use common::Harness;
 
-/// `EnsureTokenBelongsToCurrentTeamMember::EXCEEDS_ACCESS_MESSAGE` (4.6.0).
+/// `EnsureTokenBelongsToCurrentTeamMember::EXCEEDS_ACCESS_MESSAGE`.
 const EXCEEDS: &str = r#"{"message":"This API token has more access than you have in this team. Revoke it and create a new token."}"#;
 
 #[tokio::test]

@@ -346,8 +346,8 @@ pub struct MaintenanceResource {
     pub page: Option<String>,
     /// `maintenanceDomains()`: `(url, force_https)`.
     pub domains: Vec<(String, bool)>,
-    /// What `maintenanceProxyLabels()` reads (v4.7.5): `applications.custom_labels` when the user
-    /// edits the container labels (not Docker Compose, readonly labels off). `None` when the
+    /// What `maintenanceProxyLabels()` reads: `applications.custom_labels` when the user edits
+    /// the container labels (not Docker Compose, readonly labels off). `None` when the
     /// labels come from the domains, so the domain routes apply.
     pub custom_labels: Option<String>,
 }

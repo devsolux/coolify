@@ -62,7 +62,7 @@ async fn application(state: &AppState, ctx: &AuthCtx, uuid: &str) -> Result<Reso
     })
 }
 
-/// `canReadSensitive($task)` (4.7.7): `canReadResourceSecretsFromApi($task->application ??
+/// `canReadSensitive($task)`: `canReadResourceSecretsFromApi($task->application ??
 /// $task->service)`.
 fn can_read_sensitive(ctx: &AuthCtx, resource: &Resource) -> bool {
     ctx.can_read_secrets_of(resource.environment_id, &resource.uuid)
@@ -86,7 +86,7 @@ fn present_execution(ctx: &AuthCtx, resource: &Resource, raw: Record) -> Value {
         raw,
         &["created_at", "updated_at", "started_at", "finished_at"],
     );
-    // `worker_host`: `RecordsWorkerHost` hides it (Coolify v4.6.0).
+    // `worker_host`: `RecordsWorkerHost` hides it.
     for hidden in ["id", "scheduled_task_id", "worker_host"] {
         r.shift_remove(hidden);
     }

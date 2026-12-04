@@ -324,7 +324,7 @@ async fn a_session_runs_the_command_of_the_server() {
     send(&mut ws, json!({"pause": true})).await;
     send(&mut ws, json!({"ping": true})).await;
     assert_eq!(next(&mut ws).await, "pong");
-    // v4.7.5: `String(session.isActive)` in a text frame.
+    // `String(session.isActive)` in a text frame.
     send(&mut ws, json!({"checkActive": "check"})).await;
     assert_eq!(next(&mut ws).await, "false");
 

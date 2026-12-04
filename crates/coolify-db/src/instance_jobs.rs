@@ -48,22 +48,17 @@ pub async fn record_missed_database_backup(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    let (column, value, host) =
-        crate::worker_host::insert_parts(db.schema(), "scheduled_database_backup_executions", 6);
-    let sql = format!(
+    let query = sqlx::query(
         "INSERT INTO scheduled_database_backup_executions \
-         (uuid, database_name, scheduled_database_backup_id, status, message, local_storage_deleted, finished_at, created_at, updated_at{column}) \
-         VALUES ($1, $2, $3, 'failed', $4, false, $5, $5, $5{value})"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+         (uuid, database_name, scheduled_database_backup_id, status, message, local_storage_deleted, finished_at, created_at, updated_at, worker_host) \
+         VALUES ($1, $2, $3, 'failed', $4, false, $5, $5, $5, $6)",
+    )
         .bind(new_public_id())
         .bind(database_name)
         .bind(backup_id)
         .bind(message)
-        .bind(now);
-    if let Some(host) = host {
-        query = query.bind(host);
-    }
+        .bind(now)
+        .bind(crate::worker_host::worker_host());
     query.execute(db.pool()).await?;
     Ok(())
 }
@@ -76,21 +71,16 @@ pub async fn record_missed_volume_backup(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    let (column, value, host) =
-        crate::worker_host::insert_parts(db.schema(), "scheduled_volume_backup_executions", 5);
-    let sql = format!(
+    let query = sqlx::query(
         "INSERT INTO scheduled_volume_backup_executions \
-         (uuid, scheduled_volume_backup_id, status, message, finished_at, created_at, updated_at{column}) \
-         VALUES ($1, $2, 'failed', $3, $4, $4, $4{value})"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+         (uuid, scheduled_volume_backup_id, status, message, finished_at, created_at, updated_at, worker_host) \
+         VALUES ($1, $2, 'failed', $3, $4, $4, $4, $5)",
+    )
         .bind(new_public_id())
         .bind(backup_id)
         .bind(message)
-        .bind(now);
-    if let Some(host) = host {
-        query = query.bind(host);
-    }
+        .bind(now)
+        .bind(crate::worker_host::worker_host());
     query.execute(db.pool()).await?;
     Ok(())
 }

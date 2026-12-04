@@ -1,4 +1,4 @@
-//! Image vulnerability scanning (upstream v4.7.0+): `image_scans`, `image_sboms`,
+//! Image vulnerability scanning: `image_scans`, `image_sboms`,
 //! `image_scan_policies`, `image_scan_ignores`, and the scan columns of `server_settings`.
 //!
 //! Ports the models `ImageScan`, `ImageSbom`, `ImageScanPolicy`, `ImageScanIgnore` and the trait

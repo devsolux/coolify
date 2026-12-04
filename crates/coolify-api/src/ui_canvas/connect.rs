@@ -357,7 +357,7 @@ async fn payload(
         }));
     }
     nodes.extend(resource_nodes(state, &l, base).await?);
-    // 4.7.7 `canEdit()`: `can('update', $owner)` and a write token.
+    // `canEdit()`: `can('update', $owner)` and a write token.
     let writes = match scope {
         "project" => ctx.can(
             coolify_domain::AccessLevel::Write,
@@ -785,7 +785,7 @@ pub(super) async fn tags_canvas(
     Ok(ok(json!({
         "title": "Tags",
         "title_link": format!("{base}/tags"),
-        // 4.7.7: `allowsTeamWide($user, AccessLevel::Write, $teamId)` and a write token.
+        // `allowsTeamWide($user, AccessLevel::Write, $teamId)` and a write token.
         "can_edit": super::can_edit(
             &ctx,
             ctx.allows_team_wide(coolify_domain::AccessLevel::Write),

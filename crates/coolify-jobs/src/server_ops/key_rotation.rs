@@ -1,4 +1,4 @@
-//! Private key rotation (upstream v4.7.5): `RotatePrivateKeyJob`,
+//! Private key rotation: `RotatePrivateKeyJob`,
 //! `RemoveRotatedAuthorizedKeyJob` and the state `Livewire\Security\PrivateKey\Rotate` reads.
 //!
 //! Upstream keeps the result in the cache and the jobs in the queue. Here the result is in the

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Port of upstream livewire/project/database/import.blade.php (Project/Database/Import) and
-  // import-form.blade.php (Project/Database/ImportForm, v4.7.5: the form inside the "Import backup"
+  // import-form.blade.php (Project/Database/ImportForm: the form inside the "Import backup"
   // dialog). Files go up in Dropzone's chunk format.
   import { untrack } from 'svelte';
   import Callout from './Callout.svelte';
@@ -180,7 +180,8 @@
   const idle = 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]';
 </script>
 
-<!-- v4.7.5: import.blade.php is a plain wrapper; import-form.blade.php uses flat sections inside the dialog. -->
+<!-- import.blade.php is a plain wrapper; import-form.blade.php uses flat sections inside the
+     dialog. -->
 <div>
   {#if data}
     {#if data.unsupported}

@@ -63,7 +63,7 @@ pub async fn refresh_versions() -> Option<Value> {
     Some(data)
 }
 
-/// The Coolify version of a versions file: `coolify.version` (v4.6.0) or `coolify.v4.version`.
+/// The Coolify version of a versions file: `coolify.version` or `coolify.v4.version`.
 fn version_of(versions: &Value) -> Option<String> {
     versions
         .pointer("/coolify/version")
@@ -76,7 +76,7 @@ fn version_of(versions: &Value) -> Option<String> {
 pub const CHANNELS: [&str; 3] = ["stable", "preview", "nightly"];
 
 /// `update_channel`, `update_custom_tag` and `previous_update_channel` of the instance settings
-/// (v4.6.0, `add_update_channel_to_instance_settings_table`). An older schema is on `stable`.
+/// (`add_update_channel_to_instance_settings_table`). A missing or empty channel is `stable`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateChannel {
     pub channel: String,
@@ -201,7 +201,7 @@ pub fn newest_update_channel(channels: &Value, settings: &UpdateChannel, running
 }
 
 /// The versions this instance follows in a versions file: the file of the newest channel when it
-/// lists channels (`{"stable": {...}, "preview": {...}, "nightly": {...}}`, v4.6.0), else the
+/// lists channels (`{"stable": {...}, "preview": {...}, "nightly": {...}}`), else the
 /// file itself, a stable-only file of an older release.
 pub fn channel_versions(file: &Value, settings: &UpdateChannel, running: &str) -> (String, Value) {
     if file.get("stable").is_some_and(Value::is_object) {
@@ -242,7 +242,7 @@ pub async fn check_for_updates(jobs: &Jobs, current: &str) -> bool {
     else {
         return false;
     };
-    // A custom image is installed by hand only (v4.6.0).
+    // A custom image is installed by hand only.
     let newer = !settings.is_custom() && version_compare(&latest, current) == Ordering::Greater;
     sqlx::query(
         "UPDATE instance_settings SET new_version_available = $1, updated_at = $2 WHERE id = 0",
@@ -303,7 +303,7 @@ pub fn status_from_file(content: &str, running: &str, target: &str, now: DateTim
     })
 }
 
-/// `CoolifyUpgradeStatus::hasReachedTargetVersion`: an image tag that is not a version (v4.6.0)
+/// `CoolifyUpgradeStatus::hasReachedTargetVersion`: an image tag that is not a version
 /// counts as reached.
 pub fn has_reached_target_version(running: &str, target: &str) -> bool {
     if running.is_empty() || target.is_empty() {
@@ -547,7 +547,7 @@ pub async fn run_update_job(jobs: &Jobs, current: &str) {
 /// `UpdateCoolify::handle` with the reason an upgrade did not start.
 async fn start_update(jobs: &Jobs, current: &str, manual: bool) -> Result<bool, UpdateError> {
     let settings = UpdateChannel::load(&jobs.0.db).await;
-    // A custom image (v4.6.0) installs only when upgraded to by hand, from ghcr.io.
+    // A custom image installs only when upgraded to by hand, from ghcr.io.
     if settings.is_custom() {
         let Some(tag) = settings.custom_tag.clone().filter(|_| manual) else {
             return Ok(false);
@@ -729,7 +729,7 @@ mod tests {
         }
     }
 
-    /// `InstanceSettings::switchUpdateChannel()` (v4.6.0).
+    /// `InstanceSettings::switchUpdateChannel()`.
     #[test]
     fn switching_update_channels() {
         assert_eq!(previous_after_switch("stable", "stable", None), None);
@@ -756,7 +756,7 @@ mod tests {
         assert_eq!(previous_after_switch("custom", "stable", None), Some(None));
     }
 
-    /// `newest_update_channel()` (v4.6.0).
+    /// `newest_update_channel()`.
     #[test]
     fn newest_channel_of_the_versions_file() {
         let file = json!({
@@ -924,7 +924,7 @@ mod tests {
             now,
         );
         assert_eq!(s["status"], "complete");
-        // A custom image tag is not a version: reached once the script is done (v4.6.0).
+        // A custom image tag is not a version: reached once the script is done.
         let s = status_from_file(
             "6|Upgrade complete|2026-11-01T10:09:00+00:00",
             "1.0.0",

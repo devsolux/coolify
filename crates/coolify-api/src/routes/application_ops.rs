@@ -329,7 +329,7 @@ pub async fn clone(
         &input,
         &[
             field("destination_uuid", vec![Rule::Required, Rule::String]),
-            // `ValidationPatterns::nameRules(required: false)` (4.7.5).
+            // `ValidationPatterns::nameRules(required: false)`.
             field("name", crate::validation::patterns::optional_name_rules()),
             field("clone_volumes", vec![Rule::Boolean]),
         ],
@@ -359,7 +359,7 @@ pub async fn clone(
         input.str("destination_uuid").unwrap_or_default(),
     )
     .await?;
-    // `$this->authorize('placeResource', $destination->server)` (4.7.5).
+    // `$this->authorize('placeResource', $destination->server)`.
     crate::place_resource::authorize(&state, &ctx, &server).await?;
     // The copy redeploys the source, which the job may not be able to do yet.
     if clone_volumes && ops::has_persistent_storage(&state.db, source.id).await? {
@@ -595,7 +595,7 @@ pub async fn rollback_images(
     Ok(ok(images).into_response())
 }
 
-/// `GetRollbackImages::allows($application, $tag)` (4.7.5): the tag is the commit of a
+/// `GetRollbackImages::allows($application, $tag)`: the tag is the commit of a
 /// successful production deployment, or a listed rollback image. The rule is
 /// `Jobs::rollback_allows`, which the UI calls too; without a job runner (tests) only the first
 /// half can be asked, because the image list needs the server.
@@ -641,7 +641,7 @@ pub async fn rollback(
             errors.insert("commit".into(), json!([m]));
             ApiError::Validation(errors)
         })?;
-    // 4.7.5 (c75e7078b): `GetRollbackImages::allows($application, $commit)`. A rollback builds a
+    // c75e7078b: `GetRollbackImages::allows($application, $commit)`. A rollback builds a
     // missing image from source, so any other commit (for example of an unmerged pull request)
     // is rejected.
     if !rollback_allowed(&state, &a, &commit).await? {
@@ -793,7 +793,7 @@ pub async fn add_destination(
     .await?
     .ok_or(DESTINATION_NOT_FOUND)?;
     let server = hosting_server(&state, destination.server_id).await?;
-    // `$this->authorize('placeResource', $destination->server)` (4.7.5).
+    // `$this->authorize('placeResource', $destination->server)`.
     crate::place_resource::authorize(&state, &ctx, &server).await?;
     if a.int("destination_id") == Some(destination.id)
         && a.str("destination_type") == Some(STANDALONE_DOCKER_MORPH)

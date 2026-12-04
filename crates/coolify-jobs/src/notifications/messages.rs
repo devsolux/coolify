@@ -515,7 +515,7 @@ impl BackupTrigger {
 }
 
 impl DatabaseBackup {
-    /// `$this->database->link() ?? base_url()` (v4.7.5): the backup settings for the instance
+    /// `$this->database->link() ?? base_url()`: the backup settings for the instance
     /// database, the page of the service for a service database, else the page of the database;
     /// the instance when the database has no project.
     pub fn url(&self, ctx: &Ctx) -> String {

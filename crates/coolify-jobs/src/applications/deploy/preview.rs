@@ -261,8 +261,8 @@ impl Run {
             .map(str::to_owned)
     }
 
-    /// `$this->preview?->keeps_production_values`: previews that existed before the upgrade to
-    /// v4.5.3 (`2026_10_28_103619_add_keeps_production_values_to_application_previews_table`).
+    /// `$this->preview?->keeps_production_values`: previews that older Coolify releases created,
+    /// before `2026_10_28_103619_add_keeps_production_values_to_application_previews_table`.
     pub(super) fn preview_keeps_production_values(&self) -> bool {
         self.b
             .preview
@@ -280,15 +280,15 @@ impl Run {
     }
 
     /// `previewUsesProductionValues()`: a preview can run code from a fork when public PR
-    /// deployments are on, so it must not get production values. A preview from before v4.5.1
-    /// keeps them, because it was deployed with them.
+    /// deployments are on, so it must not get production values. A preview from an older Coolify
+    /// release keeps them, because it was deployed with them.
     pub(super) fn preview_uses_production_values(&self) -> bool {
         !self.has_public_pr_deployments() || self.preview_keeps_production_values()
     }
 
     /// `previewGetsProductionRuntimeFallback()`: a preview gets the production runtime variables
-    /// that have no preview variable, as before v4.5.1. This needs at least one runtime preview
-    /// variable, so previews without preview variables stay without production values.
+    /// that have no preview variable. This needs at least one runtime preview variable, so
+    /// previews without preview variables stay without production values.
     /// `variables`: all variables of the application.
     pub(super) fn preview_gets_production_runtime_fallback(&self, variables: &[Var]) -> bool {
         self.b.is_preview()
@@ -359,7 +359,8 @@ impl Run {
         if !self.b.is_preview() {
             return Ok(vars.into_iter().filter(|v| !v.is_preview).collect());
         }
-        // `previewVariableIdsWithProductionValues()`: a preview from before v4.5.1 keeps them.
+        // `previewVariableIdsWithProductionValues()`: a preview from an older Coolify release
+        // keeps them.
         let public = !self.preview_uses_production_values();
         Ok(vars
             .iter()

@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Port of upstream livewire/project/service/import-backup.blade.php (Project/Service/ImportBackup,
-  // v4.7.5): the content of the "Import backup" modal on the service backups page. Pick a database,
-  // then restore into it.
+  // Port of upstream livewire/project/service/import-backup.blade.php
+  // (Project/Service/ImportBackup): the content of the "Import backup" modal on the service
+  // backups page. Pick a database, then restore into it.
   import { untrack } from 'svelte';
   import DatabaseImport from './DatabaseImport.svelte';
   import Empty from './Empty.svelte';

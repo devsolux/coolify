@@ -384,7 +384,7 @@ pub async fn context(db: &Db, id: i64) -> DbResult<Option<TaskContext>> {
 
 /// `$service->applications()->get()` then `$service->databases()->get()`: `(name, status, exclude_from_status)`.
 /// Parts that are no longer in the compose file (`is_removed_from_compose`) are left out: the
-/// service status ignores them (v4.7).
+/// service status ignores them.
 pub async fn service_resources(
     db: &Db,
     service_id: i64,
@@ -440,20 +440,15 @@ pub async fn start_execution(
     started_at: NaiveDateTime,
 ) -> DbResult<i64> {
     db.ensure_writable()?;
-    let (column, value, host) =
-        crate::worker_host::insert_parts(db.schema(), "scheduled_task_executions", 5);
-    let sql = format!(
-        "INSERT INTO scheduled_task_executions (uuid, scheduled_task_id, started_at, retry_count, created_at, updated_at{column}) \
-         VALUES ($1, $2, $3, $4, $3, $3{value}) RETURNING id"
-    );
-    let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+    let query = sqlx::query_scalar(
+        "INSERT INTO scheduled_task_executions (uuid, scheduled_task_id, started_at, retry_count, created_at, updated_at, worker_host) \
+         VALUES ($1, $2, $3, $4, $3, $3, $5) RETURNING id",
+    )
         .bind(uuid)
         .bind(task_id)
         .bind(started_at)
-        .bind(retry_count);
-    if let Some(host) = host {
-        query = query.bind(host);
-    }
+        .bind(retry_count)
+        .bind(crate::worker_host::worker_host());
     Ok(query.fetch_one(db.pool()).await?)
 }
 
@@ -544,20 +539,15 @@ pub async fn record_missed_execution(
     now: NaiveDateTime,
 ) -> DbResult<()> {
     db.ensure_writable()?;
-    let (column, value, host) =
-        crate::worker_host::insert_parts(db.schema(), "scheduled_task_executions", 5);
-    let sql = format!(
-        "INSERT INTO scheduled_task_executions (uuid, scheduled_task_id, status, message, retry_count, finished_at, created_at, updated_at{column}) \
-         VALUES ($1, $2, 'failed', $3, 0, $4, $4, $4{value})"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+    let query = sqlx::query(
+        "INSERT INTO scheduled_task_executions (uuid, scheduled_task_id, status, message, retry_count, finished_at, created_at, updated_at, worker_host) \
+         VALUES ($1, $2, 'failed', $3, 0, $4, $4, $4, $5)",
+    )
         .bind(new_public_id())
         .bind(task_id)
         .bind(message)
-        .bind(now);
-    if let Some(host) = host {
-        query = query.bind(host);
-    }
+        .bind(now)
+        .bind(crate::worker_host::worker_host());
     query.execute(db.pool()).await?;
     Ok(())
 }

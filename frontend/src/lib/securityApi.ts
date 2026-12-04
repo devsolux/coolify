@@ -61,8 +61,6 @@ export interface ApiTokensPage {
   can_use: TokenPermissionRights;
   scope_options: ScopeOption[];
   scope_labels: Record<string, string>;
-  scopes_supported: boolean;
-  pause_supported: boolean;
 }
 
 export interface ApiTokenBody {

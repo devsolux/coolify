@@ -1,4 +1,4 @@
-//! `App\Http\Middleware\SwitchToResourceTeam` (4.7.7): resource pages look up their records in
+//! `App\Http\Middleware\SwitchToResourceTeam`: resource pages look up their records in
 //! the session team. When a user opens a direct link to a record of another team they belong to,
 //! the session switches to that team first, so that the page opens instead of a 404. Teams that
 //! the user is not a member of are never switched to.

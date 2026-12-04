@@ -1,6 +1,6 @@
-//! SSH host key pinning with the database (upstream v4.7.5): `SshMultiplexingHelper`
-//! (`hostKeyCheckingMode`, `hostKeyOptions`, `learnHostKey`, `loadSavedHostKeySettings`),
-//! `ServerSetting::forgetSshHostKey` and `Server::recordHostKeyMismatch`.
+//! SSH host key pinning with the database: `SshMultiplexingHelper` (`hostKeyCheckingMode`,
+//! `hostKeyOptions`, `learnHostKey`, `loadSavedHostKeySettings`), `ServerSetting::forgetSshHostKey`
+//! and `Server::recordHostKeyMismatch`.
 //!
 //! The parts without a database (options, known_hosts files, the scan) are in
 //! `coolify_remote::host_key`. coolify-rs opens no multiplexed connections, so upstream's

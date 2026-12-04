@@ -191,8 +191,8 @@ impl Run {
                 "Before deploying to multiple servers, you must set a Docker image in the General tab. More information: https://coolify.io/docs/knowledge-base/server/multiple-servers",
             ));
         }
-        // `ensureRegistryImageIsNotShared()` (v4.6.0), previews included. A restart and an
-        // additional server build nothing, so they do not check (v4.7).
+        // `ensureRegistryImageIsNotShared()`, previews included. A restart and an additional server
+        // build nothing, so they do not check.
         let image_name = self.app.str("docker_registry_image_name");
         if !(self.b.restart_only || self.is_additional)
             && let Some((_, other)) = apps::other_application_building_same_image(

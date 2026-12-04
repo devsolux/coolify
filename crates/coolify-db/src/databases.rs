@@ -691,7 +691,7 @@ impl Kind {
     }
 }
 
-/// The image `create_standalone_sqlite` gives a new SQLite database (v4.6.0, f780d7429).
+/// The image `create_standalone_sqlite` gives a new SQLite database (f780d7429).
 pub const SQLITE_IMAGE: &str = "peakimages/sqlite:3.54.1-v0.2.0";
 
 /// `PostgresUser::SUPABASE_ADMIN` (v4.7.9): the superuser of Supabase images. Their init script
@@ -736,8 +736,8 @@ pub async fn create(
     if let Some(image) = &n.image {
         cols.push(("image", ColumnValue::Text(Some(image.clone()))));
     } else if kind == Kind::Sqlite {
-        // `create_standalone_sqlite`: `$database->image = ...`. The column has no default since
-        // v4.6.0 (`2026_10_30_171359_drop_image_default_from_standalone_sqlites_table`).
+        // `create_standalone_sqlite`: `$database->image = ...`. The column has no default
+        // (`2026_10_30_171359_drop_image_default_from_standalone_sqlites_table`).
         cols.push(("image", ColumnValue::Text(Some(SQLITE_IMAGE.to_owned()))));
     }
     for (c, v) in &n.secrets {

@@ -1,6 +1,6 @@
 //! `find_resource_destination_for_current_team()` in the web UI's create forms: the destination's
 //! server must host resources (`canHostResources()`), then pass `ServerPolicy::placeResource`
-//! (upstream 4.7.5, 8011d0d6a), like the REST API. coolify-rs adds its own rule to the policy: a
+//! (8011d0d6a), like the REST API. coolify-rs adds its own rule to the policy: a
 //! database host takes no resource (ADR 0016). The components that call the finder inside `try`
 //! show the refusal as a toast; the others answer 403.
 

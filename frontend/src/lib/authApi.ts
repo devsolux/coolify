@@ -12,7 +12,7 @@ export interface GuestState {
   redirect_to_register: boolean;
   is_first_user: boolean;
   is_root_setup_window_closed: boolean;
-  /** 4.7.7 `isRootUserPredefined`: ROOT_USER_* are set, but the seeder rejected them. */
+  /** `isRootUserPredefined`: ROOT_USER_* are set, but the seeder rejected them. */
   is_root_user_predefined?: boolean;
   root_setup_minutes: number;
   two_factor_challenge: boolean;

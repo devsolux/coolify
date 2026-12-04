@@ -29,8 +29,8 @@
   const base = $derived(`/server-page/${encodeURIComponent(uuid)}/sentinel`);
   const canEdit = $derived(session.isAdmin);
   /**
-   * `isPushUrlInsecure()` (v4.7.5): Sentinel sends its token in the Authorization header of every
-   * push, readable on the network over plain HTTP. Only the known local internal endpoint stays on
+   * `isPushUrlInsecure()`: Sentinel sends its token in the Authorization header of every push,
+   * readable on the network over plain HTTP. Only the known local internal endpoint stays on
    * the coolify Docker network.
    */
   const pushUrlInsecure = $derived(!(data?.is_localhost && url === 'http://coolify:8080') && url.toLowerCase().startsWith('http://'));

@@ -60,7 +60,7 @@ pub async fn all(db: &Db) -> DbResult<Vec<ServerRow>> {
 
 /// `ServerSetting::withoutPatchCheckResult()`: the settings subquery without `patch_check_result`,
 /// the full update list of the last patch check (often tens of kilobytes), for instance-wide
-/// server loops that do not read it. The columns come from the schema discovered at startup.
+/// server loops that do not read it. The columns are the ones the schema guard read at startup.
 fn settings_without_patch_check_result(db: &Db) -> String {
     let columns: Vec<String> = db
         .schema()
@@ -249,7 +249,7 @@ pub async fn instance_urls(db: &Db) -> DbResult<(Option<String>, Option<String>,
 pub struct NewServer {
     pub uuid: String,
     pub name: String,
-    /// `HasSafeStringAttribute`: NULL when the request has none (4.7.5).
+    /// `HasSafeStringAttribute`: NULL when the request has none.
     pub description: Option<String>,
     pub ip: String,
     pub port: i64,
@@ -394,8 +394,8 @@ pub async fn resource_count(db: &Db, server_id: i64) -> DbResult<i64> {
         .await?)
 }
 
-/// `$server->primaryResources()->pluck('name')` (v4.7.5): the resources that deleting the server
-/// with "Delete all resources" deletes: the applications whose primary destination is on the
+/// `$server->primaryResources()->pluck('name')`: the resources that deleting the server with
+/// "Delete all resources" deletes: the applications whose primary destination is on the
 /// server, the databases and the services. An application that has the server only as an
 /// additional destination runs on another server, so it is detached instead.
 pub async fn primary_resource_names(db: &Db, server_id: i64) -> DbResult<Vec<String>> {
@@ -434,8 +434,8 @@ pub struct AdditionalApplication {
     pub primary_server_name: Option<String>,
 }
 
-/// `$server->additionalApplications()` (v4.7.5): the applications that use this server only as
-/// an additional destination. Their primary destination is on another server.
+/// `$server->additionalApplications()`: the applications that use this server only as an
+/// additional destination. Their primary destination is on another server.
 pub async fn additional_applications(
     db: &Db,
     server_id: i64,
@@ -484,7 +484,7 @@ pub async fn detach_additional_applications(
     Ok(())
 }
 
-/// `Server::sshEndpointInUse()` (v4.7.5): whether a server of any team already uses this SSH
+/// `Server::sshEndpointInUse()`: whether a server of any team already uses this SSH
 /// endpoint. The port is part of the endpoint, so servers behind one NAT address with different
 /// forwarded SSH ports are different servers. `ip` is already normalized.
 pub async fn ssh_endpoint_in_use(
@@ -623,7 +623,7 @@ async fn ssh_address_before(
 }
 
 /// The `saved` hook of `Server` (`wasChanged(['ip', 'port'])`) and the `updated` hook of
-/// `ServerSetting` (`wasChanged('is_cloudflare_tunnel')`) at v4.7.5:
+/// `ServerSetting` (`wasChanged('is_cloudflare_tunnel')`):
 /// `forgetSshHostKey()` removes the pinned and the pending host key after the address of the
 /// server changed, so that the next connection trusts the key of the new address.
 async fn forget_ssh_host_key_if_address_changed(

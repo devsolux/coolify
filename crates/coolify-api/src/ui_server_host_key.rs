@@ -1,5 +1,5 @@
-//! Session endpoints behind `Livewire\Server\Security\HostKey` (upstream v4.7.5): the pinned SSH
-//! host key of a server on its Security page.
+//! Session endpoints behind `Livewire\Server\Security\HostKey`: the pinned SSH host key of a
+//! server on its Security page.
 
 use axum::Extension;
 use axum::Json;

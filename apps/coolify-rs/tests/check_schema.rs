@@ -1,9 +1,10 @@
-//! `coolify-rs check-schema` against test databases: the verdict as it will be after `boot`, and
-//! migration names upstream renamed or deleted reported apart.
+//! `coolify-rs check-schema` against test databases: the verdict as it will be after `boot`,
+//! migration names upstream renamed or deleted reported apart, and a database older than the
+//! Coolify releases this build takes over refused.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use coolify_db::testing::{OLDER_COOLIFY_SQL, TestDb};
+use coolify_db::testing::{OLDER_COOLIFY_SQL, TestDb, UnguardedDb};
 use serde_json::Value;
 
 fn url(tdb: &TestDb) -> String {
@@ -12,12 +13,16 @@ fn url(tdb: &TestDb) -> String {
     format!("{base}/{}", tdb.name)
 }
 
-fn check_schema(url: &str) -> Value {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_coolify-rs"))
+fn run_check_schema(url: &str) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_coolify-rs"))
         .arg("check-schema")
         .env("DATABASE_URL", url)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn check_schema(url: &str) -> Value {
+    let out = run_check_schema(url);
     assert!(out.status.success(), "{out:?}");
     let stdout = String::from_utf8(out.stdout).unwrap();
     let json = &stdout[stdout.find('{').unwrap()..];
@@ -43,22 +48,17 @@ async fn check_schema_reports_what_boot_leaves() {
     assert_eq!(v["applied_migrations"], 535);
     tdb.drop_db().await;
 
-    // A Coolify older than v4.7.9: boot applies nothing, and it stays read-only with the
-    // migration it lacks reported missing.
-    let tdb = TestDb::new(OLDER_COOLIFY_SQL).await;
-    let v = check_schema(&url(&tdb));
-    let reason = v["read_only_reason"].as_str().unwrap_or_default();
+    // A Coolify older than v4.7.9: refused, with the Coolify releases to upgrade to.
+    let old = UnguardedDb::new(OLDER_COOLIFY_SQL).await;
+    let out = run_check_schema(&old.url);
+    assert!(!out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        reason.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
-        "{v}"
+        stderr.contains("missing 1 upstream migration(s)")
+            && stderr.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
+        "{stderr}"
     );
-    assert_eq!(v["applied_on_boot"], serde_json::json!([]));
-    assert_eq!(
-        v["missing_migrations"],
-        serde_json::json!(["2026_10_25_115811_add_is_two_factor_required_to_teams_table"])
-    );
-    assert_eq!(v["applied_migrations"], 530);
-    tdb.drop_db().await;
+    old.drop_db().await;
 
     // A newer Coolify: read-only, and the unknown name is the one reported.
     let tdb = TestDb::new(&format!(

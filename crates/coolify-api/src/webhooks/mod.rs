@@ -55,8 +55,8 @@ fn client_address(peer: Option<&ConnectInfo<SocketAddr>>) -> String {
     peer.map_or_else(|| "127.0.0.1".to_owned(), |c| c.0.ip().to_string())
 }
 
-/// The `event_header` of `auditLogWebhookFailure()` (4.7.5 adds `X-Forgejo-Event`): the first
-/// event header the request has.
+/// The `event_header` of `auditLogWebhookFailure()` (with `X-Forgejo-Event`): the first event
+/// header the request has.
 pub(crate) fn event_header(headers: &HeaderMap) -> Option<String> {
     [
         "X-GitHub-Event",
@@ -69,7 +69,7 @@ pub(crate) fn event_header(headers: &HeaderMap) -> Option<String> {
     .find_map(|name| headers.get(*name)?.to_str().ok().map(str::to_owned))
 }
 
-/// `auditFailureDeduplicationWindow('webhook.{provider}.signature_failed', $context)` (4.7.5):
+/// `auditFailureDeduplicationWindow('webhook.{provider}.signature_failed', $context)`:
 /// Sentinel pushes for a deleted server or an unpaid team fail until someone acts, so they are
 /// recorded once an hour; other webhook failures once every 300 seconds.
 pub(crate) fn failure_dedup_window(provider: &str, reason: &str) -> std::time::Duration {
@@ -331,7 +331,7 @@ async fn queue_deployment(
 }
 
 /// `ApplicationPreview::create([...])` when the pull request has no preview yet, then
-/// `($found ?? $pr_app)->recordSameRepository($sameRepository)` (4.7.7).
+/// `($found ?? $pr_app)->recordSameRepository($sameRepository)`.
 async fn ensure_preview(
     state: &AppState,
     a: &ApplicationRow,
@@ -351,9 +351,9 @@ async fn ensure_preview(
     record_same_repository(state, a.id, pull_request_id, same_repository).await
 }
 
-/// `ApplicationPreview::recordSameRepository()` (4.7.7): whether the branch of the pull request is
-/// in the repository of the application. Only then does the preview deploy the Compose file of
-/// its pull request.
+/// `ApplicationPreview::recordSameRepository()`: whether the branch of the pull request is in the
+/// repository of the application. Only then does the preview deploy the Compose file of its pull
+/// request.
 async fn record_same_repository(
     state: &AppState,
     application_id: i64,
@@ -376,8 +376,8 @@ async fn record_same_repository(
     Ok(())
 }
 
-/// `ValidatesPreviewDeploymentRepository::isPreviewFromSameRepository()` (4.7.7): only a branch
-/// in the repository itself deploys the Compose file of its pull request.
+/// `ValidatesPreviewDeploymentRepository::isPreviewFromSameRepository()`: only a branch in the
+/// repository itself deploys the Compose file of its pull request.
 pub(crate) fn is_preview_from_same_repository(
     source: Option<&Value>,
     target: Option<&Value>,
@@ -441,7 +441,7 @@ mod tests {
         assert_eq!(source_webhook_secret(&enc, "not encrypted"), None);
     }
 
-    /// `isPreviewFromSameRepository()` (v4.7.7): only equal, non-empty repository ids match.
+    /// `isPreviewFromSameRepository()`: only equal, non-empty repository ids match.
     #[test]
     fn a_preview_is_from_the_same_repository_only_with_equal_ids() {
         use serde_json::{Value, json};

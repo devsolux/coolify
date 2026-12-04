@@ -1,5 +1,5 @@
-//! `CreateIntegrationToken` and `UpdateIntegrationToken` (v4.6.0): the token rules and the create and
-//! update of an integration token, shared by the API and the Keys & Tokens page.
+//! `CreateIntegrationToken` and `UpdateIntegrationToken`: the token rules and the create and update
+//! of an integration token, shared by the API and the Keys & Tokens page.
 
 use coolify_db::integration_tokens as it;
 use coolify_db::records::Record;

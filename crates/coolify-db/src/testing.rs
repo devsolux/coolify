@@ -15,9 +15,9 @@ use sqlx::{Connection, Executor, PgConnection};
 
 use crate::{Db, DbConfig};
 
-/// A Coolify release older than the baseline, for the read-only tests: what the baseline was before
-/// upstream added `teams.is_two_factor_required` (v4.5.1). Run after the seed, so the seed's rows
-/// stay. The guard counts that one migration missing; reads must cope with the missing column.
+/// A database from a Coolify release older than the ones coolify-rs takes over: the baseline
+/// without `teams.is_two_factor_required` and its migration. For the tests of the guard's refusal:
+/// load it with [`UnguardedDb::new`], since [`TestDb::new`] connects through the guard.
 pub const OLDER_COOLIFY_SQL: &str = "DELETE FROM migrations \
      WHERE migration = '2026_10_25_115811_add_is_two_factor_required_to_teams_table'; \
      ALTER TABLE teams DROP COLUMN is_two_factor_required;";
@@ -45,7 +45,16 @@ fn with_database(url: &str, name: &str) -> String {
     }
 }
 
-impl TestDb {
+/// A test database loaded like [`TestDb::new`] loads it, without a connection through the schema
+/// guard: for the tests of what the guard refuses.
+#[derive(Debug)]
+pub struct UnguardedDb {
+    pub name: String,
+    pub url: String,
+    admin_url: String,
+}
+
+impl UnguardedDb {
     /// Creates a fresh database with the upstream schema as `coolify-rs boot` creates it (the
     /// baseline dump, its migrations table, then `bootstrap::MIGRATIONS`), and `seed_sql` applied.
     pub async fn new(seed_sql: &str) -> Self {
@@ -85,7 +94,38 @@ impl TestDb {
             .await
             .expect("apply seed");
         conn.close().await.ok();
+        Self {
+            name,
+            url,
+            admin_url,
+        }
+    }
 
+    /// Drops the database.
+    pub async fn drop_db(self) {
+        drop_database(&self.admin_url, &self.name).await;
+    }
+}
+
+async fn drop_database(admin_url: &str, name: &str) {
+    if let Ok(mut admin) = PgConnection::connect(admin_url).await {
+        let _ = admin
+            .execute(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+            )))
+            .await;
+    }
+}
+
+impl TestDb {
+    /// Creates a fresh database like [`UnguardedDb::new`] and connects to it through the schema
+    /// guard.
+    pub async fn new(seed_sql: &str) -> Self {
+        let UnguardedDb {
+            name,
+            url,
+            admin_url,
+        } = UnguardedDb::new(seed_sql).await;
         let db = Db::connect(&DbConfig {
             url,
             max_connections: 5,
@@ -110,12 +150,6 @@ impl TestDb {
             admin_url,
         } = self;
         db.pool().close().await;
-        if let Ok(mut admin) = PgConnection::connect(&admin_url).await {
-            let _ = admin
-                .execute(sqlx::AssertSqlSafe(format!(
-                    "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
-                )))
-                .await;
-        }
+        drop_database(&admin_url, &name).await;
     }
 }

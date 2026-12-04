@@ -143,7 +143,7 @@ fn check_references(
     stored: Option<&str>,
     value: Option<&str>,
 ) -> Result<(), ApiError> {
-    // 4.7.7 `EnvironmentVariable::saving`: no value with a NUL byte is saved.
+    // `EnvironmentVariable::saving`: no value with a NUL byte is saved.
     crate::validation::reject_nul_byte_in_env_value(value)?;
     crate::shared_refs::authorize_added(
         ctx,
@@ -194,7 +194,7 @@ async fn present(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let server_id = d.server_id();
-    // 4.7.7: `canReadResourceSecretsFromApi($env)`: `viewSensitive` on the database.
+    // `canReadResourceSecretsFromApi($env)`: `viewSensitive` on the database.
     if ctx.can_read_db_secrets(d) && !shown_once {
         let environment_id = d.environment.get("id").and_then(Value::as_i64);
         let readable = |kind: &str| crate::shared_refs::can_read(ctx, kind, environment_id);

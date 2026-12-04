@@ -1,4 +1,4 @@
-//! `EnvironmentVariable::authorizeAddedSharedVariableReferencesIn` (upstream 4.6.0, 6f1905b7b): a
+//! `EnvironmentVariable::authorizeAddedSharedVariableReferencesIn` (6f1905b7b): a
 //! user can only add a reference to a shared variable whose value they can read, because the
 //! resource gets the resolved value. References the stored value already has are kept, so the
 //! other fields stay editable.
@@ -29,7 +29,7 @@ pub(crate) fn references(value: Option<&str>) -> Vec<(String, String)> {
 }
 
 /// `SharedEnvironmentVariablePolicy::viewSensitive` on an unsaved variable of that type for the
-/// resource: team and server variables need an owner or admin, and (4.7.5) a token that reads
+/// resource: team and server variables need an owner or admin, and a token that reads
 /// secrets on the whole team (`allowsTeamWide`); project and environment variables
 /// read-secrets access on the resource's project or environment.
 pub(crate) fn can_read(ctx: &AuthCtx, kind: &str, environment_id: Option<i64>) -> bool {
@@ -149,8 +149,8 @@ mod tests {
         assert!(authorize_added(&ctx, Some(70), None, Some("{{service.X}}"), "value").is_ok());
     }
 
-    /// 4.7.5 (`SharedEnvironmentVariablePolicy::allows`): the API token of an owner must also
-    /// cover the whole team to read team and server variables.
+    /// `SharedEnvironmentVariablePolicy::allows`: the API token of an owner must also cover the
+    /// whole team to read team and server variables.
     #[test]
     fn a_token_limited_to_a_project_cannot_reference_team_or_server_variables() {
         let mut ctx = member_with_project_write();

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Port of upstream components/skeleton/list.blade.php.
-  // 4.7.7: `buttons`, the number of trailing buttons of each row.
+  // `buttons`, the number of trailing buttons of each row.
   let { rows = 4, buttons = 1, label = 'Loading' }: { rows?: number; buttons?: number; label?: string } = $props();
   const widths = ['w-2/5', 'w-1/3', 'w-1/2', 'w-1/4'];
   const shimmer = 'animate-pulse bg-neutral-200/80 dark:bg-white/[0.06]';

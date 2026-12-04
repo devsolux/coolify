@@ -222,7 +222,7 @@ pub struct NewEnv<'a> {
 
 pub async fn create(db: &Db, n: &NewEnv<'_>, now: NaiveDateTime) -> DbResult<Record> {
     db.ensure_writable()?;
-    // `EnvironmentVariable::performInsert()` (v4.7): inserts of one key wait for each other, and a
+    // `EnvironmentVariable::performInsert()`: inserts of one key wait for each other, and a
     // second row is refused like a unique index refuses it.
     let mut tx = db.pool().begin().await?;
     if crate::environment_variables::lock_key_for_insert(

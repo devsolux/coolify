@@ -1,6 +1,6 @@
-//! 4.7.7: accounts that an invitation created (`users.created_by_invitation`), their first SSO
-//! sign-in (`OauthLoginService::claimInvitationAccount`), `user:allow-sso-link`, and the root user
-//! getting the root team back (`User::recreate_personal_team`).
+//! Accounts that an invitation created (`users.created_by_invitation`), their first SSO sign-in
+//! (`OauthLoginService::claimInvitationAccount`), `user:allow-sso-link`, and the root user getting
+//! the root team back (`User::recreate_personal_team`).
 #![cfg(feature = "testing")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 

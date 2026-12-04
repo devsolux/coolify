@@ -1,6 +1,6 @@
-//! API access checks and request validation of Coolify v4.6.0..v4.7.5: resources placed on a
-//! server (`ServerPolicy::placeResource`), team credentials, cloud provider tokens limited to
-//! admins, preview changes that need the write permission, rollback commits, `docker_tag` and
+//! API access checks and request validation: resources placed on a server
+//! (`ServerPolicy::placeResource`), team credentials, cloud provider tokens limited to admins,
+//! preview changes that need the write permission, rollback commits, `docker_tag` and
 //! `cancel_previous` of a deploy, names validated like the UI, and `PATCH /teams/current`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -97,7 +97,7 @@ async fn token(h: &Harness, user: i64, abilities: &str, scopes: Option<&str>) ->
     );
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO personal_access_tokens (tokenable_type, tokenable_id, name, token, team_id, abilities, scopes, created_at, updated_at) \
-         VALUES ('App\\Models\\User', $1, '4.7.5 test', $2, '1', $3, $4::json, now(), now()) RETURNING id",
+         VALUES ('App\\Models\\User', $1, 'scoped test', $2, '1', $3, $4::json, now(), now()) RETURNING id",
     )
     .bind(user)
     .bind(coolify_compat::hash_token(&plain))

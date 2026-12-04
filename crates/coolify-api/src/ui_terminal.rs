@@ -632,7 +632,7 @@ pub struct Session {
     pub target: Target,
     pub command: String,
     pub attach: bool,
-    /// The live session record of `TerminalSessionService::redeem()` (v4.7.5).
+    /// The live session record of `TerminalSessionService::redeem()`.
     pub live: LiveSession,
 }
 
@@ -774,7 +774,7 @@ pub(crate) async fn redeem(state: &AppState, ctx: &AuthCtx, token: &str) -> Resu
         .await
         .map_err(|_| ())?
         .ok_or(())?;
-    // v4.7.5: another instance manages a transferred server.
+    // Another instance manages a transferred server.
     if !terminal_enabled(&row) || force_disabled(&row) || ServerInfo::from_row(&row).transferred {
         return Err(());
     }

@@ -72,7 +72,7 @@ impl AuthCtx {
 
     /// `canAccess` on a standalone database (`DatabasePolicy::allows`: the instance database,
     /// id 0 of the root team, needs an owner or admin of the root team). It has no environment,
-    /// so since 4.7.5 the check also uses the root team grants and the API token limits
+    /// so the check also uses the root team grants and the API token limits
     /// (`AccessResolver::allowsTeamWide`): a token limited to some projects cannot touch it.
     pub fn can_db(&self, level: AccessLevel, d: &coolify_db::databases::DatabaseRow) -> bool {
         if d.id == 0 && d.team_id == coolify_domain::ROOT_TEAM_ID {
@@ -95,13 +95,13 @@ impl AuthCtx {
             && self.allows_team_wide(level)
     }
 
-    /// `has_read_sensitive_ability` of `ApiSensitiveData` (4.7.7): the token has `root` or
+    /// `has_read_sensitive_ability` of `ApiSensitiveData`: the token has `root` or
     /// `read:sensitive`, whatever the role.
     pub fn has_read_sensitive_ability(&self) -> bool {
         self.abilities.can(Ability::Root) || self.abilities.can(Ability::ReadSensitive)
     }
 
-    /// `canReadResourceSecretsFromApi($resource)` (4.7.7): admins with a `read:sensitive` token,
+    /// `canReadResourceSecretsFromApi($resource)`: admins with a `read:sensitive` token,
     /// and members whose access grants give `read:sensitive` on the resource (`viewSensitive`).
     /// Team credentials and server secrets stay admin-only.
     pub fn can_read_resource_secrets(&self, target: Option<&Target>) -> bool {
@@ -160,8 +160,8 @@ impl AuthCtx {
         self.allows_team_wide(AccessLevel::Write)
     }
 
-    /// `$this->authorize('useTeamCredentials')`: since 4.7.5 the policy answers with its own
-    /// message instead of the generic "This action is unauthorized.".
+    /// `$this->authorize('useTeamCredentials')`: the policy answers with its own message instead
+    /// of the generic "This action is unauthorized.".
     pub fn authorize_team_credentials(&self) -> Result<(), ApiError> {
         if self.can_use_team_credentials() {
             Ok(())
@@ -616,7 +616,7 @@ mod tests {
         }
     }
 
-    /// `ApiSensitiveData` (4.7.5): `can_read_server_sensitive` needs a token that covers the team.
+    /// `ApiSensitiveData`: `can_read_server_sensitive` needs a token that covers the team.
     #[test]
     fn server_secrets_need_a_team_wide_token() {
         let team_wide = ctx(1, Role::Owner, vec![], true);
@@ -633,7 +633,7 @@ mod tests {
         assert!(!no_sensitive.can_read_server_sensitive());
     }
 
-    /// `DatabasePolicy::allows` (4.7.5) for the instance database.
+    /// `DatabasePolicy::allows` for the instance database.
     #[test]
     fn the_instance_database_needs_a_root_team_admin_and_a_team_wide_level() {
         let owner = ctx(0, Role::Owner, vec![], false);

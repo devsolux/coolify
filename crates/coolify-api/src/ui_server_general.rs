@@ -364,7 +364,7 @@ async fn use_key(
             if let Some(row) = coolify_db::servers::find_by_id(&state.db, s.id).await? {
                 let _ = install::validate_connection(&Srv::from_row(jobs, row)).await;
             }
-            // v4.7.5: the SSH error of the new key, not "This key is not valid for this server."
+            // The SSH error of the new key, not "This key is not valid for this server."
             toast_error(unreachable_message(&error))
         }
     }

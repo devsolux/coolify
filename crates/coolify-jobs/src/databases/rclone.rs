@@ -1,6 +1,6 @@
-//! `App\Services\RcloneTransfer` (Coolify v4.7.0): copies backup files between a server and an
-//! SFTP, FTPS, or WebDAV storage with rclone, in a container on the server. S3 storages use the
-//! MinIO client in the helper image instead.
+//! `App\Services\RcloneTransfer`: copies backup files between a server and an SFTP, FTPS, or WebDAV
+//! storage with rclone, in a container on the server. S3 storages use the MinIO client in the
+//! helper image instead.
 
 use std::time::Duration;
 

@@ -1,6 +1,6 @@
 //! `json_encode` with PHP's default flags, as used by Laravel `JsonResponse`.
 //!
-//! Observed on the 4.5.0 reference: `/` is escaped as `\/` and non-ASCII is
+//! Observed on the reference instance: `/` is escaped as `\/` and non-ASCII is
 //! written as lowercase `\uXXXX` (UTF-16 code units). Reproducing this lets
 //! differential tests compare response bodies byte-for-byte.
 
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn matches_php_default_flags() {
-        // Bytes observed from the 4.5.0 reference.
+        // Bytes observed from the reference instance.
         assert_eq!(
             encode(&json!({"uuid":"x","name":"staging","description":"Stage é/ü"})),
             r#"{"uuid":"x","name":"staging","description":"Stage \u00e9\/\u00fc"}"#

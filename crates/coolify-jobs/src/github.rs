@@ -311,7 +311,7 @@ pub struct GithubAnswer {
 }
 
 /// `Http::GitHub(...)->timeout(20)->retry(3, 200, isTransientGithubFailure(...), throw: false)
-/// ->get("/repos/{$gitRepository}")` (4.7.7): only a dropped connection or a 5xx answer is tried
+/// ->get("/repos/{$gitRepository}")`: only a dropped connection or a 5xx answer is tried
 /// again, so a rate-limited 403 or 429 comes back at once with its headers.
 pub async fn repository_answer(
     db: Option<&Db>,
@@ -358,7 +358,7 @@ fn header_is_numeric(v: &str) -> Option<f64> {
     t.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
-/// `githubRateLimitMessage($response)` (4.7.7): GitHub answers a rate-limited request with 403 or
+/// `githubRateLimitMessage($response)`: GitHub answers a rate-limited request with 403 or
 /// 429, the same status as a missing permission. The message that tells when to try again, or
 /// `None` when the failure is not a rate limit.
 pub fn github_rate_limit_message(
@@ -1068,7 +1068,7 @@ impl InstallationAnswer {
     }
 }
 
-/// `requestGithubInstallation()` (4.7.7): the installation, asked with the App's JWT.
+/// `requestGithubInstallation()`: the installation, asked with the App's JWT.
 pub async fn request_installation(
     db: &Db,
     enc: &Encrypter,
@@ -1097,8 +1097,7 @@ pub async fn request_installation(
     Ok(InstallationAnswer { status, date, body })
 }
 
-/// `verifiedGithubInstallation()` (4.7.7): the installation, or the reason the verification
-/// failed.
+/// `verifiedGithubInstallation()`: the installation, or the reason the verification failed.
 pub async fn verified_installation(
     db: &Db,
     enc: &Encrypter,
@@ -1143,8 +1142,7 @@ pub async fn verified_installation(
     Ok(answer.body)
 }
 
-/// `githubInstallationVerificationError()` of 4.7.6: why the installation does not belong to
-/// this App.
+/// `githubInstallationVerificationError()`: why the installation does not belong to this App.
 pub async fn installation_verification_error(
     db: &Db,
     enc: &Encrypter,
@@ -1156,7 +1154,7 @@ pub async fn installation_verification_error(
         .err()
 }
 
-/// `installationReplacesSourceInstallation()` (4.7.7) after its first check, with the answer for
+/// `installationReplacesSourceInstallation()` after its first check, with the answer for
 /// the source's current installation (`None` when asking failed): it was removed at GitHub, or it
 /// belongs to the same account as the new one (a reinstall).
 pub fn installation_replaces(current: Option<&InstallationAnswer>, new: &Value) -> bool {
@@ -1169,7 +1167,7 @@ pub fn installation_replaces(current: Option<&InstallationAnswer>, new: &Value) 
     }
 }
 
-/// `syncGithubAppOwner()` (4.7.7): GitHub registers the App on the account that it shows in its
+/// `syncGithubAppOwner()`: GitHub registers the App on the account that it shows in its
 /// form, not always on the organization of the manifest URL. The new `organization` (the owner
 /// when it is an organization), and the warning when the owner is not the requested organization.
 /// `None` when the answer names no owner: nothing changes.
@@ -1375,7 +1373,7 @@ mod tests {
             (200, Some(42))
         );
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-        // 4.7.7: only a transient failure is tried again; a 404 answers at once.
+        // Only a transient failure is tried again; a 404 answers at once.
         let (status, body) = repository_access(None, &source, "tok", "o/missing")
             .await
             .unwrap();

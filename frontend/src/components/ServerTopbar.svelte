@@ -81,7 +81,7 @@
       <div class="listbox-panel top-8! right-auto! left-0! z-[90]! w-64! min-w-64!" role="menu">
         <div class="flex items-center gap-1 px-3 py-2 text-[11px] font-medium text-neutral-400 dark:text-fg-faint">
           <span>System status</span>
-          <!-- v4.7.5: `checkProxyStatus` needs `manageProxy` (an admin of the team). -->
+          <!-- `checkProxyStatus` needs `manageProxy` (an admin of the team). -->
           {#if server.proxySet && session.isAdmin}
             <button
               type="button"
@@ -137,7 +137,7 @@
 <div data-testid="server-topbar-context" class="flex min-w-0 items-center gap-1 text-[13px]">
   <span class="shrink-0 px-0.5 text-neutral-300 dark:text-fg-faint">/</span>
   <span class="relative flex min-w-0 shrink items-center gap-2 px-1" bind:this={switcher}>
-    <!-- v4.7.5: the name links to the server, the chevrons open the switcher. -->
+    <!-- The name links to the server, the chevrons open the switcher. -->
     <div class="flex h-8 max-w-56 min-w-0 items-center rounded-md transition-colors hover:bg-neutral-100 xl:max-w-72 dark:hover:bg-white/[0.05]">
       <a
         href="/server/{server.uuid}"
@@ -195,7 +195,7 @@
   </div>
 {/key}
 
-<!-- v4.7.5 `$showProxyActions`: the proxy actions only on the proxy pages. -->
+<!-- `$showProxyActions`: the proxy actions only on the proxy pages. -->
 {#if server.proxySet && showProxyActions(server.uuid)}
   <ServerProxyActions {server} />
 {/if}

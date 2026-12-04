@@ -267,7 +267,7 @@ pub(crate) async fn s3_rows(
     pivot: &str,
     pivot_key: &str,
 ) -> Result<Vec<Value>, ApiError> {
-    // Storages that are not S3 have no bucket (v4.7.0); their tooltip names the type.
+    // Storages that are not S3 have no bucket; their tooltip names the type.
     let rows: Vec<(String, Option<String>, i64, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.name::text, s.bucket::text, s.team_id, s.type::text FROM {pivot} p JOIN s3_storages s ON s.id = p.s3_storage_id WHERE p.{pivot_key} = $1 ORDER BY s.name"
     )))

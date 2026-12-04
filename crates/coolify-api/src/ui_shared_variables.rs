@@ -124,7 +124,7 @@ fn decrypt(state: &AppState, r: &Record) -> Result<Option<String>, ApiError> {
         .map_err(|_| ApiError::Internal)
 }
 
-/// `can('viewSensitive', $item)` (4.7.7, `SharedEnvironmentVariablePolicy`): a project or
+/// `can('viewSensitive', $item)` (`SharedEnvironmentVariablePolicy`): a project or
 /// environment variable follows the `read:sensitive` grant on its project or environment; a team
 /// or server variable needs an admin with team-wide `read:sensitive`.
 fn can_view_sensitive(ctx: &AuthCtx, r: &Record) -> bool {
@@ -346,7 +346,7 @@ async fn add(
         .get("value")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    // 4.7.7 `SharedEnvironmentVariable::saving`.
+    // `SharedEnvironmentVariable::saving`.
     if let Some(errors) = crate::validation::nul_byte_in_env_value(Some(plain)) {
         return Ok(field_errors(errors));
     }
@@ -418,7 +418,7 @@ async fn bulk(
             changed = true;
         }
     }
-    // 4.7.7 `SharedEnvironmentVariable::saving`: no value with a NUL byte is saved.
+    // `SharedEnvironmentVariable::saving`: no value with a NUL byte is saved.
     if let Some(errors) = parsed
         .iter()
         .find_map(|p| crate::validation::nul_byte_in_env_value(Some(p.value.as_str())))
@@ -575,7 +575,7 @@ async fn update(
     if !locked {
         let new = body.get("value").and_then(Value::as_str);
         if new != decrypt(&state, &current)?.as_deref() {
-            // 4.7.7 `SharedEnvironmentVariable::saving`: a changed value.
+            // `SharedEnvironmentVariable::saving`: a changed value.
             if let Some(errors) = crate::validation::nul_byte_in_env_value(new) {
                 return Ok(field_errors(errors));
             }

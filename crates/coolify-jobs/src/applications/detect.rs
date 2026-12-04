@@ -177,7 +177,7 @@ fn scan_commands_with(
         str::to_owned,
     );
     Ok(vec![
-        // v4.7.7: no `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another
+        // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another
         // user of the server cannot plant the folder or a symbolic link at the path before the clone.
         format!("mkdir /tmp/{uuid}"),
         format!("cd /tmp/{uuid}"),
@@ -618,7 +618,7 @@ mod tests {
     fn commands() {
         assert!(scan_commands("u", "https://github.com/a/b", "main", "/../x").is_err());
         let c = scan_commands("u", "https://github.com/a/b", "main", "/static").unwrap_or_default();
-        // v4.7.7 `scanCommands()`: `mkdir /tmp/<uuid>` without `rm -rf` first.
+        // `scanCommands()`: `mkdir /tmp/<uuid>` without `rm -rf` first.
         assert_eq!(c[0], "mkdir /tmp/u");
         assert_eq!(
             c[2],

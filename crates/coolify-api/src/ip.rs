@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(none.client_ip(cf_peer, &h), ip("198.51.100.7"));
         // A client connecting directly cannot choose its IP with the header.
         assert_eq!(none.client_ip(direct, &h), ip("203.0.113.5"));
-        // Range added upstream after 4.5.0.
+        // A range upstream added to its list later.
         assert!(is_cloudflare_ip(ip("104.24.0.1")));
         assert!(is_cloudflare_ip(ip("2606:4700::1")));
         assert!(!is_cloudflare_ip(ip("8.8.8.8")));

@@ -155,13 +155,13 @@ impl Migration {
 ///
 /// Empty in coolify-rs 1.0.0: [`SCHEMA_SQL`] is the baseline, and the Coolify releases this build
 /// takes over, v4.7.9 and v4.7.10, have its migrations and no others. A database older than the
-/// baseline lacks some of them: [`missing_after`] lists them, and `boot` then leaves it unchanged.
+/// baseline lacks some of them: [`missing_after`] lists them, and `boot` refuses it unchanged.
 pub const MIGRATIONS: &[Migration] = &[];
 
 /// The migrations this build supports that the database at `url` lacks and `migrations` does not
 /// add: empty for a database `boot` can bring to this build's schema. Any other database is older
-/// than the Coolify releases this build takes over; `boot` applies nothing to it, so it stays as the
-/// Coolify release that created it left it, and the schema guard serves it read-only.
+/// than the Coolify releases this build takes over: `boot` and the schema guard refuse it, and it
+/// stays as the Coolify release that created it left it.
 pub async fn missing_after(url: &str, migrations: &[Migration]) -> DbResult<Vec<String>> {
     let mut conn = PgConnection::connect(url).await?;
     let applied: Vec<String> = sqlx::query_scalar("SELECT migration FROM migrations")
@@ -190,7 +190,7 @@ pub async fn apply_migrations(url: &str, migrations: &[Migration]) -> DbResult<V
     let mut ran = Vec::new();
     for migration in migrations {
         if migration.transaction {
-            // v4.7.9 `Migration` command: Postgres rolls back the migration of a deadlock
+            // Upstream's `Migration` command: Postgres rolls back the migration of a deadlock
             // (40P01) with another session, so it is started again, up to three attempts.
             let mut attempt: u64 = 1;
             let applied = loop {

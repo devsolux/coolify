@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Port of upstream livewire/server/security/index.blade.php at v4.7.5: the Security page of a
+  // Port of upstream livewire/server/security/index.blade.php: the Security page of a
   // server shows the SSH host key (`ServerHostKey`) and the terminal access section
   // (livewire/server/security/terminal-access.blade.php, which is a section of this page now).
   // `Server\Security\Index` polls `pollConnectionCheck` every 3 s while it waits for the

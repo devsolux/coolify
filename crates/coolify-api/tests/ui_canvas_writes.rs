@@ -1,9 +1,9 @@
-//! What the canvases change, and who may (`/canvas/api`). Since 4.7.7 a member's in-memory canvas
-//! token holds the abilities their access grants give somewhere, so a member with write on one
-//! project passes `api.ability:write` everywhere. The controllers then authorize the target:
-//! `SharedVariableCanvasController` asks `viewSharedVariables` on the scope and
-//! `manageEnvironment` on the resource, `TagCanvasController` asks `update` on the resource, and
-//! the environment, project and server canvases ask `update` on what they change.
+//! What the canvases change, and who may (`/canvas/api`). A member's in-memory canvas token holds
+//! the abilities their access grants give somewhere, so a member with write on one project passes
+//! `api.ability:write` everywhere. The controllers then authorize the target:
+//! `SharedVariableCanvasController` asks `viewSharedVariables` on the scope and `manageEnvironment`
+//! on the resource, `TagCanvasController` asks `update` on the resource, and the environment,
+//! project and server canvases ask `update` on what they change.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

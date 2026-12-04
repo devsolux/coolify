@@ -1,4 +1,4 @@
-//! SFTP to a backup storage (Coolify v4.7.0).
+//! SFTP to a backup storage.
 //!
 //! Port of upstream's `PinnedSftpConnectionProvider` and `SftpFilesystemAdapter`, which use
 //! phpseclib inside PHP. Here the system `ssh` binary opens the `sftp` subsystem and this module

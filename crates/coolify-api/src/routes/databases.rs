@@ -67,7 +67,7 @@ pub(crate) fn nested_server(
     ctx: &AuthCtx,
     s: &ServerRow,
 ) -> Result<Value, ApiError> {
-    // 4.7.5: `canReadServerSecretsFromApi()`, not `can_read_sensitive`.
+    // `canReadServerSecretsFromApi()`, not `can_read_sensitive`.
     let server_secrets = ctx.can_read_server_sensitive();
     nested_server_with(state, s, server_secrets, server_secrets)
 }
@@ -253,7 +253,7 @@ pub(crate) async fn present_as(
         "server_status".into(),
         Value::Bool(server.as_ref().is_some_and(server_functional)),
     );
-    // 4.7.7: `removeSensitiveData()` asks `canReadResourceSecretsFromApi($database)`.
+    // `removeSensitiveData()` asks `canReadResourceSecretsFromApi($database)`.
     let secrets = if model {
         ctx.can_read_sensitive
     } else {
@@ -717,7 +717,7 @@ async fn create_database(
         StatusCode::NOT_FOUND,
         "Server not found.",
     ))?;
-    // `$this->authorize('placeResource', $server)` (4.7.5).
+    // `$this->authorize('placeResource', $server)`.
     crate::place_resource::authorize(&state, &ctx, &server).await?;
     if crate::routes::servers::effective_role_is_build(&server.settings.clone().unwrap_or_default())
     {
@@ -787,7 +787,7 @@ async fn create_database(
     validate(
         &input,
         &[
-            // `nameRules(required: false, nullable: false)`, `descriptionRules()` (4.7.5).
+            // `nameRules(required: false, nullable: false)`, `descriptionRules()`.
             Field {
                 name: "name",
                 rules: crate::validation::patterns::present_name_rules(),

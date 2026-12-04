@@ -58,7 +58,7 @@ pub async fn tokens_index(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> ApiResult {
-    // 4.7.5: the list is limited to owners and admins, like the other token endpoints
+    // The list is limited to owners and admins, like the other token endpoints
     // (`$request->user()?->isAdminOfTeam((int) $teamId)`).
     if !ctx.is_team_admin() {
         return Err(ApiError::Message(

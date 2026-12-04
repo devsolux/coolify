@@ -50,7 +50,7 @@ const NOT_ACTIVE: &str = "Transactional emails are not active";
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
-/// `RootSetupWindow::isReservedForPredefinedRootUser()` (4.7.7):
+/// `RootSetupWindow::isReservedForPredefinedRootUser()`:
 /// `config('constants.seeder.is_root_user_predefined')`. With `ROOT_USER_EMAIL` and
 /// `ROOT_USER_PASSWORD` set, only `RootUserSeeder` creates the root user, so the window never opens.
 fn root_user_predefined() -> bool {
@@ -184,7 +184,7 @@ async fn guest_state(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
             "redirect_to_register": first && allowed,
             "is_first_user": first,
             "is_root_setup_window_closed": first && !root_setup_open(),
-            // 4.7.7 `isRootUserPredefined`: the seeder rejected the ROOT_USER_* values.
+            // `isRootUserPredefined`: the seeder rejected the ROOT_USER_* values.
             "is_root_user_predefined": first && root_user_predefined(),
             "root_setup_minutes": ROOT_SETUP_MINUTES,
             "two_factor_challenge": challenge,
@@ -293,7 +293,7 @@ async fn register(State(state): State<AppState>, meta: Meta, Json(body): Json<Va
     }
     let first = db::user_count(&state.db).await? == 0;
     if first && !root_setup_open() {
-        // 4.7.7: the message names the rejected ROOT_USER_* values when they are set.
+        // The message names the rejected ROOT_USER_* values when they are set.
         return Ok(one_error(
             "email",
             if root_user_predefined() {

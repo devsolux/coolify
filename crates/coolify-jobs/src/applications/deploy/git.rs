@@ -1272,7 +1272,7 @@ mod tests {
         assert_eq!(missing_git_source_error(true, Some(GITLAB_APP), None), None);
     }
 
-    /// `gitHttpsCredentialOrigin()` and `gitHttpsCredentialConfigOption()` (v4.6.0).
+    /// `gitHttpsCredentialOrigin()` and `gitHttpsCredentialConfigOption()`.
     #[test]
     fn https_credential_option() {
         let origin = git_https_credential_origin;
@@ -1312,7 +1312,7 @@ mod tests {
         );
     }
 
-    /// The "other" branch of `generateGitImportCommands()` with HTTPS credentials (v4.6.0).
+    /// The "other" branch of `generateGitImportCommands()` with HTTPS credentials.
     #[test]
     fn https_credential_clone_command() {
         let option = "-c 'http.https://h.test/.extraHeader=Authorization: Basic dTpw'";

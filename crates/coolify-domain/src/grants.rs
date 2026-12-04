@@ -1,4 +1,4 @@
-//! Scoped access grants of team members and API tokens (upstream 4.6.0).
+//! Scoped access grants of team members and API tokens.
 //!
 //! `app/Enums/AccessLevel.php`, `app/Enums/AccessScope.php`, `app/Services/Access/Grant.php` and
 //! `app/Services/Access/AccessGrants.php`. The resolver that turns grant UUIDs into ids is in

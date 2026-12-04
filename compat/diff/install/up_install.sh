@@ -16,9 +16,10 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$SNAP/docker-compose.yml" "$SNAP/docker-compose.prod.yml" "$SNAP/.env.production" \
     "$SNAP/scripts/install.sh" "$SNAP/scripts/upgrade.sh" "$SNAP/scripts/upgrade-postgres.sh" "$STAGE/"
-# Until 4.5.x the tree carries versions.json. From 4.6.0 on the CDN's versions.json is generated from release.json
-# and upstream.json, one section per update channel, and install.sh reads it from cdn.coollabs.io whatever CDN says
-# (the VM blocks that host). Build the stable section the same way and point the installer at it.
+# The tree of an older release carries versions.json. Otherwise the CDN's versions.json is generated
+# from release.json and upstream.json, one section per update channel, and install.sh reads it from
+# cdn.coollabs.io whatever CDN says (the VM blocks that host). Build the stable section the same way
+# and point the installer at it.
 if [ -f "$SNAP/versions.json" ]; then
     cp "$SNAP/versions.json" "$STAGE/"
 else

@@ -1,5 +1,6 @@
-//! API changes of Coolify v4.6.0 (the API area of the port): Git HTTPS credentials of
-//! applications, and the smaller API fixes. Status codes, messages and key order follow the PHP.
+//! Integrations and settings of the API: Git HTTPS credentials of applications, integration
+//! tokens, secret managers, DNS records, update channels and member access, with the smaller API
+//! fixes around them. Status codes, messages and key order follow the PHP.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -9,7 +10,7 @@ use common::Harness;
 use serde_json::{Value, json};
 
 const W: Option<&str> = Some("acme_owner_write");
-/// DELETE routes need the `delete` ability since v4.6.0 (`api.ability:delete`).
+/// DELETE routes need the `delete` ability (`api.ability:delete`).
 const D: Option<&str> = Some("acme_owner_delete");
 
 struct Team {
@@ -299,7 +300,7 @@ async fn locked_values_are_hidden_in_generated_compose() {
         )
         .await;
     assert_eq!(r.status, 201, "{}", r.body);
-    // The v4.6.0 Git HTTPS credentials, set directly.
+    // Git HTTPS credentials, set directly.
     let enc = coolify_compat::Encrypter::new(common::APP_KEY).unwrap();
     sqlx::query(
         "UPDATE applications SET git_https_username = 'deploy', git_https_password = $2, \
@@ -363,7 +364,7 @@ async fn insert_token(
     .unwrap()
 }
 
-/// `IntegrationTokensController` (v4.6.0): list, show, update, delete and the zone sync, and the
+/// `IntegrationTokensController`: list, show, update, delete and the zone sync, and the
 /// rules of create. No provider is contacted: every request here fails or succeeds before that.
 #[tokio::test]
 async fn integration_token_endpoints() {
@@ -507,7 +508,7 @@ async fn integration_token_endpoints() {
     h.finish().await;
 }
 
-/// `SecretManagerController` (v4.6.0) on applications and databases, without fetching secrets.
+/// `SecretManagerController` on applications and databases, without fetching secrets.
 #[tokio::test]
 async fn secret_manager_endpoints() {
     let h = Harness::new().await;
@@ -637,7 +638,7 @@ async fn secret_manager_endpoints() {
     h.finish().await;
 }
 
-/// `DnsController` (v4.6.0) for an application, without a Cloudflare call.
+/// `DnsController` for an application, without a Cloudflare call.
 #[tokio::test]
 async fn application_dns_endpoints() {
     let h = Harness::new().await;
@@ -748,7 +749,7 @@ async fn application_dns_endpoints() {
     h.finish().await;
 }
 
-/// `fix(api): accept the same port mappings as the UI` (v4.6.0).
+/// `fix(api): accept the same port mappings as the UI`.
 #[tokio::test]
 async fn port_mappings_like_the_ui() {
     let h = Harness::new().await;
@@ -797,7 +798,7 @@ async fn port_mappings_like_the_ui() {
     h.finish().await;
 }
 
-/// `fix(application): reject Docker image names shared by building applications` (v4.6.0).
+/// `fix(application): reject Docker image names shared by building applications`.
 #[tokio::test]
 async fn shared_docker_image_names_are_rejected() {
     let h = Harness::new().await;
@@ -860,7 +861,7 @@ async fn shared_docker_image_names_are_rejected() {
     h.finish().await;
 }
 
-/// `fix(avatar): change avatar URL when an existing avatar is replaced` (v4.6.0): storing the same
+/// `fix(avatar): change avatar URL when an existing avatar is replaced`: storing the same
 /// path again still moves `updated_at`, which the avatar URL carries; a removal saves only a change.
 #[tokio::test]
 async fn replaced_avatar_touches_updated_at() {
@@ -903,7 +904,7 @@ async fn replaced_avatar_touches_updated_at() {
     h.finish().await;
 }
 
-/// `Settings\Updates` (v4.6.0): the update channel, the custom image tag and the channel an instance
+/// `Settings\Updates`: the update channel, the custom image tag and the channel an instance
 /// keeps following after a switch to a more stable one.
 #[tokio::test]
 async fn update_channel_settings() {
@@ -1177,7 +1178,7 @@ async fn moving_a_resource_needs_write_on_the_target_environment() {
     h.finish().await;
 }
 
-/// The v4.6.0 DNS, secret manager, integration token and zone routes under access grants:
+/// The DNS, secret manager, integration token and zone routes under access grants:
 /// `findResource()` hides resources without a grant (404), `authorize('view' | 'update')` is
 /// `canAccess(Read | Write)`, and the team-level routes refuse a member limited to some projects.
 #[tokio::test]

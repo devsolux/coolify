@@ -51,7 +51,7 @@ static LAST_PART: LazyLock<Regex> = LazyLock::new(|| re(r"\.[^.]+$"));
 /// version.
 ///
 /// Ported here because the host scan is its only caller in the scan engine; the patches page of
-/// upstream v4.7.5 uses the same rule.
+/// upstream uses the same rule.
 pub fn is_other_kernel_package(package: &str, version: &str, running_release: &str) -> bool {
     if running_release.trim().is_empty() {
         return false;

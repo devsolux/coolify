@@ -111,8 +111,8 @@ pub fn escape_env_variables(v: &str) -> String {
         .replace('\'', "\\'")
 }
 
-/// `useExactEscaping()` of a service or an application (Coolify v4.6.0): a variable saved before
-/// exact escaping keeps the old escaping, except when its old `.env` line is one Docker Compose
+/// `useExactEscaping()` of a service or an application: a variable saved before exact escaping
+/// keeps the old escaping, except when its old `.env` line is one Docker Compose
 /// cannot read (`legacyEnvFileLineIsUnreadable()`), or when the resource parses its Compose file
 /// and the variable is one whose stored value the old parser wrote into the container
 /// (`dockerComposeVariablesWithStoredValueBeforeExactEscaping()`). Those switch to exact escaping

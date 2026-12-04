@@ -682,7 +682,7 @@ mod tests {
             .collect()
     }
 
-    /// `resolveComposeVolumeSourceVariables()` (v4.7.9, 020513ff8 with the v4.7.8 fix): a value
+    /// `resolveComposeVolumeSourceVariables()` (v4.7.9, 020513ff8): a value
     /// counts only when the result is a host path, so a named volume keeps its name.
     #[test]
     fn volume_sources_resolve_their_variables() {

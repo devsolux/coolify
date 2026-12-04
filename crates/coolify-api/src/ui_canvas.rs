@@ -1,7 +1,7 @@
 //! The `/canvas/api` routes of `routes/web.php`: `EnvironmentCanvasController`,
 //! `ProjectCanvasController`, `ServerCanvasController`, `SharedVariableCanvasController` and
 //! `TagCanvasController`, called by the canvases in `frontend/src/upstream/js/canvas` with the
-//! browser session. Since 4.7.7 a member's in-memory token holds the abilities their access
+//! browser session. A member's in-memory token holds the abilities their access
 //! grants give somewhere, so `api.ability:write` lets a member with write on one project through:
 //! the handlers still `authorize('update', ...)` (or `manageEnvironment`) the environment,
 //! project, server or resource they change.
@@ -398,7 +398,7 @@ pub(crate) fn token_writes(ctx: &AuthCtx) -> bool {
     ctx.abilities.can(Ability::Root) || ctx.abilities.can(Ability::Write)
 }
 
-/// `canEdit()` (4.7.7): users with write access and a write token move cards and draw links.
+/// `canEdit()`: users with write access and a write token move cards and draw links.
 pub(crate) fn can_edit(ctx: &AuthCtx, has_write_access: bool) -> bool {
     has_write_access && token_writes(ctx)
 }
@@ -408,7 +408,7 @@ async fn projects_canvas(
     Extension(ctx): Extension<AuthCtx>,
     headers: HeaderMap,
 ) -> ApiResult {
-    // 4.7.7: `allowsTeamWide($user, AccessLevel::Write, $teamId)` instead of a team admin.
+    // `allowsTeamWide($user, AccessLevel::Write, $teamId)`.
     let p = graph::projects_payload(
         &state,
         ctx.team_id,
@@ -432,7 +432,7 @@ async fn project_canvas(
     let Some(project) = db::project_by_uuid(&state.db, ctx.team_id, &uuid).await? else {
         return Ok(message(StatusCode::NOT_FOUND, "Project not found."));
     };
-    // 4.7.7: `can('update', $project)`.
+    // `can('update', $project)`.
     let writes = ctx.can(
         coolify_domain::AccessLevel::Write,
         &coolify_domain::Target::project(int(&project, "id")),
@@ -552,7 +552,7 @@ async fn environment_canvas(
         Ok(found) => found,
         Err(r) => return Ok(r),
     };
-    // 4.7.7: `can('update', $environment)`.
+    // `can('update', $environment)`.
     let writes = ctx.can(
         coolify_domain::AccessLevel::Write,
         &coolify_domain::Target::environment(int(&env, "id")),

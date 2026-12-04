@@ -1,4 +1,4 @@
-//! `DnsController`, `ResourceDnsRecords` and `ServerDnsAddresses` (v4.6.0): the Cloudflare zones of
+//! `DnsController`, `ResourceDnsRecords` and `ServerDnsAddresses`: the Cloudflare zones of
 //! the team, and the managed DNS records of an application's or a service's hostnames.
 
 use std::collections::BTreeMap;

@@ -162,7 +162,7 @@ fn present_file(
         m = fresh;
     }
     if m.contains_key("content") {
-        // 4.7.7: `canReadResourceSecretsFromApi($storage->resource)`.
+        // `canReadResourceSecretsFromApi($storage->resource)`.
         if ctx.can_read_secrets_of(resource.environment_id, &resource.uuid) {
             m.insert("content".into(), json!(content));
         } else {

@@ -54,7 +54,7 @@ async fn server_id(h: &Harness, uuid: &str) -> i64 {
 async fn create_writes_upstream_rows_and_reads_back() {
     let h = Harness::new().await;
     let key = key_uuid(&h).await;
-    // 4.7.5 (32541a32c): names and descriptions are validated like the UI.
+    // 32541a32c: names and descriptions are validated like the UI.
     h.call(
         "POST",
         "/api/v1/servers",
@@ -111,7 +111,7 @@ async fn create_writes_upstream_rows_and_reads_back() {
         proxy,
         r#"{"redirect_enabled":true,"type":"CADDY","status":"exited"}"#
     );
-    // `HasSafeStringAttribute` (4.7.5): a missing description stays NULL.
+    // `HasSafeStringAttribute`: a missing description stays NULL.
     assert_eq!((name.as_str(), description.as_deref()), ("web 1", None));
     let sid = server_id(&h, &uuid).await;
     assert_eq!(
@@ -246,8 +246,8 @@ async fn create_validation_and_checks() {
         400,
         r#"{"message":"A server with this IP\/Domain and SSH port is already in use."}"#,
     );
-    // 4.7.5: the port is part of the SSH endpoint, so the same address with another forwarded
-    // port is another server; the same endpoint is refused again, and so is moving onto it.
+    // The port is part of the SSH endpoint, so the same address with another forwarded port is
+    // another server; the same endpoint is refused again, and so is moving onto it.
     let second = h
         .call(
             "POST",
@@ -393,7 +393,7 @@ async fn update_and_delete() {
 
     // Delete: the row and its settings, destinations and variables go away.
     let sid = server_id(&h, &uuid).await;
-    // `api.ability:delete` since v4.6.0.
+    // `api.ability:delete`.
     h.call("DELETE", &path, Some("acme_owner_delete"), None)
         .await
         .assert(200, r#"{"message":"Server deleted."}"#);

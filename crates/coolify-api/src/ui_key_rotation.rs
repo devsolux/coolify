@@ -1,5 +1,5 @@
-//! Session endpoints behind `Livewire\Security\PrivateKey\Rotate` (upstream v4.7.5): moves the
-//! servers of a private key to a new key.
+//! Session endpoints behind `Livewire\Security\PrivateKey\Rotate`: moves the servers of a
+//! private key to a new key.
 
 use axum::Extension;
 use axum::Json;

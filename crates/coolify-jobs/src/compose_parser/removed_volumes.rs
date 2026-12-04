@@ -1,5 +1,5 @@
 //! `composeProjectMountsCommand()`, `composeContainersWithRemovedVolumes()` and
-//! `composeServiceVolumeTargets()` (bootstrap/helpers/docker.php, Coolify v4.7): the containers
+//! `composeServiceVolumeTargets()` (bootstrap/helpers/docker.php): the containers
 //! that `docker compose up` would give a volume that the user deleted in Coolify.
 
 use coolify_compat::yaml::{Key, PhpValue};

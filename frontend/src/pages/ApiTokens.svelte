@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Port of upstream livewire/security/api-tokens.blade.php (4.7.5) and components/api-disabled-callout.blade.php.
+  // Port of upstream livewire/security/api-tokens.blade.php and
+  // components/api-disabled-callout.blade.php.
   import Reicon from '../components/Reicon.svelte';
   import Empty from '../components/Empty.svelte';
   import Helper from '../components/Helper.svelte';
@@ -45,8 +46,8 @@
     const d = await securityUi.apiTokens();
     if (page === null) form = blankForm(d.can_use.team_scope);
     page = d;
-    // 4.7.5: the search index (`$wire.tokenSearchIndex`) changes with the tokens, so a token shows
-    // up, changes or goes away in the list right after create, edit and revoke.
+    // The search index (`$wire.tokenSearchIndex`) changes with the tokens, so a token shows up,
+    // changes or goes away in the list right after create, edit and revoke.
   }
   load();
 

@@ -1,6 +1,5 @@
 //! The pinned SSH host key of a server: the `ssh_host_key*` and `is_ssh_host_key_check_*`
-//! columns of `server_settings` (upstream v4.7.5, migrations
-//! `add_ssh_host_key_to_server_settings_table` and
+//! columns of `server_settings` (migrations `add_ssh_host_key_to_server_settings_table` and
 //! `add_ssh_host_key_check_enforced_to_server_settings_table`).
 
 use chrono::NaiveDateTime;

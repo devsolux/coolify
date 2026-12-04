@@ -1,10 +1,9 @@
-//! Queries changed by the Coolify v4.6.0 port of the jobs area. Every database here is created by
-//! the test itself on the dev Postgres (`COOLIFY_RS_TEST_DATABASE_URL`) and dropped at the end.
+//! Queries of the jobs area. Every database here is created by the test itself on the dev Postgres
+//! (`COOLIFY_RS_TEST_DATABASE_URL`) and dropped at the end.
 #![cfg(feature = "testing")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use coolify_db::testing::TestDb;
-use coolify_db::{Db, DbConfig};
 use sqlx::Executor;
 
 const SEED: &str = r#"
@@ -88,67 +87,27 @@ async fn server_batches_leave_out_the_patch_check_result() {
     tdb.drop_db().await;
 }
 
-/// `RecordsWorkerHost`: with the column (v4.6.0 and later) the execution stores the host; a schema
-/// from before v4.6.0 has no such column and the insert still works.
+/// `RecordsWorkerHost`: an execution stores the host that created it.
 #[tokio::test]
-async fn executions_record_the_worker_host_when_the_column_exists() {
-    // The baseline (v4.7.9) has the columns: drop them for a schema from before v4.6.0.
-    let tdb = TestDb::new(&format!(
-        "{SEED}
-ALTER TABLE scheduled_task_executions DROP COLUMN worker_host;
-ALTER TABLE scheduled_database_backup_executions DROP COLUMN worker_host;
-ALTER TABLE scheduled_volume_backup_executions DROP COLUMN worker_host;"
-    ))
-    .await;
+async fn executions_record_the_worker_host() {
+    let tdb = TestDb::new(SEED).await;
     let now = chrono::Utc::now().naive_utc();
-    let old = coolify_db::scheduled_tasks::start_execution(&tdb.db, "old", 1, 0, now)
+    let first = coolify_db::scheduled_tasks::start_execution(&tdb.db, "first", 1, 0, now)
         .await
         .unwrap();
-    assert!(old > 0);
-
-    tdb.db
-        .pool()
-        .execute(
-            "ALTER TABLE scheduled_task_executions ADD COLUMN worker_host varchar(255); \
-             ALTER TABLE scheduled_database_backup_executions ADD COLUMN worker_host varchar(255); \
-             ALTER TABLE scheduled_volume_backup_executions ADD COLUMN worker_host varchar(255);",
-        )
-        .await
-        .unwrap();
-    // The columns are discovered when the handle connects.
-    let admin = std::env::var("COOLIFY_RS_TEST_DATABASE_URL").unwrap();
-    let url = format!("{}/{}", &admin[..admin.rfind('/').unwrap()], tdb.name);
-    let db = Db::connect(&DbConfig {
-        url,
-        max_connections: 2,
-        acquire_timeout: std::time::Duration::from_secs(10),
-        allow_unknown_schema: false,
-    })
-    .await
-    .unwrap();
-    assert!(
-        db.schema()
-            .has_column("scheduled_task_executions", "worker_host")
-    );
-
-    let new = coolify_db::scheduled_tasks::start_execution(&db, "new", 1, 0, now)
-        .await
-        .unwrap();
-    coolify_db::scheduled_tasks::record_missed_execution(&db, 1, "missed", now)
+    coolify_db::scheduled_tasks::record_missed_execution(&tdb.db, 1, "missed", now)
         .await
         .unwrap();
     let host = coolify_db::worker_host::worker_host();
     let hosts: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT uuid, worker_host FROM scheduled_task_executions ORDER BY id")
-            .fetch_all(db.pool())
+            .fetch_all(tdb.db.pool())
             .await
             .unwrap();
-    assert_eq!(hosts.len(), 3);
-    assert_eq!(hosts[0], ("old".to_owned(), None));
-    assert_eq!(hosts[1], ("new".to_owned(), Some(host.to_owned())));
-    assert_eq!(hosts[2].1.as_deref(), Some(host));
-    assert!(new > old);
-    db.pool().close().await;
+    assert_eq!(hosts.len(), 2);
+    assert_eq!(hosts[0], ("first".to_owned(), Some(host.to_owned())));
+    assert_eq!(hosts[1].1.as_deref(), Some(host));
+    assert!(first > 0);
     tdb.drop_db().await;
 }
 

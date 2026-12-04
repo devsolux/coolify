@@ -58,7 +58,7 @@ Stacked middlewares (`['api.ability:write','api.ability:deploy']`) require **bot
    elevated token (`root|write|write:sensitive|deploy|read:sensitive`) but pivot role not admin/owner → 403 `{"message":"Missing required team role."}`
 3. `ApiAllowed`: `instance_settings.is_api_enabled = false` → 403 `{"success":true,"message":"API is disabled."}`
 4. `ApiIpAllowed`: `allowed_ips` empty or `0.0.0.0` allows all, else comma list (IP/CIDR) → 403 `{"success":true,"message":"You are not allowed to access the API."}`.
-   The checked address is `client_ip()`: since `80ce0efe7` (after 4.5.0) a valid `CF-Connecting-IP` replaces the request
+   The checked address is `client_ip()`: since `80ce0efe7` a valid `CF-Connecting-IP` replaces the request
    IP when the request IP is a Cloudflare address (`isCloudflareIp`, hardcoded ranges) [static, rust-verified, differential].
 5. `api.sensitive`: `can_read_sensitive = (token can root || read:sensitive) && user is admin/owner of token team`
 6. `api.ability:X`: member-held elevated token → 403 (long message, see SECURITY_MODEL.md); `root` passes everything;

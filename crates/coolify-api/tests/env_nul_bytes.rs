@@ -1,5 +1,5 @@
 //! `ValidationPatterns::rejectNulByteInEnvironmentVariableValue()` in the `saving` hook of
-//! `EnvironmentVariable` (Coolify 4.7.7, `ScopedTokenSharedVariablesTest`): the API refuses an
+//! `EnvironmentVariable` (upstream's `ScopedTokenSharedVariablesTest`): the API refuses an
 //! environment variable value with a NUL character and stores nothing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

@@ -84,8 +84,8 @@ impl ResourceScope {
         }
     }
 
-    /// `Application::useExactEscaping()` for a variable saved before exact escaping (Coolify
-    /// v4.6.0): a quoted value with a quote that Docker Compose cannot read, or a variable whose
+    /// `Application::useExactEscaping()` for a variable saved before exact escaping (older Coolify
+    /// releases): a quoted value with a quote that Docker Compose cannot read, or a variable whose
     /// stored value the old Compose parser wrote into the container.
     pub fn legacy_variable_uses_exact_escaping(
         &self,
@@ -193,7 +193,7 @@ fn flag(r: &Record, k: &str) -> bool {
 }
 
 /// The decrypted `value` of a row without the edge whitespace of a single-line value (the model's
-/// `value` getter, `withoutEdgeWhitespace()` since 4.7).
+/// `value` getter, `withoutEdgeWhitespace()`).
 fn plain_value(state: &AppState, row: &Record) -> Result<Option<String>, ApiError> {
     let Some(cipher) = row
         .get("value")
@@ -218,7 +218,7 @@ pub enum Loaded {
     Fresh,
 }
 
-/// `canReadResourceSecretsFromApi($env)` (4.7.7): `EnvironmentVariablePolicy::viewSensitive`, the
+/// `canReadResourceSecretsFromApi($env)`: `EnvironmentVariablePolicy::viewSensitive`, the
 /// `read:sensitive` grant on the variable's resource. The instance database keeps the rule of
 /// `DatabasePolicy` (the root team's admins).
 fn can_read_secrets(ctx: &AuthCtx, scope: &ResourceScope) -> bool {
@@ -275,8 +275,8 @@ pub async fn present_variable(
             m.shift_remove(k);
         }
     }
-    // `is_shown_once` has no cast: the saved model serializes it as it was sent. `is_literal`
-    // has had the `boolean` cast since v4.5.3, so it reads back as the stored boolean.
+    // `is_shown_once` has no cast: the saved model serializes it as it was sent. `is_literal` has
+    // the `boolean` cast, so it reads back as the stored boolean.
     if let Some(input) = request
         && let Some(v) = input.get("is_shown_once")
     {
@@ -424,7 +424,7 @@ pub async fn create_variable(
             "Environment variable already exists. Use PATCH request to update it.",
         ));
     }
-    // The model's `saving` hook (4.7.7: no value with a NUL byte).
+    // The model's `saving` hook: no value with a NUL byte.
     crate::validation::reject_nul_byte_in_env_value(
         input.str("value").map(without_edge_whitespace),
     )?;
@@ -472,8 +472,8 @@ async fn save_variable(
     let mut dirty: Vec<(&'static str, ColumnValue)> = Vec::new();
     let value_dirty = old.as_deref() != new;
     if value_dirty {
-        // The model's `saving` hook: no value with a NUL byte (4.7.7), and new shared variable
-        // references need read access to them.
+        // The model's `saving` hook: no value with a NUL byte, and new shared variable references
+        // need read access to them.
         crate::validation::reject_nul_byte_in_env_value(new)?;
         crate::shared_refs::authorize_added(
             ctx,
@@ -490,7 +490,7 @@ async fn save_variable(
             dirty.push(("preserve_compose_null", ColumnValue::Bool(false)));
         }
     }
-    // Cast to boolean: compared after the cast (`is_literal` since v4.5.3).
+    // Cast to boolean: compared after the cast.
     for k in ["is_multiline", "is_literal", "is_runtime", "is_buildtime"] {
         if let Some(v) = input.get(k)
             && php_truthy(v) != flag(row, k)

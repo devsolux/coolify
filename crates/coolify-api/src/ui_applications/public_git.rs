@@ -497,8 +497,8 @@ pub(super) fn base_directory_rule(m: &Map<String, Value>, attribute: &str) -> Op
     }
 }
 
-/// `ValidationPatterns::normalizeDirectoryPath()` (v4.6.0): "apps/web/" becomes "/apps/web", and an
-/// empty value "/".
+/// `ValidationPatterns::normalizeDirectoryPath()`: "apps/web/" becomes "/apps/web", and an empty
+/// value "/".
 pub(super) fn normalize_directory_path(path: Option<&str>) -> String {
     let php_trim = |s: &str| {
         s.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B'))

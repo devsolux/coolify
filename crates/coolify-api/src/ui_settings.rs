@@ -923,20 +923,13 @@ fn valid_webhook_entry(entry: &str) -> bool {
 }
 
 /// `S3Storage::scopeS3Only()`: storages that serve presigned URLs. File downloads and avatars need
-/// them, so they only use S3 storages. A schema without the `type` column (before
-/// `add_type_to_s3_storages_table`) has only S3 storages.
-fn s3_only_sql(state: &AppState) -> &'static str {
-    if state.db.schema().has_column("s3_storages", "type") {
-        " AND type = 's3'"
-    } else {
-        ""
-    }
-}
+/// them, so they only use S3 storages.
+const S3_ONLY_SQL: &str = " AND type = 's3'";
 
 async fn storage_options(state: &AppState) -> Result<Vec<Value>, ApiError> {
     let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, name FROM s3_storages WHERE team_id = 0 AND is_usable = true{} ORDER BY name",
-        s3_only_sql(state)
+        S3_ONLY_SQL
     )))
     .fetch_all(state.db.pool())
     .await
@@ -1044,7 +1037,7 @@ async fn avatar_columns(
         .unwrap_or(0);
     let found: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM s3_storages WHERE team_id = 0 AND is_usable = true AND id = $1{}",
-        s3_only_sql(state)
+        S3_ONLY_SQL
     )))
     .bind(id)
     .fetch_optional(state.db.pool())
@@ -1301,7 +1294,7 @@ fn updates_values(row: &Record) -> Value {
     })
 }
 
-/// The `update_channel` and `update_custom_tag` rules of `Settings\Updates` (v4.6.0).
+/// The `update_channel` and `update_custom_tag` rules of `Settings\Updates`.
 fn update_channel_errors(v: &Map<String, Value>, errors: &mut Map<String, Value>) {
     let channel = text(v, "update_channel").filter(|c| !c.is_empty());
     match channel {
@@ -1368,7 +1361,7 @@ async fn refresh_upgrade_state(state: &AppState) -> Result<Value, ApiError> {
     let row = settings::row(&state.db).await?;
     let channel = coolify_jobs::updates::UpdateChannel::from_settings(&row);
     let current = RELEASE.to_owned();
-    // A custom image (v4.6.0): the full button upgrades to the tag, the badge stays off.
+    // A custom image: the full button upgrades to the tag, the badge stays off.
     if channel.is_custom() {
         return Ok(json!({
             "available": false,
@@ -1509,8 +1502,8 @@ async fn updates_action(
             let channel = coolify_jobs::updates::UpdateChannel::load(&state.db).await;
             let latest = coolify_jobs::updates::latest_in(&versions, &channel, RELEASE)
                 .unwrap_or_else(|| "0.0.0".to_owned());
-            // A custom image is installed by hand only (v4.6.0). Upstream's versions file lists
-            // Coolify releases, never a newer coolify-rs.
+            // A custom image is installed by hand only. Upstream's versions file lists Coolify
+            // releases, never a newer coolify-rs.
             let newer = !channel.is_custom()
                 && coolify_jobs::kernel::own_update_address().is_some()
                 && version_compare(&latest, RELEASE) == std::cmp::Ordering::Greater;
@@ -1632,7 +1625,7 @@ async fn updates_action(
         ),
         ("docker_registry_url", json!(registry)),
     ];
-    // `switchUpdateChannel()` and `update_custom_tag` (v4.6.0); an older schema has neither column.
+    // `switchUpdateChannel()` and `update_custom_tag`.
     let stored = coolify_jobs::updates::UpdateChannel::from_settings(&row);
     let new_channel = text(&v, "update_channel").unwrap_or("stable").to_owned();
     let new_tag = text(&v, "update_custom_tag")
@@ -2009,7 +2002,7 @@ fn backup_rules(v: &Map<String, Value>) -> Vec<String> {
     e
 }
 
-/// `$backup->newS3StorageIds($storageIds)->isNotEmpty()` (v4.7.5 `HasS3Destinations`): a selected
+/// `$backup->newS3StorageIds($storageIds)->isNotEmpty()` (`HasS3Destinations`): a selected
 /// storage is neither a destination of the schedule nor its legacy `s3_storage_id`.
 fn adds_s3_storage(wanted: &[i64], current: &[i64], legacy: Option<i64>) -> bool {
     wanted
@@ -2073,7 +2066,7 @@ pub(crate) async fn save_backup(
     {
         return Ok(Err(m));
     }
-    // v4.7.5 `BackupEdit::submit`: a storage that is not a destination of the schedule yet
+    // `BackupEdit::submit`: a storage that is not a destination of the schedule yet
     // (`newS3StorageIds()`) needs write access on the whole team of the schedule, also for the
     // instance backup (its team comes from the schedule, the instance database has no environment).
     // The access of `ctx` is that of its current team. The instance backup page is open only to an

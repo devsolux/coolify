@@ -1,7 +1,6 @@
-//! Image vulnerability scanning (upstream v4.7.0 to v4.7.5): Syft writes the package list (SBOM)
-//! of an image on the server that runs it, Grype matches it against its vulnerability database,
-//! and the findings are stored per resource (`image_scans`). A map of the engine for callers is
-//! in `compat/notes/image-scan.md`.
+//! Image vulnerability scanning: Syft writes the package list (SBOM) of an image on the server that
+//! runs it, Grype matches it against its vulnerability database, and the findings are stored per
+//! resource (`image_scans`). A map of the engine for callers is in `compat/notes/image-scan.md`.
 //!
 //! | Module | Ports |
 //! |---|---|

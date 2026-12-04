@@ -35,7 +35,7 @@
   }
 
   let input: HTMLInputElement | undefined = $state();
-  // 4.7.7 `checkEdgeSpace()`: a value that starts or ends with a space keeps it.
+  // `checkEdgeSpace()`: a value that starts or ends with a space keeps it.
   const hasEdgeSpace = $derived(/^\s|\s$/.test(value || ''));
   let shown = $state(false);
   let showDropdown = $state(false);

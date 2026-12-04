@@ -253,8 +253,8 @@ pub fn attributes_for(event: &str, context: &Map<String, Value>, actor: &Actor) 
             .to_string()
         });
     let mut meta = context.clone();
-    // 4.7.5 (3379fa448): the actor's email, address and user agent have their own columns and stay
-    // out of the metadata.
+    // 3379fa448: the actor's email, address and user agent have their own columns and stay out of
+    // the metadata.
     for key in [
         "audit_changes",
         "actor_email",
@@ -309,8 +309,8 @@ pub async fn record(
     } else {
         "info"
     };
-    // 4.7.5: `actor_ip` and `actor_user_agent` of the context come before the request's, and an
-    // empty user agent is stored as NULL (`Str::limit(...) ?: null`).
+    // `actor_ip` and `actor_user_agent` of the context come before the request's, and an empty user
+    // agent is stored as NULL (`Str::limit(...) ?: null`).
     let ip_address = context
         .get("actor_ip")
         .and_then(as_text)
@@ -360,7 +360,7 @@ pub fn stored_user_agent(
     (!limited.is_empty() && limited != "0").then_some(limited)
 }
 
-/// `auditUrl($url)` (4.7.5): scheme, host, port and path of a URL, without user info, query
+/// `auditUrl($url)`: scheme, host, port and path of a URL, without user info, query
 /// string or fragment. `None` for a value that is not a non-empty string.
 pub fn audit_url(url: Option<&str>) -> Option<String> {
     let url = url.filter(|u| !u.is_empty())?;
@@ -408,7 +408,7 @@ type AnonymizeRow = (
     Option<String>,
 );
 
-/// `AuditEvent::anonymizeUser($user)` (4.7.5, 3379fa448), run when a user is deleted: removes the
+/// `AuditEvent::anonymizeUser($user)` (3379fa448), run when a user is deleted: removes the
 /// personal data from the events that the user did, and from the events about the user (team
 /// member, impersonation, deletion). Returns the number of rows changed.
 pub async fn anonymize_user(db: &Db, user_id: i64, name: &str, email: &str) -> DbResult<u64> {
@@ -669,8 +669,8 @@ mod tests {
         assert_eq!(a.metadata["secret_value"], json!("[REDACTED]"));
     }
 
-    /// `AuditEvent::attributesFor` (4.7.5): the actor's personal data stays out of the metadata
-    /// and a token's string `team_id` becomes an integer.
+    /// `AuditEvent::attributesFor`: the actor's personal data stays out of the metadata and a
+    /// token's string `team_id` becomes an integer.
     #[test]
     fn metadata_has_no_actor_data_and_an_integer_team() {
         let ctx = json!({
@@ -716,7 +716,7 @@ mod tests {
         );
     }
 
-    /// `auditUrl()` (4.7.5).
+    /// `auditUrl()`.
     #[test]
     fn audit_urls_keep_scheme_host_port_and_path_only() {
         assert_eq!(audit_url(None), None);
@@ -746,7 +746,7 @@ mod tests {
         );
     }
 
-    /// `AuditEvent::anonymizeUser()` (4.7.5): the pure parts.
+    /// `AuditEvent::anonymizeUser()`: the pure parts.
     #[test]
     fn personal_values_are_replaced() {
         let personal = vec!["bob@example.test".to_string(), "bob member".to_string()];

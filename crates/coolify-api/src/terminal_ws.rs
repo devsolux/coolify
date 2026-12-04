@@ -527,8 +527,8 @@ async fn handle_message(
                     c.end(state, "replaced");
                     tokio::spawn(c.stopper().stop());
                 }
-                // v4.7.5 `session.ws.send(String(session.isActive))`: a text frame, because
-                // binary frames are PTY output now.
+                // `session.ws.send(String(session.isActive))`: a text frame, because binary
+                // frames are PTY output.
                 active => {
                     let is_active = if active.is_some() { "true" } else { "false" };
                     socket.send(text(is_active)).await.map_err(|_| ())?;
@@ -597,7 +597,7 @@ async fn handle_event(
         Event::Output(id, data) => {
             // A previous PTY can still be draining while its replacement runs.
             if current.as_ref().is_some_and(|c| c.id == id) {
-                // v4.7.5 `ws.send(Buffer.from(data, 'utf8'))`: PTY output goes in binary frames
+                // `ws.send(Buffer.from(data, 'utf8'))`: PTY output goes in binary frames
                 // and control messages in text frames, so output cannot spoof them.
                 socket
                     .send(Message::Binary(data.into_bytes().into()))

@@ -67,7 +67,7 @@
       router.go(`${base}/scheduled-tasks?task_uuid=${encodeURIComponent(taskUuid)}`, true);
       return true;
     }
-    // v4.7.5: the import opens in a modal on the backups page; old links redirect
+    // The import opens in a modal on the backups page; old links redirect
     // (`/import-backup/{stack}` and `/{stack}/import` to `/{stack}/backups`).
     if (route === 'service-import-backup' || route === 'service-database-import') {
       router.go(`${base}/${stack}/backups`, true);
@@ -122,7 +122,7 @@
   let loadSecurity: () => void = () => {};
 
   async function load() {
-    // v4.7.5 `Route::redirect('/import-backup', '.../storage-backups')`.
+    // `Route::redirect('/import-backup', '.../storage-backups')`.
     if (route === 'service-section' && section === 'import-backup') {
       router.go(`${base}/storage-backups`, true);
       return;

@@ -1,7 +1,6 @@
-//! Scoped access grants of team members and API tokens (upstream 4.6.0, 2796609e9 and later):
-//! paused tokens, token scopes, the token-within-creator-access check, the `delete` ability,
-//! `VisibleThroughAccessGrants` on projects, and the team-wide gate of the UI. The baseline schema
-//! (v4.7.9) has their columns; the last test drops them to check the reads of an older schema.
+//! Scoped access grants of team members and API tokens (upstream 2796609e9 and later): paused
+//! tokens, token scopes, the token-within-creator-access check, the `delete` ability,
+//! `VisibleThroughAccessGrants` on projects, and the team-wide gate of the UI.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -147,7 +146,7 @@ async fn scoped_token_sees_only_its_projects_and_no_team_level_routes() {
     .fetch_one(h.tdb.db.pool())
     .await
     .unwrap();
-    // 4.7.5: one row per token in each 300 second window, whatever the path.
+    // One row per token in each 300 second window, whatever the path.
     assert_eq!(denied, 1);
     // `version` is one of the scoped routes.
     assert_eq!(
@@ -384,25 +383,5 @@ async fn making_someone_a_member_resets_their_access() {
             .await
             .unwrap();
     assert_eq!(access, None);
-    h.finish().await;
-}
-
-#[tokio::test]
-async fn without_the_4_6_0_columns_nothing_changes() {
-    // A schema from before 4.6.0: no grants, no scopes, no pause. Members read the whole team.
-    let h = Harness::with_extra_sql(
-        "ALTER TABLE team_user DROP COLUMN access; \
-         ALTER TABLE personal_access_tokens DROP COLUMN scopes, DROP COLUMN paused_at; \
-         ALTER TABLE team_invitations DROP COLUMN access;",
-    )
-    .await;
-    assert_eq!(
-        h.get("/api/v1/projects", "acme_member_read").await.status,
-        200
-    );
-    assert_eq!(
-        h.get("/api/v1/servers", "acme_member_read").await.status,
-        200
-    );
     h.finish().await;
 }

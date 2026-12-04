@@ -386,17 +386,17 @@ pub static SERVER_SETTING: ModelSpec = ModelSpec {
         "patch_checked_at",
         "is_auto_security_updates_enabled",
         "auto_security_updates_time",
-        // v4.5.3 (`2026_10_27_155023_add_logdrain_axiom_domain_to_server_settings_table`).
+        // `2026_10_27_155023_add_logdrain_axiom_domain_to_server_settings_table`.
         "logdrain_axiom_domain",
-        // v4.7.5 (`add_ssh_host_key_to_server_settings_table`,
-        // `add_ssh_host_key_check_enforced_to_server_settings_table`).
+        // `add_ssh_host_key_to_server_settings_table`,
+        // `add_ssh_host_key_check_enforced_to_server_settings_table`.
         "ssh_host_key",
         "ssh_host_key_source",
         "ssh_host_key_trusted_at",
         "ssh_host_key_pending",
         "is_ssh_host_key_check_disabled",
         "is_ssh_host_key_check_enforced",
-        // v4.7 image scanning (`create_image_scanning_tables`, `add_image_scan_memory_mb_…`,
+        // Image scanning (`create_image_scanning_tables`, `add_image_scan_memory_mb_…`,
         // `add_image_scanner_time_and_cpu_limits_…`): fillable and not `$hidden` upstream.
         "is_image_scan_enabled",
         "image_scan_memory_mb",
@@ -611,7 +611,7 @@ pub static APPLICATION: ModelSpec = ModelSpec {
         "http_basic_auth_bcrypt_cost",
         "http_basic_auth_argon2id_memory_cost",
         "http_basic_auth_argon2id_time_cost",
-        // v4.6.0 (`add_git_https_credentials_to_applications_table`).
+        // `add_git_https_credentials_to_applications_table`.
         "git_https_username",
         "git_https_password",
     ],

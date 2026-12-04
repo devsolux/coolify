@@ -1,6 +1,6 @@
 # Image vulnerability scanning: map of the engine
 
-Port of upstream Coolify v4.7.5 image scanning (`app/Services/ImageScan`, `app/Actions/ImageScan`, the scan jobs).
+Port of upstream Coolify image scanning (`app/Services/ImageScan`, `app/Actions/ImageScan`, the scan jobs).
 The engine is in `crates/coolify-jobs/src/image_scan/`, its queries in `crates/coolify-db/src/image_scans/`.
 Nothing in it was compiled or run when it was written; see "Not done and not verified" at the end.
 

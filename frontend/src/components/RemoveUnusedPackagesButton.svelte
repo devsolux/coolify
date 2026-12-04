@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  // Port of upstream components/server/remove-unused-packages-button.blade.php (v4.7.5): confirms and
+  // Port of upstream components/server/remove-unused-packages-button.blade.php: confirms and
   // runs `removeUnusedPackages()` of the page (ManagesServerPackageUpdates). Shows nothing when the
   // package manager of the last patch check is not supported. With `trigger = false`, the dialog
   // opens from `open` (for a menu item), not from a visible button.

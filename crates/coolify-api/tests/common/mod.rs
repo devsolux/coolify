@@ -64,7 +64,7 @@ const TOKENS: &[(&str, i64, &str, &str, Option<&str>)] = &[
     ("carol_root", 3, "2", r#"["root"]"#, None),
     // Token for a team the user is not a member of.
     ("alice_foreign_team", 1, "2", r#"["read"]"#, None),
-    // A write token after `add_access_grants_to_team_members_and_tokens` (4.6.0) gave it `delete`.
+    // A write token after `add_access_grants_to_team_members_and_tokens` gave it `delete`.
     ("acme_owner_delete", 1, "1", r#"["write","delete"]"#, None),
 ];
 
@@ -138,13 +138,6 @@ impl Harness {
 
     pub async fn with_extra_sql(extra: &str) -> Self {
         Self::build(TestDb::new(&format!("{SEED}\n{extra}")).await).await
-    }
-
-    /// The database of a Coolify older than the releases coolify-rs takes over
-    /// (`coolify_db::testing::OLDER_COOLIFY_SQL`): read-only, with `teams.is_two_factor_required`
-    /// missing.
-    pub async fn on_older_coolify() -> Self {
-        Self::with_extra_sql(coolify_db::testing::OLDER_COOLIFY_SQL).await
     }
 
     async fn build(tdb: TestDb) -> Self {

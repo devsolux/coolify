@@ -160,7 +160,7 @@ impl Jobs {
         from: DeleteFrom,
         resources_deleted: bool,
     ) {
-        // v4.7.5 `stopSentinel()`: a Sentinel that keeps running would push to Coolify for a
+        // `stopSentinel()`: a Sentinel that keeps running would push to Coolify for a
         // server that no longer exists.
         if !from.hetzner && !from.vultr && !from.digitalocean {
             self.stop_sentinel_before_delete(row).await;

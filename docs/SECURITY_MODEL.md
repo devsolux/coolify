@@ -85,9 +85,9 @@ coolify-rs implements this format in `crates/coolify-compat/src/encrypter.rs`:
 | SSH MITM | Medium | TOFU host-key pinning per server (implemented; section 7, ADR 0009) |
 | Resource exhaustion | Medium | Request body limit (2 MiB), timeouts, DB pool limits (implemented); rate limiting (planned) |
 | Insecure deserialization | Low | Only PHP serialized *strings* are parsed; anything else is rejected (implemented) |
-| Schema drift / migration failure | High | Startup schema guard compares the DB `migrations` table with the known upstream set; read-only by default (implemented) |
+| Schema drift / migration failure | High | Startup schema guard compares the DB `migrations` table with the known upstream set; it refuses a database from an older Coolify and serves one from a newer Coolify read-only (implemented) |
 | Dependency compromise | Medium | Cargo.lock and package-lock.json committed; `cargo audit` (both workspaces), `npm audit` and trivy run locally (`make security`; trivy also on every push through the pre-push hook); the release workflows pin every action to a commit SHA (ADR 0018) (implemented) |
-| Dynamic SQL | High | sqlx refuses a query string that is not a `&'static str`; every statement built at run time is marked `sqlx::AssertSqlSafe` at the call site, so `rg AssertSqlSafe crates apps` lists them. All 389 were audited (2026-12-03), and 386 remain after the 1.0.0 schema reset: the SQL text holds only literals, code-owned constants and allowlisted names (356 sites) or those plus generated `$n` placeholders (30); every value is bound, none in class (c). Per-site table, the 10 sites fixed and the rules for new ones: [DYNAMIC_SQL.md](DYNAMIC_SQL.md) (implemented) |
+| Dynamic SQL | High | sqlx refuses a query string that is not a `&'static str`; every statement built at run time is marked `sqlx::AssertSqlSafe` at the call site, so `rg AssertSqlSafe crates apps` lists them. All 389 were audited (2026-12-03); after the 1.0.0 schema reset and the removal of pre-4.7.9 schema support 379 remain: the SQL text holds only literals, code-owned constants and allowlisted names (355 sites) or those plus generated `$n` placeholders (24); every value is bound, none in class (c). Per-site table, the 10 sites fixed and the rules for new ones: [DYNAMIC_SQL.md](DYNAMIC_SQL.md) (implemented) |
 | Outbound TLS | Medium | rustls with one crypto provider, aws-lc-rs. HTTP clients (reqwest) verify against the operating system's trust store (`rustls-platform-verifier`; the image ships Debian's `ca-certificates`), as upstream's curl does; PostgreSQL (sqlx) and SMTP (lettre) verify against the bundled Mozilla roots (`webpki-roots`) (implemented) |
 | Malicious upstream change / prompt injection into the migration engine | High | Upstream content is data: the engine never executes upstream code, runs git with argv arrays, generates patches only in isolated worktrees, never merges, and escalates security-sensitive changes (implemented in `coolify-port`) |
 | Compromised AI agent | High | Layer-C agent hook disabled by default; when enabled, it receives a prompt pack and may only write inside its worktree; validation gates are enforced outside the agent (design; hook not enabled) |
@@ -100,7 +100,7 @@ coolify-rs implements this format in `crates/coolify-compat/src/encrypter.rs`:
   cannot sign in to coolify-rs until reset in Coolify.
 - Session id: 256-bit random, stored only as SHA-256; cookie `HttpOnly; SameSite=Lax` (+ `Secure` with
   `COOLIFY_RS_SECURE_COOKIES=true`). Without that setting, plain HTTP requests use their own cookie names
-  (`coolify_rs_session_http`, `coolify_rs_guest_http`; Coolify 4.7.7 `TrustProxies`), because a browser does not let
+  (`coolify_rs_session_http`, `coolify_rs_guest_http`; upstream's `TrustProxies`), because a browser does not let
   plain HTTP overwrite the Secure cookies of an HTTPS visit. Logout and password changes end sessions (the password hash fingerprint is checked
   on every request); membership, role and the team's 2FA requirement are re-checked on every request.
 - CSRF: non-GET requests need the per-session `X-CSRF-Token` (419 otherwise); login only accepts the media type

@@ -124,7 +124,7 @@ impl std::fmt::Debug for Variable {
     }
 }
 
-/// The first part of `EnvironmentVariable::performInsert()` (v4.7). The table has no unique index
+/// The first part of `EnvironmentVariable::performInsert()`. The table has no unique index
 /// on resource and key, so two requests that create the same key at the same time (parallel
 /// Compose parses or saves) could both insert it. Inserts of one key wait for each other: the
 /// advisory lock is held until the transaction commits, so the next insert of this key sees this
@@ -201,7 +201,7 @@ pub(crate) async fn insert(
     v: &NewVariable,
     now: NaiveDateTime,
 ) -> DbResult<()> {
-    // `performInsert()` (v4.7): the row is not a preview row (the column default).
+    // `performInsert()`: the row is not a preview row (the column default).
     refuse_duplicate_key(tx, resource_type, resource_id, false, &v.key).await?;
     sqlx::query(
         "INSERT INTO environment_variables (key, value, resourceable_type, resourceable_id, is_shared, uuid, version, created_at, updated_at) \
@@ -237,7 +237,7 @@ pub async fn create_for_application(
     db.ensure_writable()?;
     let mut tx = db.pool().begin().await?;
     for (value, is_preview) in [(value_encrypted, false), (preview_value_encrypted, true)] {
-        // `performInsert()` (v4.7) of each row.
+        // `performInsert()` of each row.
         refuse_duplicate_key(
             &mut tx,
             crate::applications::MORPH,
@@ -602,7 +602,7 @@ pub async fn save_dirty(
 ) -> DbResult<Record> {
     if !dirty.is_empty() {
         db.ensure_writable()?;
-        // The `saving` hook (v4.7): a lock is permanent. No UI or API path can unlock a variable
+        // The `saving` hook: a lock is permanent. No UI or API path can unlock a variable
         // and show its value again; a new value can still replace the locked one.
         let set = dirty
             .iter()

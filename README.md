@@ -104,8 +104,8 @@ Coolify can take it back. Each release names the Coolify releases it takes over:
 ### Run it against an existing Coolify database
 
 coolify-rs uses Coolify's schema as it is. Read [docs/DATABASE_COMPATIBILITY.md](docs/DATABASE_COMPATIBILITY.md)
-first, and try it on a copy of your database. A database from a different Coolify version puts coolify-rs into
-read-only mode.
+first, and try it on a copy of your database. coolify-rs refuses to start on a database from a Coolify older than
+4.7.9, and serves one from a newer Coolify read-only.
 
 ```bash
 export DATABASE_URL=postgres://coolify:<password>@<host>:5432/coolify

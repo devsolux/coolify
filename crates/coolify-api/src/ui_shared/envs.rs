@@ -1111,7 +1111,7 @@ async fn add(
         .get("value")
         .and_then(Value::as_str)
         .map(|v| without_edge_whitespace(v).to_owned());
-    // 4.7.7 `EnvironmentVariable::saving`: no value with a NUL byte (`handleError()` toasts it).
+    // `EnvironmentVariable::saving`: no value with a NUL byte (`handleError()` toasts it).
     if value.as_deref().is_some_and(|v| v.contains('\0')) {
         return Ok(toast_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1376,7 +1376,7 @@ async fn update_or_create(
             let mut changed: Vec<&str> = Vec::new();
             let mut changes = Map::new();
             if current.as_deref() != Some(value.as_str()) {
-                // 4.7.7 `EnvironmentVariable::saving`: the save stops at a value with a NUL byte.
+                // `EnvironmentVariable::saving`: the save stops at a value with a NUL byte.
                 if current.as_deref() != Some(trimmed) && trimmed.contains('\0') {
                     return Ok(Err(crate::validation::NUL_IN_VALUE));
                 }
@@ -2053,7 +2053,7 @@ async fn save(
         changes.insert("key".into(), json!({"old": stored_key, "new": key}));
     }
     if (!locked || new_locked_value.is_some()) && new_value != current {
-        // 4.7.7 `EnvironmentVariable::saving`: the `ValidationException` goes to the field.
+        // `EnvironmentVariable::saving`: the `ValidationException` goes to the field.
         if let Some(errors) = crate::validation::nul_byte_in_env_value(new_value.as_deref()) {
             return Ok(field_errors(errors));
         }

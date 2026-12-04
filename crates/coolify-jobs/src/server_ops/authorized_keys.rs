@@ -1,5 +1,5 @@
-//! `App\Actions\Server\AuthorizedKeys` (upstream v4.7.5): adds and removes public keys in
-//! `~/.ssh/authorized_keys` of the SSH user. Both operations are safe to run again.
+//! `App\Actions\Server\AuthorizedKeys`: adds and removes public keys in `~/.ssh/authorized_keys`
+//! of the SSH user. Both operations are safe to run again.
 
 use std::net::IpAddr;
 

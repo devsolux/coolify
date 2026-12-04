@@ -42,7 +42,7 @@ pub async fn members(db: &Db, team_id: TeamId) -> DbResult<Vec<Record>> {
 }
 
 /// `PATCH /team`: only touches `updated_at` when the value changes (Eloquent dirty check).
-/// `$team->update(['scan_images_on_new_servers' => ...])` (4.7.5, `PATCH /teams/current`): whether
+/// `$team->update(['scan_images_on_new_servers' => ...])` (`PATCH /teams/current`): whether
 /// image scanning is turned on for servers added to the team from now on.
 pub async fn set_scan_images_on_new_servers(
     db: &Db,
@@ -103,7 +103,7 @@ pub async fn update_settings(
 ) -> DbResult<()> {
     db.ensure_writable()?;
     let name = coolify_domain::naming::strip_tags(Some(&s.name));
-    // `HasSafeStringAttribute`: an assigned null stays NULL (4.7.5).
+    // `HasSafeStringAttribute`: an assigned null stays NULL.
     let description = coolify_domain::naming::strip_tags_nullable(s.description.as_deref());
     sqlx::query(
         "UPDATE teams SET name = $2, description = $3, is_mcp_server_enabled = $4, \
@@ -135,23 +135,18 @@ pub struct MemberRow {
     pub two_factor: bool,
     pub avatar_path: Option<String>,
     pub updated_at: Option<NaiveDateTime>,
-    /// Raw `team_user.access` (upstream 4.6.0), `None` before that migration or for the default.
+    /// Raw `team_user.access`, `None` for the default.
     pub access: Option<String>,
 }
 
 /// `currentTeam()->members` with the pivot role and access (no ORDER BY, like Eloquent).
 pub async fn member_rows(db: &Db, team_id: TeamId) -> DbResult<Vec<MemberRow>> {
-    let access = if crate::access::has_member_access_column(db) {
-        "tu.access::text"
-    } else {
-        "NULL::text"
-    };
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    Ok(sqlx::query_as(
         "SELECT u.id, u.name, u.email, COALESCE(tu.role, 'member') AS role, \
                 (u.two_factor_confirmed_at IS NOT NULL) AS two_factor, u.avatar_path, u.updated_at, \
-                {access} AS access \
-         FROM users u JOIN team_user tu ON tu.user_id = u.id WHERE tu.team_id = $1"
-    )))
+                tu.access::text AS access \
+         FROM users u JOIN team_user tu ON tu.user_id = u.id WHERE tu.team_id = $1",
+    )
     .bind(team_id)
     .fetch_all(db.pool())
     .await?)
@@ -189,8 +184,8 @@ pub async fn set_member_role(db: &Db, team_id: TeamId, user_id: i64, role: Role)
     .bind(user_id)
     .fetch_optional(&mut *tx)
     .await?;
-    // A member gets the default team-wide access again (upstream 4.6.0).
-    let reset_access = role == Role::Member && crate::access::has_member_access_column(db);
+    // A member gets the default team-wide access again.
+    let reset_access = role == Role::Member;
     sqlx::query(if reset_access {
         "UPDATE team_user SET role = $3, access = NULL WHERE team_id = $1 AND user_id = $2"
     } else {

@@ -128,7 +128,7 @@ async fn flag_lines_and_quoted_values() {
     );
     assert!(dev().await.contains("A=2"));
 
-    // The API: `is_literal` has a boolean cast since v4.5.3, so "1" and 1 read back as true;
+    // The API: `is_literal` has a boolean cast, so "1" and 1 read back as true;
     // `is_shown_once` still has none and comes back as it was sent.
     let path = format!("/api/v1/applications/{app}/envs");
     for (sent, literal) in [(json!("1"), true), (json!(0), false), (json!(1), true)] {

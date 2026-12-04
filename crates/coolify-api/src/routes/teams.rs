@@ -107,7 +107,7 @@ pub async fn members_by_id(
     .into_response())
 }
 
-/// The two fields of `PATCH /teams/current` (4.7.5).
+/// The two fields of `PATCH /teams/current`.
 const TEAM_UPDATE_FIELDS: [&str; 2] = [
     "is_build_server_fallback_enabled",
     "scan_images_on_new_servers",
@@ -124,7 +124,7 @@ fn required_fails(input: &Input, key: &str) -> bool {
     }
 }
 
-/// `required_without:<other>` of `update_current_team` (4.7.5): each field is required when the
+/// `required_without:<other>` of `update_current_team`: each field is required when the
 /// other one is not sent. The messages go before the field's other errors, as Laravel orders them.
 pub(crate) fn team_update_required_errors(input: &Input) -> Vec<(&'static str, String)> {
     let [first, second] = TEAM_UPDATE_FIELDS;
@@ -144,7 +144,7 @@ pub(crate) fn team_update_required_errors(input: &Input) -> Vec<(&'static str, S
     ]
 }
 
-/// `PATCH /team`: admin/owner only; body `is_build_server_fallback_enabled` and/or (4.7.5)
+/// `PATCH /team`: admin/owner only; body `is_build_server_fallback_enabled` and/or
 /// `scan_images_on_new_servers`.
 pub async fn update_current_team(
     State(state): State<AppState>,
@@ -217,7 +217,7 @@ mod tests {
         Input(v.as_object().cloned().unwrap_or_default())
     }
 
-    /// `update_current_team` (4.7.5): `required_without` on both fields.
+    /// `update_current_team`: `required_without` on both fields.
     #[test]
     fn team_update_needs_one_of_its_two_fields() {
         assert_eq!(

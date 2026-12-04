@@ -63,21 +63,12 @@ async fn layout(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx
 }
 
 /// `ApplicationDeploymentQueue::isImageScanBlocked()` in SQL: `(bool) data_get($this->scan_gate_result,
-/// 'blocked', false)`. A schema without the column (before `create_image_scanning_tables`) has no gate.
-fn image_scan_blocked_sql(state: &AppState) -> &'static str {
-    if state
-        .db
-        .schema()
-        .has_column("application_deployment_queues", "scan_gate_result")
-    {
-        "COALESCE(q.scan_gate_result->>'blocked', '') NOT IN ('', 'false', '0')"
-    } else {
-        "false"
-    }
-}
+/// 'blocked', false)`.
+const IMAGE_SCAN_BLOCKED_SQL: &str =
+    "COALESCE(q.scan_gate_result->>'blocked', '') NOT IN ('', 'false', '0')";
 
 /// `ApplicationDeploymentQueue::ownedByTeam` with `application.environment.project`.
-fn deployment_select(state: &AppState) -> String {
+fn deployment_select() -> String {
     format!(
         "SELECT json_build_object(
         'id', q.id, 'application_name', q.application_name, 'deployment_url', q.deployment_url,
@@ -91,7 +82,7 @@ fn deployment_select(state: &AppState) -> String {
     JOIN environments e ON e.id = a.environment_id
     JOIN projects p ON p.id = e.project_id
     WHERE p.team_id = $1",
-        blocked = image_scan_blocked_sql(state)
+        blocked = IMAGE_SCAN_BLOCKED_SQL
     )
 }
 
@@ -139,7 +130,7 @@ async fn deployments(
 ) -> ApiResult {
     let sql = format!(
         "{} AND q.status IN ('in_progress', 'queued') ORDER BY q.id",
-        deployment_select(&state)
+        deployment_select()
     );
     Ok(ok(json!({"deployments": queue_rows(&state, sql, ctx.team_id).await?})).into_response())
 }
@@ -147,7 +138,7 @@ async fn deployments(
 /// `ActiveDeployments::recentDeployments()` on PostgreSQL: the five newest finished deployments of
 /// each of the team's applications (`idx_deployment_queues_app_id`), then the five newest of those,
 /// instead of scanning the primary key backwards.
-fn recent_deployments_select(state: &AppState) -> String {
+fn recent_deployments_select() -> String {
     format!(
         "SELECT json_build_object(
         'id', q.id, 'application_name', q.application_name, 'deployment_url', q.deployment_url,
@@ -166,7 +157,7 @@ fn recent_deployments_select(state: &AppState) -> String {
          ORDER BY id DESC LIMIT 5) q
     WHERE p.team_id = $1
     ORDER BY q.id DESC",
-        blocked = image_scan_blocked_sql(state)
+        blocked = IMAGE_SCAN_BLOCKED_SQL
     )
 }
 
@@ -183,9 +174,9 @@ async fn recent_deployments(
     };
     let active = format!(
         "{} AND q.status IN ('in_progress', 'queued') ORDER BY q.status, q.id{limit}",
-        deployment_select(&state)
+        deployment_select()
     );
-    let recent = format!("{}{limit}", recent_deployments_select(&state));
+    let recent = format!("{}{limit}", recent_deployments_select());
     let mut active = queue_rows(&state, active, ctx.team_id).await?;
     let mut recent = queue_rows(&state, recent, ctx.team_id).await?;
     active.truncate(5);
@@ -256,7 +247,7 @@ fn services() -> Vec<Value> {
             if service.get("arm_only") == Some(&json!(true)) {
                 item["arm_only"] = json!(true);
             }
-            // 4.7.7: `'outdated' => data_get($service, 'outdated') ? true : null`.
+            // `'outdated' => data_get($service, 'outdated') ? true : null`.
             if service
                 .get("outdated")
                 .is_some_and(crate::serialize::php_truthy)

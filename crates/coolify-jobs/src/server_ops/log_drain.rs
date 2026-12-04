@@ -304,7 +304,7 @@ mod tests {
         ));
         assert!(claim_outdated_refresh("log-drain-old", None));
         assert!(!claim_outdated_refresh("log-drain-old", None));
-        // A drain started with the version before v4.7 (`1`) is refreshed.
+        // A drain an older Coolify release started (version `1`) is refreshed.
         assert!(claim_outdated_refresh("log-drain-other", Some("1")));
     }
 }

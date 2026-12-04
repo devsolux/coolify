@@ -1,4 +1,4 @@
-//! Image scanning API (4.7.x): `VulnerabilitiesController` and `ServerImageScanningController`.
+//! Image scanning API: `VulnerabilitiesController` and `ServerImageScanningController`.
 //! The scanner never runs here: a fresh server does not scan images, so its resources are
 //! `not_checked` (scanning off for the server).
 

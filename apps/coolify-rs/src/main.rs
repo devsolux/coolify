@@ -295,7 +295,7 @@ async fn spawn_terminal_listener(addr: SocketAddr, state: AppState) {
         }
     };
     tracing::info!(%addr, "terminal websocket listening");
-    // The plain HTTP session cookie names of `TrustProxies` (4.7.7) need the peer address.
+    // The plain HTTP session cookie names of `TrustProxies` need the peer address.
     let router = coolify_api::terminal_ws::router(state.clone())
         .layer(axum::middleware::from_fn_with_state(
             state,
@@ -550,24 +550,17 @@ async fn run() -> Result<()> {
             coolify_db::bootstrap::missing_after(&cfg.db.url, coolify_db::bootstrap::MIGRATIONS)
                 .await
                 .context("reading the migrations table")?;
-        if let Some(oldest) = too_old.first() {
-            // Half an upgrade would leave a schema that neither this build nor Coolify knows.
-            tracing::warn!(
-                missing = too_old.len(),
-                oldest = %oldest,
-                takes_over = %coolify_domain::version::takes_over(),
-                "the database is older than the Coolify releases this build takes over; no schema changes applied"
-            );
-        } else {
-            let ran = coolify_db::bootstrap::apply_migrations(
-                &cfg.db.url,
-                coolify_db::bootstrap::MIGRATIONS,
-            )
-            .await
-            .context("applying schema changes")?;
-            if !ran.is_empty() {
-                tracing::info!(?ran, "schema changes applied");
-            }
+        // Half an upgrade would leave a schema that neither this build nor Coolify knows: an older
+        // database is refused before anything is applied.
+        if let Some(reason) = coolify_db::schema::too_old(&too_old) {
+            anyhow::bail!("schema guard: {reason}");
+        }
+        let ran =
+            coolify_db::bootstrap::apply_migrations(&cfg.db.url, coolify_db::bootstrap::MIGRATIONS)
+                .await
+                .context("applying schema changes")?;
+        if !ran.is_empty() {
+            tracing::info!(?ran, "schema changes applied");
         }
     }
 
@@ -624,13 +617,9 @@ async fn run() -> Result<()> {
                 .iter()
                 .map(|m| m.name)
                 .collect();
+            // A database older than the releases this build takes over never gets here: the
+            // guard refuses it when connecting.
             let (after, on_boot) = schema.after_migrations(&boot, cfg.db.allow_unknown_schema);
-            // `boot` applies nothing to a database older than the releases it takes over.
-            let (after, on_boot) = if after.missing.is_empty() {
-                (after, on_boot)
-            } else {
-                (schema.clone(), Vec::new())
-            };
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({

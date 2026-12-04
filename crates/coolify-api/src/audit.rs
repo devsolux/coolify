@@ -130,7 +130,7 @@ pub(crate) fn changes_are_empty(changes: &Value) -> bool {
     }
 }
 
-/// `auditFailureDeduplicationWindow()` for a refused API request (4.7.5): `api.auth.ability_denied`
+/// `auditFailureDeduplicationWindow()` for a refused API request: `api.auth.ability_denied`
 /// and `api.auth.scope_denied` are recorded once per token (and required abilities, and reason)
 /// every 300 seconds, like `api.auth.unauthenticated` is per source address. True when this
 /// failure is the first of its window and gets a row.
@@ -182,8 +182,7 @@ pub async fn mutation(
 ) {
     let source = if ctx.token_id != 0 { "api" } else { "ui" };
     let event = format!("{source}.{resource}.{action}");
-    // 4.7.5 (b7d0e6be2): `recordWithChanges($event, $context, $changes ?: null)`: no empty
-    // `changes` value.
+    // b7d0e6be2: `recordWithChanges($event, $context, $changes ?: null)`: no empty `changes` value.
     let changes = if changes_are_empty(&changes) {
         None
     } else {
@@ -341,7 +340,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// `recordModelMutation` (4.7.5): `$changes ?: null`.
+    /// `recordModelMutation`: `$changes ?: null`.
     #[test]
     fn empty_changes_are_not_stored() {
         assert!(changes_are_empty(&json!({})));
@@ -352,8 +351,8 @@ mod tests {
         ));
     }
 
-    /// `shouldRecordAuditEvent` (4.7.5): the token, the reason and the required abilities make
-    /// the fingerprint of a refused API request.
+    /// `shouldRecordAuditEvent`: the token, the reason and the required abilities make the
+    /// fingerprint of a refused API request.
     #[test]
     fn denial_fingerprints() {
         let a = denial_key("db", "api.auth.ability_denied", 7, Some("r"), &["write"]);

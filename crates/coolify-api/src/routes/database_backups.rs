@@ -525,11 +525,11 @@ pub async fn create(
     if !values.iter().any(|(k, _)| *k == "enabled") {
         values.push(("enabled", ColumnValue::Bool(true)));
     }
-    // 4.7.5: `$backupData['save_s3'] ??= false`.
+    // `$backupData['save_s3'] ??= false`.
     if !values.iter().any(|(k, _)| *k == "save_s3") {
         values.push(("save_s3", ColumnValue::Bool(false)));
     }
-    // 4.7.5 (8011d0d6a): an S3 storage is a team credential
+    // 8011d0d6a: an S3 storage is a team credential
     // (`$this->authorize('useTeamCredentials', $database)`).
     if storages.as_ref().is_some_and(|rows| !rows.is_empty()) {
         ctx.authorize_team_credentials()?;
@@ -674,7 +674,7 @@ pub async fn update(
             storage_ids = Some(current);
         }
     }
-    // 4.7.5 (8011d0d6a): `$backupConfig->newS3StorageIds($storageIds)->isNotEmpty()` needs
+    // 8011d0d6a: `$backupConfig->newS3StorageIds($storageIds)->isNotEmpty()` needs
     // `useTeamCredentials`: a destination the backup does not use yet is a team credential.
     if let Some(ids) = &storage_ids {
         let mut current: Vec<i64> = parts::backup_destinations(&state.db, id)
@@ -720,8 +720,7 @@ async fn message_secrets(state: &AppState, d: &DatabaseRow) -> Result<Vec<String
     Ok(out)
 }
 
-/// `redactBackupExecutionMessage`. `readable`: `canReadResourceSecretsFromApi($database)`
-/// (4.7.7).
+/// `redactBackupExecutionMessage`. `readable`: `canReadResourceSecretsFromApi($database)`.
 fn redact_message(readable: bool, message: Option<&str>, secrets: &[String]) -> Value {
     match message {
         Some(m) if readable => {
@@ -940,8 +939,8 @@ pub async fn delete(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Failed to delete backup.",
     );
-    // 4.7.7: the local files are deleted only when the server is reachable, and not again when
-    // they are gone already.
+    // The local files are deleted only when the server is reachable, and not again when they
+    // are gone already.
     let server = server_info(&state, &d)
         .await?
         .filter(coolify_jobs::server::ServerInfo::is_functional);
@@ -1008,7 +1007,7 @@ pub async fn delete_execution(
         ))?;
     let delete_s3 = wants_s3_delete(&uri, &lenient_json(&headers, &uri, &body));
     let jobs = state.jobs.as_ref().ok_or(ApiError::NotPorted)?;
-    // 4.7.7: an unreachable server keeps the local file, as when the UI skips the local delete.
+    // An unreachable server keeps the local file, as when the UI skips the local delete.
     let server = server_info(&state, &d)
         .await?
         .filter(coolify_jobs::server::ServerInfo::is_functional);
@@ -1039,7 +1038,7 @@ pub async fn delete_execution(
 mod tests {
     use super::{new_s3_storage_ids, valid_cron};
 
-    /// `HasS3Destinations::newS3StorageIds` (4.7.5).
+    /// `HasS3Destinations::newS3StorageIds`.
     #[test]
     fn new_s3_storages_are_the_ones_the_backup_does_not_use_yet() {
         assert_eq!(new_s3_storage_ids(&[3, 4], &[3, 4]), Vec::<i64>::new());

@@ -1039,8 +1039,8 @@ async fn delete_certificate(
     }
 }
 
-/// `Proxy\Certificates::deleteUnusedTraefikCertificates` (v4.7.5): deletes the certificates that no
-/// route and no resource on the server uses, so Traefik stops renewing them.
+/// `Proxy\Certificates::deleteUnusedTraefikCertificates`: deletes the certificates that no route
+/// and no resource on the server uses, so Traefik stops renewing them.
 async fn delete_unused_certificates(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,

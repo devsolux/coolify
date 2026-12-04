@@ -120,7 +120,7 @@
     const flash = router.query('error');
     // `session('error')`, once: the toast list must not become a dependency of this effect.
     if (flash) untrack(() => notify.flashError(flash));
-    // `session('success')` (4.7.7): an installation on another account added a new source.
+    // `session('success')`: an installation on another account added a new source.
     const added = router.query('success');
     if (added) untrack(() => notify.flashSuccess(added));
   });

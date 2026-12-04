@@ -33,7 +33,7 @@
 
   const failure = (err: unknown) => notify.failure(err instanceof ApiError ? err.message : String(err));
 
-  // `toggleMaintenance` (v4.7.5): the header button calls this after the user confirms.
+  // `toggleMaintenance`: the header button calls this after the user confirms.
   async function toggle() {
     try {
       const r = await request<{ message: string }>('POST', `${base}/toggle`, { enabled: !enabled });

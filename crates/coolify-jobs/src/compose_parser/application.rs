@@ -780,9 +780,9 @@ impl<'a> Run<'a> {
     }
 
     /// `keepSavedComposeNamedVolume($volume, $uuid, $variables, $originalResource, $resource)`
-    /// (v4.7.9): a short-syntax volume that v4.7.6 and older saved as a Docker volume stays that
-    /// volume while its storage entry exists, also when its variable now gives a host path. So
-    /// the data does not move after the upgrade.
+    /// (v4.7.9): a short-syntax volume that an older Coolify release saved as a Docker volume
+    /// stays that volume while its storage entry exists, also when its variable now gives a host
+    /// path. So the data does not move after the upgrade.
     async fn keep_saved_compose_named_volume(
         &mut self,
         volume: &str,
@@ -888,9 +888,9 @@ pub(crate) async fn application_parser(
     } else {
         None
     };
-    // A public preview can run the compose file of a fork pull request. A preview from before
-    // v4.5.1 keeps the production values (`keeps_production_values`, a v4.5.3 column: read from
-    // the row, so it is false on an older schema).
+    // A public preview can run the compose file of a fork pull request. A preview created by an
+    // older Coolify release keeps the production values (`keeps_production_values`; a NULL reads
+    // as false).
     let keeps_production_values = preview
         .as_ref()
         .and_then(|p| p.get("keeps_production_values"))
@@ -2095,7 +2095,7 @@ pub(crate) async fn application_parser(
                     && s.contains("{{")
                     && (is_value_from_database || !is_public_pull_request)
                 {
-                    // v4.7: `{{server.VAR}}` resolves in the compose parsers too.
+                    // `{{server.VAR}}` resolves in the compose parsers too.
                     value = PhpValue::Str(run.resolve_shared(s, true).await?);
                 }
                 mapped.push((k, value));

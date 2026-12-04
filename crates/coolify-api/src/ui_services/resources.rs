@@ -191,7 +191,7 @@ fn port_of_url(url: &str) -> Option<i64> {
 
 /// `ServiceApplication::portRequiresConfirmation($fqdn, $requiredPort)`: true when saving this
 /// URL should confirm that it does not use the required template port. A domain without a port
-/// routes to the required port (v4.7), so only another explicit port asks.
+/// routes to the required port, so only another explicit port asks.
 pub(super) fn port_requires_confirmation(sub: &SubRow, fqdn: &str, required: i64) -> bool {
     let fqdn = fqdn.trim();
     if fqdn.is_empty() {

@@ -15,7 +15,7 @@
   interface CheckboxOption {
     id: string;
     label: string;
-    /** 4.7.7: the checkbox's own `actions`, listed instead of its label when it is selected. */
+    /** The checkbox's own `actions`, listed instead of its label when it is selected. */
     actions?: string[];
     defaultWarning?: string;
     /** Selected when the modal opens (the Livewire property's default). */

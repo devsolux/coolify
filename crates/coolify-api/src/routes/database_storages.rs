@@ -55,7 +55,7 @@ async fn find(state: &AppState, ctx: &AuthCtx, uuid: &str) -> Result<DatabaseRow
 }
 
 /// A file volume's `toArray()`: `is_binary`, `is_too_large`, `content` for sensitive tokens
-/// (`secrets`: `canReadResourceSecretsFromApi($storage->resource)`, 4.7.7).
+/// (`secrets`: `canReadResourceSecretsFromApi($storage->resource)`).
 fn present_file(state: &AppState, secrets: bool, row: &Record) -> Value {
     let mut r = LOCAL_FILE_VOLUME.present(row.clone());
     let plain = parts::str_of(row, "content").and_then(|c| {

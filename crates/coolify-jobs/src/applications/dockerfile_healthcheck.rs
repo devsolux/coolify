@@ -1,5 +1,5 @@
-//! The HEALTHCHECK of a Dockerfile, read like Docker does (bootstrap/helpers/shared.php, Coolify
-//! v4.7): `dockerfileHealthcheckInstruction()`, `dockerfileHealthcheckOptions()` and
+//! The HEALTHCHECK of a Dockerfile, read like Docker does (bootstrap/helpers/shared.php):
+//! `dockerfileHealthcheckInstruction()`, `dockerfileHealthcheckOptions()` and
 //! `parseDockerfileInterval()`.
 
 use std::sync::LazyLock;

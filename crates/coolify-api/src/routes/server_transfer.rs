@@ -538,7 +538,7 @@ pub async fn complete(
     }
 }
 
-/// `auditUrl()` (v4.7.5): scheme, host, port and path of a URL, without user info, query string
+/// `auditUrl()`: scheme, host, port and path of a URL, without user info, query string
 /// or fragment, for the audit log.
 pub(crate) fn audit_url(url: Option<&str>) -> Option<String> {
     let url = url.filter(|u| !u.is_empty())?;

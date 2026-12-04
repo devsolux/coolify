@@ -40,7 +40,7 @@ pub fn strip_tags(value: Option<&str>) -> String {
     out
 }
 
-/// `HasSafeStringAttribute::setDescriptionAttribute()` (4.7.5): `$value === null ? null :
+/// `HasSafeStringAttribute::setDescriptionAttribute()`: `$value === null ? null :
 /// strip_tags($value)`, so a missing description stays NULL instead of becoming "".
 pub fn strip_tags_nullable(value: Option<&str>) -> Option<String> {
     value.map(|v| strip_tags(Some(v)))
@@ -67,7 +67,7 @@ mod tests {
         ] {
             assert!(NAME_PATTERN.is_match(ok), "{ok}");
         }
-        // Observed on the 4.5.0 reference: ✓ and <> are rejected.
+        // Observed on the reference instance: ✓ and <> are rejected.
         for bad in ["bad<name>", "Proj Två ✓", "semi;colon", "quote'"] {
             assert!(!NAME_PATTERN.is_match(bad), "{bad}");
         }

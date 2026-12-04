@@ -1152,7 +1152,7 @@ async fn resolve_identity(
     Ok(user_id)
 }
 
-/// `OauthLoginService::claimInvitationAccount` (4.7.7): an account that an invitation created
+/// `OauthLoginService::claimInvitationAccount`: an account that an invitation created
 /// links its first identity only while nobody has used it, and its temporary password is removed.
 /// A used account links after a password reset through email or `user:allow-sso-link`.
 async fn claim_invitation_account(state: &AppState, user: &users::LoginUser) -> Result<(), Fail> {
@@ -2138,7 +2138,7 @@ mod tests {
             e["oauth_settings_map.github.redirect_uri"][0],
             "The oauth settings map.github.redirect uri field must be a valid URL."
         );
-        // v4.7.5 `callbackPathRule()`: only the callback route of the provider.
+        // `callbackPathRule()`: only the callback route of the provider.
         let e = validation_errors("github", &json!({"redirect_uri": "https://x.co/a"}));
         assert_eq!(
             e["oauth_settings_map.github.redirect_uri"][0],

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Port of upstream livewire/server/security/patches.blade.php (v4.7.5: search, pagination,
-  // selection and the split-action menu).
+  // Port of upstream livewire/server/security/patches.blade.php (search, pagination, selection
+  // and the split-action menu).
   import { onDestroy } from 'svelte';
   import BetaBadge from '../components/BetaBadge.svelte';
   import Callout from '../components/Callout.svelte';

@@ -56,7 +56,7 @@
     resources: ServerResources,
     swarm: ServerSwarm,
     terminal: ServerTerminal,
-    // v4.7.5: `/server/{uuid}/security` is the Security page (host key and terminal access);
+    // `/server/{uuid}/security` is the Security page (host key and terminal access);
     // upstream redirects `/security/terminal-access` to its section there.
     security: ServerTerminalAccess,
     'security/terminal-access': ServerTerminalAccess,

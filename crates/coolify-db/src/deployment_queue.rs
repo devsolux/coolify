@@ -1,4 +1,4 @@
-//! Admission queries of the deployment queue added by Coolify v4.7 (bootstrap/helpers/applications.php):
+//! Admission queries of the deployment queue (bootstrap/helpers/applications.php):
 //! build slots of build servers, deployments that a newer deployment replaces, and the
 //! conditional status updates that cannot race with a cancel.
 

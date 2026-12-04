@@ -42,7 +42,7 @@ pub enum Ability {
     Write,
     WriteSensitive,
     Deploy,
-    /// Its own ability since upstream 4.6.0 (`add_access_grants_to_team_members_and_tokens`).
+    /// Its own ability since `add_access_grants_to_team_members_and_tokens`.
     Delete,
     Root,
 }

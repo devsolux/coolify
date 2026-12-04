@@ -1,6 +1,6 @@
 <script lang="ts">
   // Port of upstream livewire/security/private-key/show.blade.php with
-  // partials/key-field.blade.php (v4.7.5): the editor in the keys list modal. The stored key is
+  // partials/key-field.blade.php: the editor in the keys list modal. The stored key is
   // never loaded with the form; "Reveal key" asks for the password, "Replace key" takes a new one.
   import { untrack } from 'svelte';
   import FormInput from './FormInput.svelte';

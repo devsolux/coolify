@@ -734,7 +734,7 @@ mod tests {
     #[test]
     fn aggregation() {
         assert_eq!(aggregate(&["running:healthy".into()]), "running:healthy");
-        // A health check in its start period shows as starting (v4.7), after unhealthy and
+        // A health check in its start period shows as starting, after unhealthy and
         // before unknown.
         assert_eq!(aggregate(&["running:starting".into()]), "running:starting");
         assert_eq!(

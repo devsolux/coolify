@@ -1,4 +1,4 @@
-//! SSH host key checking of git over SSH (bootstrap/helpers/applications.php, Coolify v4.7):
+//! SSH host key checking of git over SSH (bootstrap/helpers/applications.php):
 //! `gitSshSetupCommand()`, `gitSshCommand()`, the pinned keys of the large git hosts and the
 //! `known_hosts` helpers of an application (`applications.git_ssh_known_hosts`).
 

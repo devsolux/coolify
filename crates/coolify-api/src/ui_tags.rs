@@ -27,7 +27,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route_layer(from_fn_with_state(state, crate::session::ui_guard))
 }
 
-/// `TagPolicy::create`, `update` and `delete` (4.7.7): tags are team-wide, so they need team-wide
+/// `TagPolicy::create`, `update` and `delete`: tags are team-wide, so they need team-wide
 /// write (`AccessResolver::allowsTeamWide($user, AccessLevel::Write, $teamId)`), not an admin.
 pub(crate) fn tag_writes(ctx: &AuthCtx) -> bool {
     ctx.allows_team_wide(coolify_domain::AccessLevel::Write)

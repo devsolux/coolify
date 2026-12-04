@@ -1,4 +1,4 @@
-//! `service_applications` and `service_databases` columns added by Coolify v4.7:
+//! The `service_applications` and `service_databases` column
 //! `is_removed_from_compose` (`markServicePartsRemovedFromCompose()`).
 
 use chrono::NaiveDateTime;

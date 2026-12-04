@@ -19,8 +19,8 @@ pub async fn github_app(db: &Db, id: i64) -> DbResult<Option<Record>> {
 }
 
 /// `GithubApp::where('team_id', ...)->where('api_url', ...)->where('app_id', ...)
-/// ->where('installation_id', ...)->first()` of `sourceForGithubInstallation()` (4.7.7): the
-/// source of this installation, if one exists already.
+/// ->where('installation_id', ...)->first()` of `sourceForGithubInstallation()`: the source of
+/// this installation, if one exists already.
 pub async fn github_installation_source(
     db: &Db,
     team_id: i64,
@@ -44,7 +44,7 @@ pub async fn github_installation_source(
 }
 
 /// `$github_app->replicate(['uuid', 'installation_id', 'installation_account', 'deployments',
-/// 'runner_group_id'])` and its `save()` with the new installation (4.7.7): a new source for an
+/// 'runner_group_id'])` and its `save()` with the new installation: a new source for an
 /// installation on another account. Runner groups and approved permissions belong to one
 /// installation. The id of the new row.
 #[allow(clippy::too_many_arguments)]

@@ -1,4 +1,4 @@
-//! `App\Console\Commands\UserAllowSsoLink` (4.7.7): `user:allow-sso-link {email} {--force}`.
+//! `App\Console\Commands\UserAllowSsoLink`: `user:allow-sso-link {email} {--force}`.
 
 use std::io::{BufRead, Write};
 

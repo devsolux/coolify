@@ -1038,7 +1038,7 @@ mod tests {
 
     const WARNING: &str = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\nSomeone could be eavesdropping on you right now (man-in-the-middle attack)!\nIt is also possible that a host key has just been changed.\nThe fingerprint for the ED25519 key sent by the remote host is\nSHA256:P/QnH16tWXGbHRqp4+IUWllIA/aw5lP/GZvdfsdVilk.\nPlease contact your system administrator.\nAdd correct host key in /data/coolify-rs/ssh/known_hosts/known_hosts_abc_0123456789abcdef to get rid of this message.\nOffending ED25519 key in /data/coolify-rs/ssh/known_hosts/known_hosts_abc_0123456789abcdef:1\n";
 
-    // `excludeCertainErrors()` at v4.7.5.
+    // `excludeCertainErrors()`.
     #[test]
     fn error_messages_follow_upstream() {
         assert_eq!(remote_error_message("  boom \n", Some(3)), "boom");

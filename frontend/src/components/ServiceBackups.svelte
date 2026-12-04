@@ -255,7 +255,8 @@
     <SettingsSection title="Backups" description="Manage database, persistent volume, and directory backup schedules for this service.">
       {#snippet actions()}
         {#if data?.can_update}
-          <!-- v4.7.5: `<x-modal-input title="Import backup">` around livewire/project/service/import-backup. -->
+          <!-- `<x-modal-input title="Import backup">` around
+               livewire/project/service/import-backup. -->
           <button type="button" class="button" onclick={() => (importing = true)}>Import backup</button>
           <div>
             <div class="relative">

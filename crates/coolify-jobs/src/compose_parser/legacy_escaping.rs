@@ -1,5 +1,5 @@
-//! Compose variable helpers of Coolify v4.6.0: `dockerComposeVariablesWithStoredValueBeforeExactEscaping()`
-//! and `dockerComposeBareReferenceDefault()`.
+//! Compose variable helpers: `dockerComposeVariablesWithStoredValueBeforeExactEscaping()` and
+//! `dockerComposeBareReferenceDefault()`.
 
 use coolify_compat::yaml::{Key, PhpValue};
 
@@ -81,8 +81,8 @@ fn bare_reference(value: &str) -> Option<String> {
     Some(name.to_owned())
 }
 
-/// Variables whose stored value the Compose parser before v4.5.0 wrote straight into the
-/// `environment:` list, so their containers got the value without the old .env escaping:
+/// Variables whose stored value the Compose parser of older Coolify releases wrote straight into
+/// the `environment:` list, so their containers got the value without the old .env escaping:
 /// references with a default or under another name (`FOO=${FOO:-}`, `BAR=${FOO}`, `BAR=$FOO`) and
 /// references in such a default. A plain `FOO=${FOO}` reference kept reading the escaped .env
 /// value. `SERVICE_*` variables are left out.

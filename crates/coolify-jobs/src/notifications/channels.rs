@@ -197,7 +197,7 @@ async fn via(
     }
 }
 
-/// `$instance->via($this) !== []` of `Team::notify` (4.7.7): whether any channel would send it.
+/// `$instance->via($this) !== []` of `Team::notify`: whether any channel would send it.
 pub(crate) async fn has_channels(
     db: &Db,
     encrypter: Option<&Encrypter>,

@@ -159,8 +159,7 @@ pub async fn update(db: &Db, id: i64, u: KeyUpdate, now: NaiveDateTime) -> DbRes
 }
 
 /// `PrivateKey::isInUse`: servers, backup storages (the key of an SFTP storage,
-/// `s3_storages.private_key_id`, v4.7.5), applications (servers and applications soft-delete),
-/// Git apps.
+/// `s3_storages.private_key_id`), applications (servers and applications soft-delete), Git apps.
 pub async fn in_use(db: &Db, id: i64) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM servers WHERE private_key_id = $1 AND deleted_at IS NULL) \

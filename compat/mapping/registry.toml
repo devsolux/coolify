@@ -381,7 +381,7 @@ rust.paths = [
   "crates/coolify-api/src/ui_stars.rs",
   "crates/coolify-jobs/src/server_ops/patches.rs",
 ]
-rust.tests = ["crates/coolify-api/tests/ui_pages.rs", "crates/coolify-api/tests/ui_pages_4_7_5.rs", "crates/coolify-api/tests/ui_stars.rs"]
+rust.tests = ["crates/coolify-api/tests/ui_pages.rs", "crates/coolify-api/tests/ui_private_keys.rs", "crates/coolify-api/tests/ui_stars.rs"]
 rust.packages = ["coolify-api", "coolify-db", "coolify-compat", "coolify-jobs"]
 divergences = [
   "server status omits the Traefik-outdated and Sentinel checks (Attention required comes only from a stopped proxy)",
@@ -418,7 +418,7 @@ upstream.paths = ["app/Http/Controllers/Api/DeployController.php", "app/Http/Con
 upstream.symbols = ["bootstrap/helpers/applications.php::queue_application_deployment()"]
 upstream.tables = ["application_deployment_queues"]
 rust.paths = ["crates/coolify-api/src/routes/applications.rs"]
-rust.tests = ["crates/coolify-api/tests/api_4_7_10.rs"]
+rust.tests = ["crates/coolify-api/tests/api_deployments_and_storages.rs"]
 rust.packages = ["coolify-api"]
 
 [[component]]
@@ -428,7 +428,7 @@ status = "implemented"
 upstream.paths = ["app/Http/Controllers/Api/ServicesController.php", "app/Models/Service.php", "app/Livewire/Project/Shared/ResourceOperations.php"]
 upstream.tables = ["services", "service_applications", "service_databases", "local_file_volumes", "local_persistent_volumes"]
 rust.paths = ["crates/coolify-api/src/routes/services.rs", "crates/coolify-api/src/ui_shared/operations.rs", "crates/coolify-db/src/services.rs"]
-rust.tests = ["crates/coolify-api/tests/api_4_7_10.rs"]
+rust.tests = ["crates/coolify-api/tests/api_deployments_and_storages.rs"]
 rust.packages = ["coolify-api", "coolify-db"]
 
 [[component]]
@@ -486,7 +486,7 @@ upstream.paths = [
 ]
 upstream.tables = ["shared_environment_variables"]
 rust.paths = ["crates/coolify-api/src/ui_shared/envs.rs", "frontend/src/components/shared/EnvVarInput.svelte", "frontend/src/components/shared/EnvRow.svelte", "frontend/src/components/shared/EnvironmentVariables.svelte"]
-rust.tests = ["crates/coolify-api/tests/api_4_7_10.rs"]
+rust.tests = ["crates/coolify-api/tests/api_deployments_and_storages.rs"]
 rust.packages = ["coolify-api"]
 
 [[component]]

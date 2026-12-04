@@ -1818,7 +1818,7 @@ pub async fn remove_standalone_network(
     .map(|_| ())
 }
 
-/// `CADDY_STREAM_CLOSE_DELAY` (v4.7.5): Caddy keeps WebSocket and other streamed connections
+/// `CADDY_STREAM_CLOSE_DELAY`: Caddy keeps WebSocket and other streamed connections
 /// open across reloads for this time, so a configuration reload does not close them.
 pub const CADDY_STREAM_CLOSE_DELAY: &str = "24h";
 

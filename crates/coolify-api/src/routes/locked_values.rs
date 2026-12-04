@@ -1,4 +1,4 @@
-//! `redactLockedApiResourceValues()` (v4.6.0): the locked (shown once) values a serialized
+//! `redactLockedApiResourceValues()`: the locked (shown once) values a serialized
 //! application or service still contains in its generated `docker_compose` are replaced by
 //! `<locked>`, also for tokens that can read sensitive data
 //! (`redactLockedValuesInGeneratedCompose()`).

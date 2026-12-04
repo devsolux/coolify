@@ -1,15 +1,12 @@
 //! Resources a user starred for quick access on the dashboard: upstream `App\Models\Star`,
 //! `App\Traits\HasStars`, `App\Livewire\StarToggle` and the star methods of `App\Livewire\Dashboard`
 //! (table `stars`, migration `2026_11_04_000000_create_stars_table`).
-//!
-//! A database that does not have the table yet (an older schema) has no stars: reads answer empty
-//! and the delete hook does nothing.
 
 use chrono::NaiveDateTime;
 use coolify_domain::TeamId;
 
 use crate::databases::Kind;
-use crate::{Db, DbError, DbResult};
+use crate::{Db, DbResult};
 
 /// `Server::class` as `getMorphClass()` stores it (upstream has no morph map).
 pub const SERVER_MORPH: &str = r"App\Models\Server";
@@ -23,11 +20,6 @@ pub fn starrable_types() -> Vec<(&'static str, &'static str)> {
     ];
     types.extend(Kind::ALL.into_iter().map(|k| (k.morph(), k.table())));
     types
-}
-
-/// Whether the schema has the `stars` table.
-pub fn has_table(db: &Db) -> bool {
-    db.schema().columns.contains_key("stars")
 }
 
 /// The kind of resource a star button is shown for. A database page does not say which of the
@@ -117,9 +109,6 @@ pub async fn find_starrable(
 
 /// `StarToggle::starQuery()->exists()`.
 pub async fn is_starred(db: &Db, user_id: i64, morph: &str, id: i64) -> DbResult<bool> {
-    if !has_table(db) {
-        return Ok(false);
-    }
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM stars WHERE user_id = $1 AND starrable_type = $2 AND starrable_id = $3)",
     )
@@ -140,9 +129,6 @@ pub async fn toggle(
     now: NaiveDateTime,
 ) -> DbResult<bool> {
     db.ensure_writable()?;
-    if !has_table(db) {
-        return Err(DbError::Schema("the stars table is missing".into()));
-    }
     let removed = sqlx::query(
         "DELETE FROM stars WHERE user_id = $1 AND starrable_type = $2 AND starrable_id = $3",
     )
@@ -173,9 +159,6 @@ pub async fn toggle(
 /// `Dashboard::unstar()`: `auth()->user()->stars()->whereKey($starId)->delete()`.
 pub async fn unstar(db: &Db, user_id: i64, star_id: i64) -> DbResult<()> {
     db.ensure_writable()?;
-    if !has_table(db) {
-        return Ok(());
-    }
     sqlx::query("DELETE FROM stars WHERE id = $2 AND user_id = $1")
         .bind(user_id)
         .bind(star_id)
@@ -188,9 +171,6 @@ pub async fn unstar(db: &Db, user_id: i64, star_id: i64) -> DbResult<()> {
 /// Stars that are not in the list (other teams) and stars of other users keep their positions.
 pub async fn reorder(db: &Db, user_id: i64, star_ids: &[i64], now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
-    if !has_table(db) {
-        return Ok(());
-    }
     let mut tx = db.pool().begin().await?;
     for (position, star_id) in star_ids.iter().enumerate() {
         let Ok(position) = i32::try_from(position) else {
@@ -213,11 +193,8 @@ pub async fn reorder(db: &Db, user_id: i64, star_ids: &[i64], now: NaiveDateTime
 }
 
 /// `HasStars::bootHasStars()`: the stars of a model go when the model is deleted (soft deletes
-/// included). Does nothing on a schema without the table.
+/// included).
 pub async fn delete_for(db: &Db, morph: &str, id: i64) -> DbResult<()> {
-    if !has_table(db) {
-        return Ok(());
-    }
     sqlx::query("DELETE FROM stars WHERE starrable_type = $1 AND starrable_id = $2")
         .bind(morph)
         .bind(id)
@@ -279,9 +256,6 @@ type ResourceStar = (
 /// trashed models and on resources without an environment and project are left out (`$star->starrable`
 /// is null, or `environment?->project?->team_id` is). The team and access filters are the caller's.
 pub async fn starred(db: &Db, user_id: i64) -> DbResult<Vec<StarredResource>> {
-    if !has_table(db) {
-        return Ok(Vec::new());
-    }
     let mut out = Vec::new();
     for (morph, table) in starrable_types() {
         if morph == SERVER_MORPH {

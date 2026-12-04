@@ -1147,7 +1147,7 @@ async fn download_volume_inner(
     let Some(team) = backup.get("team_id").and_then(Value::as_i64) else {
         return Ok(message(StatusCode::NOT_FOUND, "Team not found."));
     };
-    // 4.7.7: `can('update', $backup->targetResource())` instead of an admin of the team.
+    // `can('update', $backup->targetResource())`.
     let resource = match vb::target_of(&state.db, &backup).await? {
         Some(target) => {
             vb::resource_access(
@@ -1268,8 +1268,8 @@ async fn download_inner(
     let Some(team) = team_id else {
         return Ok(message(StatusCode::NOT_FOUND, "Team not found."));
     };
-    // 4.7.7: `can('manageBackups', $database)` (write access on it) instead of an admin of the
-    // team. The session's access covers the current team only.
+    // `can('manageBackups', $database)` (write access on it). The session's access covers the
+    // current team only.
     if team != ctx.team_id
         || !database
             .as_ref()

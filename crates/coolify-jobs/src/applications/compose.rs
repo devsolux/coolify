@@ -928,7 +928,7 @@ mod tests {
         assert!(!got.contains(&"HOST=0.0.0.0".to_owned()));
     }
 
-    /// `generate_runtime_environment_variables()` of a preview: one from before v4.5.1
+    /// `generate_runtime_environment_variables()` of a preview: one from an older Coolify release
     /// (`keeps_production_values`) also gets the production variables without a preview copy.
     #[test]
     fn previews_from_before_the_upgrade_keep_production_values() {

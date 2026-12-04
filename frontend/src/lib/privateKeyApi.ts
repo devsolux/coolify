@@ -1,4 +1,4 @@
-// Client of the session endpoints behind `Livewire\Security\PrivateKey\Show` (v4.7.5)
+// Client of the session endpoints behind `Livewire\Security\PrivateKey\Show`
 // (`crates/coolify-api/src/ui_private_key.rs`). The stored key is never part of the editor's data.
 import { request } from './api';
 

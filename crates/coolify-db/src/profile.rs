@@ -127,7 +127,7 @@ pub async fn email_taken(db: &Db, email: &str) -> DbResult<bool> {
 pub async fn set_avatar(db: &Db, id: i64, path: Option<&str>, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
     sqlx::query(
-        // A new upload is `fill(...)->touch()` (v4.6.0): `updated_at`, which the avatar URL carries,
+        // A new upload is `fill(...)->touch()`: `updated_at`, which the avatar URL carries,
         // changes even when the path stays the same. A removal saves only a change.
         "UPDATE users SET avatar_path = $2, avatar_storage_type = $3, avatar_s3_storage_id = NULL, updated_at = $4 \
          WHERE id = $1 AND ($2::text IS NOT NULL OR avatar_path IS DISTINCT FROM $2 OR avatar_storage_type IS DISTINCT FROM $3 OR avatar_s3_storage_id IS NOT NULL)",

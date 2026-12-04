@@ -524,7 +524,7 @@ fn compose_file_read_commands(run: &Run<'_>, uuid: &str, git: &GitCommands) -> V
     ]
     .join(" ");
     let mut cmds = vec![
-        // v4.7.7: no `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another
+        // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another
         // user of the server cannot plant the folder or a symbolic link at the path before the clone.
         format!("mkdir /tmp/{uuid}"),
         format!("cd /tmp/{uuid}"),

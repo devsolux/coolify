@@ -168,10 +168,10 @@ pub async fn find_by_id(db: &Db, id: i64) -> DbResult<Option<ApplicationRow>> {
 /// Build packs that do not build and push an image (`otherApplicationBuildingSameImage()`).
 const NO_PUSHED_IMAGE: &[&str] = &["dockerimage", "dockercompose"];
 
-/// `Application::otherApplicationBuildingSameImage()` (v4.6.0): `(id, name)` of another application
-/// of the team that builds and pushes an image with the same Docker image name. Both push the same
-/// tags, so one application can run the image of the other. `except` is the application itself
-/// when it exists.
+/// `Application::otherApplicationBuildingSameImage()`: `(id, name)` of another application of the
+/// team that builds and pushes an image with the same Docker image name. Both push the same tags,
+/// so one application can run the image of the other. `except` is the application itself when it
+/// exists.
 pub async fn other_application_building_same_image(
     db: &Db,
     team_id: TeamId,
@@ -971,22 +971,14 @@ pub async fn deployments_for_application(
 /// Every deployment of an application for the history list (`Deployment\Index::HISTORY_COLUMNS`):
 /// no logs and no configuration payloads, newest first.
 pub async fn deployment_history(db: &Db, application_id: i64) -> DbResult<Vec<Deployment>> {
-    // `scan_gate_result` for `isImageScanBlocked()` (a "Blocked" row), on schemas that have it.
-    let gate = if db
-        .schema()
-        .has_column("application_deployment_queues", "scan_gate_result")
-    {
-        ", scan_gate_result"
-    } else {
-        ""
-    };
-    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+    // `scan_gate_result` for `isImageScanBlocked()` (a "Blocked" row).
+    let rows: Vec<String> = sqlx::query_scalar(
         "SELECT row_to_json(q)::text FROM (\
            SELECT id, application_id, deployment_uuid, pull_request_id, status, commit, commit_message, \
-                  is_webhook, is_api, is_mcp, rollback, server_id, server_name, created_at, updated_at, finished_at{gate} \
+                  is_webhook, is_api, is_mcp, rollback, server_id, server_name, created_at, updated_at, finished_at, scan_gate_result \
              FROM application_deployment_queues WHERE application_id = $1 \
             ORDER BY created_at DESC, id DESC) q",
-    )))
+    )
     .bind(application_id.to_string())
     .fetch_all(db.pool())
     .await?;

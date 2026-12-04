@@ -89,7 +89,7 @@ impl ServerInfo {
         self.ip.is_empty() || PLACEHOLDER_IPS.contains(&self.ip.as_str())
     }
 
-    /// `canBeReEnabled()` (v4.7.5): on self-hosted, only the unreachable cleanup disables a
+    /// `canBeReEnabled()`: on self-hosted, only the unreachable cleanup disables a
     /// server, so a working connection can enable it again. A transferred server stays an
     /// archive. (coolify-rs is never Coolify Cloud, where the flag enforces the plan limit.)
     pub fn can_be_re_enabled(&self) -> bool {

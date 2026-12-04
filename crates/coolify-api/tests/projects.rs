@@ -1,5 +1,5 @@
-//! Projects and environments. Expected bodies come from the 4.5.0 reference
-//! (compat/diff) and upstream specs (EnvironmentUpdateApiTest, ApiTokenPermissionTest).
+//! Projects and environments. Expected bodies come from the reference (compat/diff) and upstream
+//! specs (EnvironmentUpdateApiTest, ApiTokenPermissionTest).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -9,7 +9,7 @@ use common::Harness;
 use serde_json::json;
 
 const W: Option<&str> = Some("acme_owner_write");
-/// DELETE routes need the `delete` ability since 4.6.0.
+/// DELETE routes need the `delete` ability.
 const DEL: Option<&str> = Some("acme_owner_delete");
 
 #[tokio::test]
@@ -93,7 +93,7 @@ async fn project_lifecycle() {
         ]
     );
 
-    // PATCH answers 201; an explicit null description stays null (`HasSafeStringAttribute`, 4.7.5).
+    // PATCH answers 201; an explicit null description stays null (`HasSafeStringAttribute`).
     let p = h
         .call(
             "PATCH",
@@ -335,40 +335,9 @@ async fn read_only_mode_refuses_writes() {
 }
 
 #[tokio::test]
-async fn teams_expose_two_factor_flag_on_main_schema() {
+async fn teams_expose_two_factor_flag() {
     let h = Harness::new().await;
     let t = h.get("/api/v1/team", "acme_owner_read").await.json();
     assert_eq!(t["is_two_factor_required"], false);
-    h.finish().await;
-}
-
-#[tokio::test]
-async fn older_upstream_database_is_read_only() {
-    // A Coolify older than v4.7.9 lacks a migration this build expects.
-    let h = Harness::on_older_coolify().await;
-    let reason = h
-        .tdb
-        .db
-        .schema()
-        .read_only_reason
-        .clone()
-        .unwrap_or_default();
-    assert!(reason.contains("missing 1 upstream migration"), "{reason}");
-    assert!(
-        reason.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
-        "{reason}"
-    );
-    // Reads keep working and adapt to the missing columns.
-    let t = h.get("/api/v1/team", "acme_owner_read").await.json();
-    assert!(t.get("is_two_factor_required").is_none());
-    let r = h
-        .call(
-            "POST",
-            "/api/v1/projects",
-            W,
-            Some(json!({"name": "Blocked"})),
-        )
-        .await;
-    assert_eq!(r.status, 503, "{}", r.body);
     h.finish().await;
 }

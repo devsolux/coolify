@@ -35,7 +35,7 @@ pub(crate) async fn run(
     }
     let s = Server::from_row(&row);
     let transferred = s.transferred;
-    // v4.7.5 `validateConnection()`: a validation enables a disabled self-hosted server again,
+    // `validateConnection()`: a validation enables a disabled self-hosted server again,
     // but only when the connection works.
     let re_enabling = s.can_be_re_enabled() && !s.has_placeholder_ip();
     let s = if re_enabling { s.force_enabled() } else { s };

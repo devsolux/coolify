@@ -230,7 +230,7 @@ async fn keys_generate_list_and_cleanup() {
             Some(json!({"private_key": "nope"})),
         )
         .await;
-    // v4.7.5 `Create::validatePrivateKey()` shows `PrivateKey::validationError()` in the form.
+    // `Create::validatePrivateKey()` shows `PrivateKey::validationError()` in the form.
     r.assert(
         200,
         r#"{"public_key":null,"error":"The private key is invalid. Paste an unencrypted private key, not a public key or a certificate."}"#,
@@ -341,8 +341,8 @@ async fn member_roles_and_removal() {
             .await
             .unwrap();
     assert_eq!(role, "admin");
-    // A promotion keeps the member's tokens for this team (4.5.3); a demotion revokes them
-    // (tests/permissions_4_5_3.rs).
+    // A promotion keeps the member's tokens for this team; a demotion revokes them
+    // (tests/permissions.rs).
     let tokens: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM personal_access_tokens WHERE tokenable_id = 2 AND team_id = '1'",
     )

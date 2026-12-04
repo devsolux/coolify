@@ -1,6 +1,6 @@
-//! Permission fixes of Coolify 4.5.3: commands and configuration need `read:sensitive` (or an
-//! admin in the UI), write tokens set manual webhook secrets, a PATCH of a variable keeps what it
-//! does not send, a promotion keeps the member's tokens, and `server_timezone` must be filled.
+//! Permission rules of the API: commands and configuration need `read:sensitive` (or an admin in
+//! the UI), write tokens set manual webhook secrets, a PATCH of a variable keeps what it does not
+//! send, a promotion keeps the member's tokens, and `server_timezone` must be filled.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

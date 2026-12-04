@@ -57,7 +57,7 @@ export function serverNavContext(
     { label: 'Log Drains', icon: 'notifications', href: `${base}/log-drains`, active: active === 'log-drains', group: 'Operations', disabled: off },
     { label: 'Metrics', icon: 'graph', href: `${base}/metrics`, active: active === 'metrics', group: 'Operations', disabled: off },
     { label: 'Analytics', icon: 'analytics', href: `${base}/analytics`, active: active === 'analytics', group: 'Operations', visible: !s.is_swarm && !s.is_build, disabled: off },
-    // v4.7.5: also for a server that is not functional: a changed host key stops the connection,
+    // Also for a server that is not functional: a changed host key stops the connection,
     // and the page to trust the new key is here.
     { label: 'Security', icon: 'shield-alert', href: `${base}/security`, active: active === 'security', group: 'Security', visible: isAdmin,
       warning: !!s.ssh_host_key_changed,

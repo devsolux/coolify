@@ -576,8 +576,8 @@ pub fn cloned_volume_name(
 
 /// The rows `clone_application()` creates, in one transaction: application, settings, tags,
 /// scheduled tasks, persistent volumes, file storages, variables and the secret manager link.
-/// Returns the new application's id, the ids of its previews (none since v4.7: preview records
-/// are not copied) and `(source volume name, new volume id, new volume name)`.
+/// Returns the new application's id, the ids of its previews (none: preview records are not
+/// copied) and `(source volume name, new volume id, new volume name)`.
 pub async fn clone_application(
     db: &Db,
     c: &CloneApplication,
@@ -640,7 +640,7 @@ pub async fn clone_application(
     }
 
     // Preview records belong to the pull request deployments of the source. The clone gets its
-    // own on the next pull request (v4.7), so none are copied.
+    // own on the next pull request, so none are copied.
     let new_previews: Vec<i64> = Vec::new();
 
     // Persistent volumes.
@@ -724,7 +724,7 @@ pub async fn clone_application(
 
     // Production variables (table order), then preview ones (their relation's order). They keep
     // their uuid: `withoutEvents` skips the hook, and `replicate()` copied it.
-    // Each copy goes through `performInsert()` (v4.7): a source with a duplicate key fails the
+    // Each copy goes through `performInsert()`: a source with a duplicate key fails the
     // clone like upstream's unique check.
     let production: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, key FROM environment_variables WHERE resourceable_type = $1 AND resourceable_id = $2 AND is_preview = false ORDER BY id",
@@ -762,7 +762,7 @@ pub async fn clone_application(
     .await?;
 
     let preview_vars: Vec<(i64, String)> = sqlx::query_as(
-        // `environment_variables_preview` has no order since v4.6.0.
+        // `environment_variables_preview` has no order.
         "SELECT id, key FROM environment_variables WHERE resourceable_type = $1 AND resourceable_id = $2 AND is_preview = true",
     )
     .bind(MORPH)

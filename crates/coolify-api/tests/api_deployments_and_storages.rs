@@ -1,4 +1,4 @@
-//! The API changes of Coolify v4.7.10.
+//! Deployment queue, service storage and shared variable behaviour of the API.
 //!
 //! - 62a1cabb6: a deploy, start or restart of a commit that is already queued returns the uuid of
 //!   that deployment, and start and restart answer 429 when the deployment queue is full.
@@ -75,7 +75,7 @@ async fn server_and_project(h: &Harness) -> (String, String) {
             "POST",
             "/api/v1/projects",
             ROOT,
-            Some(json!({"name": "v4-7-10"})),
+            Some(json!({"name": "deployments"})),
         )
         .await,
     );

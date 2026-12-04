@@ -254,9 +254,8 @@ pub async fn show(
 /// `SERVER_NAME_CONTROL_CHARACTERS_PATTERN`.
 static CONTROL_CHARS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\x00-\x1F\x7F]").unwrap_or_else(|_| unreachable!()));
-/// `SERVER_USERNAME_PATTERN` (4.7.5: `/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/`, so the first character
-/// is not a hyphen, which ssh would read as an option; PHP's `$` also matches before a final
-/// newline).
+/// `SERVER_USERNAME_PATTERN` (`/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/`, so the first character is not
+/// a hyphen, which ssh would read as an option; PHP's `$` also matches before a final newline).
 pub(crate) static USERNAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-zA-Z0-9_.][a-zA-Z0-9._-]*\n?\z").unwrap_or_else(|_| unreachable!())
 });
@@ -281,7 +280,7 @@ const MESSAGES: crate::validation::Messages = &[
         "user.regex",
         "The User may only contain letters, numbers, dots, hyphens, and underscores.",
     ),
-    // `...ValidationPatterns::combinedMessages()` (4.7.5).
+    // `...ValidationPatterns::combinedMessages()`.
     (
         "name.regex",
         "The name may only contain letters (including Unicode), numbers, spaces, and these characters: - _ . / @ & ( ) # , : +",
@@ -397,10 +396,10 @@ fn with_ssh_host_key_error(errors: Map<String, Value>, allowed: &[&str]) -> Map<
 }
 
 /// `Server::normalizeIp`: unsafe characters removed, IPv6 in short lower-case form.
-/// `create_server` / `update_server` (4.7.5): another server uses the SSH endpoint.
+/// `create_server` / `update_server`: another server uses the SSH endpoint.
 const SSH_ENDPOINT_IN_USE: &str = "A server with this IP/Domain and SSH port is already in use.";
 
-/// `$endpointChanged` of `update_server` (4.7.5), on normalized IPs.
+/// `$endpointChanged` of `update_server`, on normalized IPs.
 pub(crate) fn ssh_endpoint_changed(
     current_ip: &str,
     current_port: i64,
@@ -422,7 +421,7 @@ pub(crate) fn normalize_ip(v: &str) -> String {
 
 fn create_fields() -> Vec<Field> {
     vec![
-        // `['not_regex:...', ...nameRules(required: false, nullable: false)]` (4.7.5).
+        // `['not_regex:...', ...nameRules(required: false, nullable: false)]`.
         Field {
             name: "name",
             rules: std::iter::once(Rule::NotRegex(&CONTROL_CHARS))
@@ -667,7 +666,7 @@ pub async fn create(
         ))?;
     let ip_raw = input.get("ip").map(as_php_string).unwrap_or_default();
     let ip = normalize_ip(&ip_raw);
-    // 4.7.5: `Server::sshEndpointInUse($request->ip, $request->port)`.
+    // `Server::sshEndpointInUse($request->ip, $request->port)`.
     if servers::ssh_endpoint_in_use(&state.db, &ip, port, None).await? {
         return Err(ApiError::Message(
             StatusCode::BAD_REQUEST,
@@ -792,8 +791,8 @@ fn update_fields() -> Vec<Field> {
         rules: vec![Rule::Integer, Rule::MinNum(1)],
     };
     vec![
-        // `['not_regex:...', ...nameRules(required: false, nullable: false)]` (4.7.5): the
-        // name is no longer nullable.
+        // `['not_regex:...', ...nameRules(required: false, nullable: false)]`: the name is not
+        // nullable.
         Field {
             name: "name",
             rules: std::iter::once(Rule::NotRegex(&CONTROL_CHARS))
@@ -867,7 +866,7 @@ fn update_fields() -> Vec<Field> {
             name: "wildcard_domain",
             rules: vec![Rule::Nullable, Rule::Url],
         },
-        // 4.7.7: the public addresses DNS checks and records use instead of the server IP.
+        // The public addresses DNS checks and records use instead of the server IP.
         Field {
             name: "public_ipv4",
             rules: vec![Rule::Nullable, Rule::Custom(ipv4_rule)],
@@ -979,7 +978,7 @@ pub async fn update(
             return Err(ApiError::Validation(errors));
         }
     }
-    // 4.7.5: a changed SSH endpoint (IP or port) must not be the one of another server.
+    // A changed SSH endpoint (IP or port) must not be the one of another server.
     {
         let current_ip = normalize_ip(&raw_str("ip").unwrap_or_default());
         let current_port = raw("port").as_i64().unwrap_or(22);
@@ -1037,7 +1036,7 @@ pub async fn update(
         );
     }
     if input.has("description") {
-        // `HasSafeStringAttribute`: a null description stays NULL (4.7.5).
+        // `HasSafeStringAttribute`: a null description stays NULL.
         let description = match input.get("description") {
             None | Some(Value::Null) => None,
             Some(_) => Some(strip_tags(Some(&text("description")))),
@@ -1220,7 +1219,7 @@ pub async fn update(
             .map(as_php_string);
         servers::update_settings(&state.db, s.id, &[("wildcard_domain", C::Text(v))], now).await?;
     }
-    // 4.7.7: `$request->only(['public_ipv4', 'public_ipv6'])`, not for localhost.
+    // `$request->only(['public_ipv4', 'public_ipv6'])`, not for localhost.
     let public_ips: Vec<(&'static str, C)> = ["public_ipv4", "public_ipv6"]
         .into_iter()
         .filter(|k| input.has(k))
@@ -1291,14 +1290,14 @@ pub async fn delete(
             StatusCode::UNPROCESSABLE_ENTITY,
             "delete_from_provider must be a boolean.",
         ))?;
-    // 4.7.5: `remove_ssh_key` removes the key of the server from its authorized_keys first.
+    // `remove_ssh_key` removes the key of the server from its authorized_keys first.
     let remove_ssh_key = php_filter_bool(query_param(&uri, "remove_ssh_key").as_deref()).ok_or(
         ApiError::Message(
             StatusCode::UNPROCESSABLE_ENTITY,
             "remove_ssh_key must be a boolean.",
         ),
     )?;
-    // 4.7.7: with force=true, also remove the containers, volumes and files of the resources
+    // With force=true, also remove the containers, volumes and files of the resources
     // from the server (the default); false deletes them only from Coolify.
     let remove_resources_from_server = query_param(&uri, "remove_resources_from_server")
         .map_or(Some(true), |v| php_filter_bool(Some(v.as_str())))
@@ -1342,7 +1341,7 @@ pub async fn delete(
                 .into_response(),
         );
     }
-    // `$server->primaryResources()` (4.7.5): applications that use the server only as an
+    // `$server->primaryResources()`: applications that use the server only as an
     // additional destination are detached by the delete, so they do not block it.
     let resources = servers::primary_resource_names(&state.db, s.id)
         .await?
@@ -1420,8 +1419,8 @@ pub async fn delete(
     let ip = s.record.get("ip").cloned();
     let uuid = s.uuid.clone();
     // `$server->detachAdditionalApplications(stopContainers: $removeResourcesFromServer)` and
-    // `DeleteServer::dispatch(..., $removeResourcesFromServer)` (4.7.7: no `DeleteResourceJob`
-    // per resource for `force`; `DeleteServer` deletes the primary resources).
+    // `DeleteServer::dispatch(..., $removeResourcesFromServer)` (no `DeleteResourceJob` per
+    // resource for `force`; `DeleteServer` deletes the primary resources).
     crate::server_delete::delete_removing(
         &state,
         s,
@@ -1528,7 +1527,7 @@ async fn remove_authorized_key(
     }
 }
 
-/// `POST /servers/{uuid}/host-key/reset` (`ServersController::reset_host_key`, 4.7.5): removes the
+/// `POST /servers/{uuid}/host-key/reset` (`ServersController::reset_host_key`): removes the
 /// trusted SSH host key of the server, so the next connection trusts the key the server sends, or
 /// trusts the given `ssh_host_key`.
 pub async fn reset_host_key(
@@ -1702,7 +1701,7 @@ pub(crate) fn is_transferred(s: &ServerRow) -> bool {
 mod tests {
     use super::*;
 
-    /// `SERVER_USERNAME_PATTERN` (4.7.5): a hyphen first would be an ssh option.
+    /// `SERVER_USERNAME_PATTERN`: a hyphen first would be an ssh option.
     #[test]
     fn server_usernames_do_not_start_with_a_hyphen() {
         for user in ["root", "deploy-user", "_svc", ".hidden", "a", "root\n"] {
@@ -1758,7 +1757,7 @@ mod tests {
         );
     }
 
-    /// `update_server` (4.7.5): the endpoint is the normalized IP and the port.
+    /// `update_server`: the endpoint is the normalized IP and the port.
     #[test]
     fn ssh_endpoint_changes() {
         assert!(!ssh_endpoint_changed("10.0.0.1", 22, "10.0.0.1", 22));

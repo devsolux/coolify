@@ -1,4 +1,4 @@
-//! `AccessResolver` (upstream 4.6.0): grant UUIDs resolved inside the team, inheritance from
+//! `AccessResolver`: grant UUIDs resolved inside the team, inheritance from
 //! project to environment to resource, `userHolds`, and the visibility of the finders.
 #![cfg(feature = "testing")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
@@ -250,7 +250,7 @@ async fn on_server(
         .unwrap()
 }
 
-/// `AccessResolver::allowsOnServer` (4.7.5): the level on a resource that runs on the server, as
+/// `AccessResolver::allowsOnServer`: the level on a resource that runs on the server, as
 /// its destination or as an additional server of an application.
 #[tokio::test]
 async fn allows_on_server_needs_the_level_on_a_resource_of_the_server() {

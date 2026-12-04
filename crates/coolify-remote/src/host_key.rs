@@ -1,5 +1,5 @@
 //! SSH host key pinning: the parts of upstream `SshMultiplexingHelper` and
-//! `ServerSetting` (v4.7.5) that need no database.
+//! `ServerSetting` that need no database.
 //!
 //! The pinned key of a server lives in `server_settings.ssh_host_key`. Before a
 //! connection the key is written to a known_hosts file of its own, and ssh gets

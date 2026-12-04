@@ -405,24 +405,18 @@ pub async fn update(
         ("git_branch", ColumnValue::Text(Some(branch))),
         ("git_commit_sha", ColumnValue::Text(Some(sha))),
     ];
-    if state
-        .db
-        .schema()
-        .has_column("applications", "git_https_password")
-    {
-        // An untouched empty field keeps a null username.
-        let username =
-            https_username.filter(|u| !u.is_empty() || a.str("git_https_username").is_some());
-        if let Some(password) = https_password {
-            let enc = state.encrypter.as_ref().ok_or(ApiError::Internal)?;
-            columns.push(("git_https_username", ColumnValue::Text(username)));
-            columns.push((
-                "git_https_password",
-                ColumnValue::Text(Some(enc.encrypt_string(&password))),
-            ));
-        } else if has_password {
-            columns.push(("git_https_username", ColumnValue::Text(username)));
-        }
+    // An untouched empty field keeps a null username.
+    let username =
+        https_username.filter(|u| !u.is_empty() || a.str("git_https_username").is_some());
+    if let Some(password) = https_password {
+        let enc = state.encrypter.as_ref().ok_or(ApiError::Internal)?;
+        columns.push(("git_https_username", ColumnValue::Text(username)));
+        columns.push((
+            "git_https_password",
+            ColumnValue::Text(Some(enc.encrypt_string(&password))),
+        ));
+    } else if has_password {
+        columns.push(("git_https_username", ColumnValue::Text(username)));
     }
     if let Some(value) = known_hosts {
         columns.push(("git_ssh_known_hosts", ColumnValue::Text(value)));
@@ -441,22 +435,16 @@ pub async fn remove_git_https_credential(
     if !ctx.is_team_admin() {
         return Err(ApiError::Unauthorized);
     }
-    if state
-        .db
-        .schema()
-        .has_column("applications", "git_https_password")
-    {
-        apps::update_if_changed(
-            &state.db,
-            a.id,
-            &[
-                ("git_https_username", ColumnValue::Text(None)),
-                ("git_https_password", ColumnValue::Text(None)),
-            ],
-            state.now(),
-        )
-        .await?;
-    }
+    apps::update_if_changed(
+        &state.db,
+        a.id,
+        &[
+            ("git_https_username", ColumnValue::Text(None)),
+            ("git_https_password", ColumnValue::Text(None)),
+        ],
+        state.now(),
+    )
+    .await?;
     Ok(ok(json!({"message": "HTTPS credentials removed."})).into_response())
 }
 

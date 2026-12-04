@@ -557,7 +557,7 @@ async fn member_guard(
     Ok(())
 }
 
-/// `Team\Member::isRootUserInRootTeam` (4.7.7): the root user is not removed from or demoted in
+/// `Team\Member::isRootUserInRootTeam`: the root user is not removed from or demoted in
 /// the root team.
 fn is_root_user_in_root_team(ctx: &AuthCtx, member_id: i64) -> bool {
     member_id == 0 && ctx.team_id == 0
@@ -584,7 +584,7 @@ async fn set_member_role(
         Role::Admin
     };
     member_guard(&state, &ctx, id, min).await?;
-    // 4.7.7 `updateRole`: the root user stays an owner of the root team.
+    // `updateRole`: the root user stays an owner of the root team.
     if role != Role::Owner && is_root_user_in_root_team(&ctx, id) {
         return Err(ApiError::Message(
             axum::http::StatusCode::FORBIDDEN,
@@ -827,7 +827,7 @@ const BY_IP_MESSAGES: crate::validation::Messages = &[
     ),
 ];
 
-/// `ValidationPatterns::SERVER_USERNAME_PATTERN` (4.7.5: no hyphen first).
+/// `ValidationPatterns::SERVER_USERNAME_PATTERN` (no hyphen first).
 static SSH_USER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"^[a-zA-Z0-9_.][a-zA-Z0-9._-]*\n?\z").unwrap_or_else(|_| unreachable!())
 });
@@ -1115,7 +1115,7 @@ async fn delete_server_form(
     let transferred = server_facts(&server)["transferred"]
         .as_bool()
         .unwrap_or(false);
-    // v4.7.5 `$server->primaryResources()`: an application that has this server only as an
+    // `$server->primaryResources()`: an application that has this server only as an
     // additional destination is detached, not deleted, so it does not block the delete.
     let resources = coolify_db::servers::primary_resource_names(&state.db, server.id)
         .await?
@@ -1140,7 +1140,7 @@ async fn delete_server_form(
         digitalocean: actions.contains(&"delete_from_digitalocean"),
         hostinger: actions.contains(&"delete_from_hostinger"),
     };
-    // v4.7.5: "Remove the public key of this server's SSH key from ~/.ssh/authorized_keys".
+    // "Remove the public key of this server's SSH key from ~/.ssh/authorized_keys".
     if actions.contains(&"remove_ssh_key") && !from.any() {
         crate::ui_server_delete::remove_ssh_key(&state, &ctx, &meta, &server).await?;
     }

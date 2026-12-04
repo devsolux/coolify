@@ -289,8 +289,8 @@ fn history_url(metric: &str, range: &str, from: &str) -> String {
         "memory" | "disk" | "load" | "network" => metric,
         _ => "cpu",
     };
-    // v4.7.5: no `mount` filter for disk history: `rootMountName()` can pick a disk that is not
-    // in `ROOT_MOUNTS`, and Sentinel reports only the few disks of its own mounts.
+    // No `mount` filter for disk history: `rootMountName()` can pick a disk that is not in
+    // `ROOT_MOUNTS`, and Sentinel reports only the few disks of its own mounts.
     let query = history_query(range, from);
     format!("{BASE}/{path}/history?{query}")
 }
@@ -1123,7 +1123,7 @@ mod tests {
         assert!(guard("null").is_err());
     }
 
-    // v4.7.5 `rootMountName()`: the only reported disk is the root disk also under another name.
+    // `rootMountName()`: the only reported disk is the root disk also under another name.
     #[test]
     fn a_single_disk_with_another_mount_point_is_the_root_disk() {
         let home = vec![json!({"mount": "/home"}), json!({"mount": "/home"})];
@@ -1135,7 +1135,7 @@ mod tests {
         assert_eq!(root_mount_name(&[]), None);
     }
 
-    // v4.7.5: no `mount` filter for the disk history.
+    // No `mount` filter for the disk history.
     #[test]
     fn page_urls_ask_disk_history_without_a_mount_filter() {
         let from = "2026-11-08T10:00:00Z";

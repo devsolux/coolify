@@ -1,9 +1,8 @@
-//! Queries of the Coolify v4.7.5 port of the deploy area: deployments that a newer deployment
-//! replaces, build slots of build servers, the conditional status updates of the deployment job,
-//! environment variable inserts that refuse a second row of a key, and service parts that are no
-//! longer in the compose file. Every database here is created by the test itself on the dev
-//! Postgres (`COOLIFY_RS_TEST_DATABASE_URL`) and dropped at the end. The tests need the columns of
-//! the v4.7.5 migrations (`is_mcp`, `deploy_started_at`, `is_removed_from_compose`).
+//! Queries of the deploy area: deployments that a newer deployment replaces, build slots of build
+//! servers, the conditional status updates of the deployment job, environment variable inserts that
+//! refuse a second row of a key, and service parts that are no longer in the compose file. Every
+//! database here is created by the test itself on the dev Postgres (`COOLIFY_RS_TEST_DATABASE_URL`)
+//! and dropped at the end.
 #![cfg(feature = "testing")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
@@ -339,18 +338,18 @@ async fn a_second_variable_with_the_same_key_is_not_inserted() {
         comment: None,
     };
     let morph = r"App\Models\Application";
-    let first = env_insert(&tdb.db, morph, 7, &new("KEY", false), "4.7.5", now())
+    let first = env_insert(&tdb.db, morph, 7, &new("KEY", false), "4.7.10", now())
         .await
         .unwrap();
-    let again = env_insert(&tdb.db, morph, 7, &new("KEY", false), "4.7.5", now())
+    let again = env_insert(&tdb.db, morph, 7, &new("KEY", false), "4.7.10", now())
         .await
         .unwrap();
     assert_eq!(first, again);
     // The preview copy and another resource are different variables.
-    let preview = env_insert(&tdb.db, morph, 7, &new("KEY", true), "4.7.5", now())
+    let preview = env_insert(&tdb.db, morph, 7, &new("KEY", true), "4.7.10", now())
         .await
         .unwrap();
-    let other = env_insert(&tdb.db, morph, 8, &new("KEY", false), "4.7.5", now())
+    let other = env_insert(&tdb.db, morph, 8, &new("KEY", false), "4.7.10", now())
         .await
         .unwrap();
     assert_ne!(first, preview);

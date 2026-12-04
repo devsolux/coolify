@@ -1,4 +1,4 @@
-//! `App\Livewire\Team\Member\Access` (upstream 4.6.0): the access grants (`team_user.access`) of a
+//! `App\Livewire\Team\Member\Access`: the access grants (`team_user.access`) of a
 //! team member with the `member` role, and of an invited member before the invitation is accepted.
 //!
 //! A row of the editor has one or more targets (`team`, or `<scope>:<uuid>` of a project,
@@ -24,7 +24,7 @@ use crate::audit::Meta;
 use crate::auth::AuthCtx;
 use crate::response::{ApiError, ApiResult, PhpJson, ok};
 use crate::state::AppState;
-use crate::ui_notifications::{toast_error, unauthorized};
+use crate::ui_notifications::unauthorized;
 
 pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
@@ -337,8 +337,7 @@ async fn options(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
         "project_options": projects,
         "levels": levels(),
         "presets": presets(),
-        "supported": acc::has_member_access_column(&state.db),
-        // 4.7.5 (`team/member/access` view): `$team->id === 0` shows the warning about write
+        // `team/member/access` view: `$team->id === 0` shows the warning about write
         // access on the Coolify host.
         "is_root_team": ctx.team_id == coolify_domain::ROOT_TEAM_ID,
     }))
@@ -489,12 +488,6 @@ async fn save_member_access(
         Ok(g) => g,
         Err(errors) => return Ok(validation_response(errors)),
     };
-    if !acc::has_member_access_column(&state.db) {
-        return Ok(toast_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Member access needs the database schema of Coolify 4.6.0.",
-        ));
-    }
     let stored = Grant::list_to_json(&grants);
     coolify_db::teams::set_member_access(&state.db, ctx.team_id, m.id, Some(stored.as_str()))
         .await?;

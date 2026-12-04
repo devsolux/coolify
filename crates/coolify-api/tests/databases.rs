@@ -145,7 +145,7 @@ fn scripts(dir: &std::path::Path) -> Vec<String> {
 async fn create_show_list_and_lifecycle() {
     let f = fixture().await;
     let h = &f.h;
-    // 4.7.5 (32541a32c): names and descriptions are validated like the UI.
+    // 32541a32c: names and descriptions are validated like the UI.
     h.call(
         "POST",
         "/api/v1/databases/postgresql",
@@ -175,8 +175,8 @@ async fn create_show_list_and_lifecycle() {
     );
     let uuid = created["uuid"].as_str().unwrap().to_owned();
 
-    // The model's `created` hook adds the data volume. The default image is `postgres:18-alpine`
-    // since v4.7, and PostgreSQL 18 keeps its data in `/var/lib/postgresql`.
+    // The model's `created` hook adds the data volume. The default image is `postgres:18-alpine`,
+    // and PostgreSQL 18 keeps its data in `/var/lib/postgresql`.
     let (vol, mount): (String, String) = sqlx::query_as(
         "SELECT name, mount_path FROM local_persistent_volumes WHERE resource_type = 'App\\Models\\StandalonePostgresql' \
          AND resource_id = (SELECT id FROM standalone_postgresqls WHERE uuid = $1)",
@@ -360,7 +360,7 @@ async fn sqlite_and_tags_are_created() {
         .call("POST", "/api/v1/databases/sqlite", W, Some(base))
         .await;
     assert_eq!(sqlite.status, 201);
-    // `create_standalone_sqlite` sets the image itself (Coolify v4.6.0 drops the column default).
+    // `create_standalone_sqlite` sets the image itself (the column has no default).
     let image: String = sqlx::query_scalar("SELECT image FROM standalone_sqlites WHERE uuid = $1")
         .bind(sqlite.json()["uuid"].as_str().unwrap())
         .fetch_one(h.tdb.db.pool())
@@ -370,7 +370,7 @@ async fn sqlite_and_tags_are_created() {
     f.h.finish().await;
 }
 
-/// `Postgresql\General::save_init_script` (Coolify v4.6.0): a new script or a renamed one must
+/// `Postgresql\General::save_init_script`: a new script or a renamed one must
 /// have a safe filename, so a filename cannot leave `docker-entrypoint-initdb.d`.
 #[tokio::test]
 async fn init_script_filenames_cannot_traverse_paths() {

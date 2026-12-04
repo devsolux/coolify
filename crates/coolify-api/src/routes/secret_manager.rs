@@ -1,4 +1,4 @@
-//! `SecretManagerController` (v4.6.0) and `ResourceSecretManager`: the secret manager source of an
+//! `SecretManagerController` and `ResourceSecretManager`: the secret manager source of an
 //! application, a service or a database (`/{resource_type}/{uuid}/secret-manager`). It replaces
 //! `ApplicationSecretManagerController`. Secret values never leave this module: a fetch is reduced
 //! to its key names.

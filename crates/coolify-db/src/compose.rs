@@ -59,7 +59,7 @@ pub async fn env_first(
 }
 
 /// `$resource->environment_variables()->get()` or `environment_variables_preview()->get()`
-/// (no order; v4.6.0 dropped the `CASE` order of the preview relation).
+/// (no order on either relation).
 pub async fn env_list(
     db: &Db,
     resource_type: &str,
@@ -103,7 +103,7 @@ pub async fn env_insert(
     now: NaiveDateTime,
 ) -> DbResult<i64> {
     db.ensure_writable()?;
-    // `EnvironmentVariable::performInsert()` (v4.7): inserts of one key wait for each other, and
+    // `EnvironmentVariable::performInsert()`: inserts of one key wait for each other, and
     // a second row is refused, so `firstOrCreate()` returns the existing row.
     let mut tx = db.pool().begin().await?;
     if let Some(existing) = crate::environment_variables::lock_key_for_insert(

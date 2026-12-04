@@ -95,7 +95,6 @@ async fn empty_database_gets_the_baseline() {
         created.schema()
     );
     assert!(created.schema().missing.is_empty());
-    assert!(created.schema().has_table("stars"));
     created.pool().close().await;
     assert!(
         bootstrap::missing_after(&db.url(), bootstrap::MIGRATIONS)
@@ -344,40 +343,38 @@ async fn guard(url: &str) -> coolify_db::Db {
     .unwrap()
 }
 
-/// The database of a Coolify older than v4.7.9 lacks migrations `boot` does not have: `boot` applies
-/// nothing to it, so it stays as Coolify left it, and the guard serves it read-only and says which
-/// Coolify releases to upgrade to. A database at the baseline lacks none.
+/// The database of a Coolify older than v4.7.9 lacks migrations `boot` does not have: the guard
+/// refuses it and says which Coolify releases to upgrade to, and `boot` applies nothing to it, so it
+/// stays as Coolify left it. A database at the baseline lacks none.
 #[tokio::test]
-async fn a_database_older_than_the_baseline_is_left_unchanged() {
-    use coolify_db::testing::OLDER_COOLIFY_SQL;
+async fn a_database_older_than_the_baseline_is_refused() {
+    use coolify_db::testing::{OLDER_COOLIFY_SQL, UnguardedDb};
 
-    let old = TestDb::new(OLDER_COOLIFY_SQL).await;
-    let url = url_of(&old.name);
-    let reason = old.db.schema().read_only_reason.clone().unwrap_or_default();
+    let old = UnguardedDb::new(OLDER_COOLIFY_SQL).await;
+    let before = fingerprint(&old.url).await;
+    let refused = coolify_db::Db::connect(&coolify_db::DbConfig {
+        url: old.url.clone(),
+        max_connections: 2,
+        acquire_timeout: std::time::Duration::from_secs(5),
+        allow_unknown_schema: true,
+    })
+    .await;
+    let reason = match refused {
+        Err(coolify_db::DbError::Schema(reason)) => reason,
+        other => panic!("expected the schema guard to refuse it, got {other:?}"),
+    };
     assert!(
         reason.contains("missing 1 upstream migration")
             && reason.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
         "{reason}"
     );
-    assert!(
-        !old.db
-            .schema()
-            .has_column("teams", "is_two_factor_required")
-    );
     assert_eq!(
-        bootstrap::missing_after(&url, bootstrap::MIGRATIONS)
+        bootstrap::missing_after(&old.url, bootstrap::MIGRATIONS)
             .await
             .unwrap(),
         vec!["2026_10_25_115811_add_is_two_factor_required_to_teams_table".to_owned()]
     );
-    let before = fingerprint(&url).await;
-    assert!(
-        bootstrap::apply_migrations(&url, bootstrap::MIGRATIONS)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(fingerprint(&url).await, before);
+    assert_eq!(fingerprint(&old.url).await, before);
     old.drop_db().await;
 
     let current = TestDb::new("").await;

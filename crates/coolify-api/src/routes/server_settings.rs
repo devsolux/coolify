@@ -700,8 +700,8 @@ pub(crate) fn fluent_bit_check(value: &str, parsers_only: bool) -> Option<String
     static PLUGIN: LazyLock<Regex> = LazyLock::new(|| re(r"^[a-z0-9_]+\n?\z"));
     let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
     let mut section: Option<String> = None;
-    // 4.7.7: the config replaces the whole Fluent Bit config, so it needs the forward input that
-    // the containers send their logs to.
+    // The config replaces the whole Fluent Bit config, so it needs the forward input that the
+    // containers send their logs to.
     let mut has_forward_input = false;
     for (number, raw) in normalized.split('\n').enumerate() {
         let line = coolify_remote::text::php_trim(raw);

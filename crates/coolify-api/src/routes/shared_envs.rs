@@ -39,9 +39,9 @@ const ALLOWED: &[&str] = &[
 static ENV_KEY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z_][A-Za-z0-9_.]*\z").unwrap_or_else(|_| unreachable!()));
 
-/// `canReadResourceSecretsFromApi($env)` (4.7.7): `SharedEnvironmentVariablePolicy::viewSensitive`.
+/// `canReadResourceSecretsFromApi($env)`: `SharedEnvironmentVariablePolicy::viewSensitive`.
 /// A project or environment variable follows the `read:sensitive` grant on its project or
-/// environment; a team variable needs an admin, as before.
+/// environment; a team variable needs an admin.
 fn can_read_secrets(ctx: &AuthCtx, r: &Record) -> bool {
     use coolify_domain::grants::{AccessLevel, Target};
     let id = |k: &str| r.get(k).and_then(Value::as_i64);
@@ -130,7 +130,7 @@ fn fields(require_key: bool) -> Vec<Field> {
 
 /// `SharedEnvironmentVariablePolicy::allows`: project and environment variables follow the
 /// grants on their project or environment; team and server variables need team-wide access
-/// (owners and admins to read their values or change them). Since 4.7.5 the API token of the
+/// (owners and admins to read their values or change them). The API token of the
 /// request must also cover the whole team at that level, so a token limited to some projects
 /// cannot use them.
 pub(crate) fn scope_allows(ctx: &AuthCtx, scope: Scope, level: AccessLevel) -> bool {
@@ -188,7 +188,7 @@ async fn create_env(
     let Some(value) = input.str("value") else {
         return Err(ApiError::Internal);
     };
-    // 4.7.7 `SharedEnvironmentVariable::saving`.
+    // `SharedEnvironmentVariable::saving`.
     crate::validation::reject_nul_byte_in_env_value(Some(value))?;
     let cipher = enc.encrypt_string(value);
     let n = NewShared {
@@ -292,7 +292,7 @@ async fn update_env(
             let Some(new) = new else {
                 return Err(ApiError::Internal);
             };
-            // 4.7.7 `SharedEnvironmentVariable::saving`: a changed value.
+            // `SharedEnvironmentVariable::saving`: a changed value.
             crate::validation::reject_nul_byte_in_env_value(Some(new))?;
             changed.push("value");
             changes.push(("value", C::Text(Some(enc.encrypt_string(new)))));
@@ -300,7 +300,7 @@ async fn update_env(
     }
     for k in ["is_literal", "is_multiline", "is_shown_once"] {
         if input.has(k) {
-            // 4.7.5 (`SharedEnvironmentVariable::saving`): a lock is permanent. No UI, API, or MCP
+            // `SharedEnvironmentVariable::saving`: a lock is permanent. No UI, API, or MCP
             // path can unlock a variable and show its value again.
             let locked =
                 k == "is_shown_once" && current.get(k).and_then(Value::as_bool) == Some(true);

@@ -18,7 +18,7 @@ fn fixture() -> Vec<Value> {
 }
 
 const W: Option<&str> = Some("acme_owner_write");
-/// DELETE routes need the `delete` ability since 4.6.0.
+/// DELETE routes need the `delete` ability.
 const DEL: Option<&str> = Some("acme_owner_delete");
 
 #[tokio::test]
@@ -58,7 +58,7 @@ async fn create_list_show_with_sensitive_gating() {
         422,
         r#"{"message":"The private key is invalid. Paste an unencrypted private key, not a public key or a certificate."}"#,
     );
-    // 4.7.5: text that is not base64 is validated as it is, not decoded leniently.
+    // Text that is not base64 is validated as it is, not decoded leniently.
     h.call(
         "POST",
         "/api/v1/security/keys",
@@ -81,7 +81,7 @@ async fn create_list_show_with_sensitive_gating() {
         422,
         r#"{"message":"Validation failed.","errors":{"private_key":["This field is required."]}}"#,
     );
-    // 4.7.5 (32541a32c): names and descriptions are validated like the UI.
+    // 32541a32c: names and descriptions are validated like the UI.
     h.call(
         "POST",
         "/api/v1/security/keys",

@@ -339,7 +339,7 @@ fn selected_saved_packages(saved: &[String], selected: &[String]) -> Vec<String>
         .collect()
 }
 
-/// `Patches::updateSelectedPackages` (v4.7.5).
+/// `Patches::updateSelectedPackages`.
 async fn update_selected(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
@@ -386,8 +386,8 @@ async fn update_selected(
     }
 }
 
-/// `ManagesServerPackageUpdates::removeUnusedPackages` (v4.7.5): removes packages that nothing
-/// needs anymore and old kernels (apt autoremove or the equivalent).
+/// `ManagesServerPackageUpdates::removeUnusedPackages`: removes packages that nothing needs
+/// anymore and old kernels (apt autoremove or the equivalent).
 async fn remove_unused(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,

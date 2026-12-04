@@ -715,7 +715,7 @@ pub async fn submit(
     if !errors.is_empty() {
         return validation_toast(Err(ApiError::Validation(errors)));
     }
-    // 4.7.7 `EnvironmentVariable::saving` in `saveExtraFields()`: a value with a NUL byte rolls
+    // `EnvironmentVariable::saving` in `saveExtraFields()`: a value with a NUL byte rolls
     // the transaction back (`handleError()` toasts the message).
     if to_save.iter().any(|(_, v)| {
         v.as_deref().is_some_and(|v| {
@@ -842,7 +842,7 @@ pub async fn validate_compose(
     body: axum::body::Bytes,
 ) -> ApiResult {
     let s = find_service(&state, &ctx, &uuid).await?;
-    // `$this->authorize('update', $this->service)` (v4.7): the validation runs a command on the server.
+    // `$this->authorize('update', $this->service)`: the validation runs a command on the server.
     if !ctx.is_team_admin() {
         return Err(ApiError::Unauthorized);
     }

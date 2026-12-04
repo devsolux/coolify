@@ -44,7 +44,7 @@ pub async fn recreate_personal_team(
 ) -> DbResult<TeamId> {
     db.ensure_writable()?;
     let mut tx = db.pool().begin().await?;
-    // 4.7.7: the root team always exists after install. The root user is attached to it again
+    // The root team always exists after install. The root user is attached to it again
     // (as an owner) instead of getting a second team.
     if user_id == 0 {
         let root_team: Option<TeamId> = sqlx::query_scalar("SELECT id FROM teams WHERE id = 0")
@@ -366,8 +366,8 @@ pub async fn set_team_avatar(
 ) -> DbResult<()> {
     db.ensure_writable()?;
     sqlx::query(
-        // A new upload is `fill(...)->touch()` (v4.6.0): `updated_at`, which the avatar URL carries,
-        // changes even when the path stays the same. A removal saves only a change.
+        // A new upload is `fill(...)->touch()`: `updated_at`, which the avatar URL carries, changes
+        // even when the path stays the same. A removal saves only a change.
         "UPDATE teams SET avatar_path = $2, avatar_storage_type = $3, avatar_s3_storage_id = NULL, updated_at = $4 \
          WHERE id = $1 AND ($2::text IS NOT NULL OR avatar_path IS DISTINCT FROM $2 OR avatar_storage_type IS DISTINCT FROM $3 OR avatar_s3_storage_id IS NOT NULL)",
     )
@@ -393,24 +393,17 @@ pub struct Invitation {
     pub link: String,
     pub via: String,
     pub created_at: Option<NaiveDateTime>,
-    /// `access` (upstream 4.6.0): the grants the invited member gets, raw JSON.
+    /// `access`: the grants the invited member gets, raw JSON.
     pub access: Option<String>,
 }
 
-fn invitation_columns(db: &Db) -> String {
-    let access = if crate::access::has_invitation_access_column(db) {
-        "access::text"
-    } else {
-        "NULL::text"
-    };
-    format!("id, uuid, team_id, email, role, link, via, created_at, {access} AS access")
-}
+const INVITATION_COLUMNS: &str =
+    "id, uuid, team_id, email, role, link, via, created_at, access::text AS access";
 
 /// `TeamInvitation::ownedByCurrentTeam()->get()`.
 pub async fn invitations(db: &Db, team_id: TeamId) -> DbResult<Vec<Invitation>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM team_invitations WHERE team_id = $1",
-        invitation_columns(db)
+        "SELECT {INVITATION_COLUMNS} FROM team_invitations WHERE team_id = $1"
     )))
     .bind(team_id)
     .fetch_all(db.pool())
@@ -419,8 +412,7 @@ pub async fn invitations(db: &Db, team_id: TeamId) -> DbResult<Vec<Invitation>> 
 
 pub async fn invitation_in_team(db: &Db, team_id: TeamId, id: i64) -> DbResult<Option<Invitation>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM team_invitations WHERE team_id = $1 AND id = $2",
-        invitation_columns(db)
+        "SELECT {INVITATION_COLUMNS} FROM team_invitations WHERE team_id = $1 AND id = $2"
     )))
     .bind(team_id)
     .bind(id)
@@ -434,8 +426,7 @@ pub async fn invitation_by_email(
     email: &str,
 ) -> DbResult<Option<Invitation>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM team_invitations WHERE team_id = $1 AND email = $2",
-        invitation_columns(db)
+        "SELECT {INVITATION_COLUMNS} FROM team_invitations WHERE team_id = $1 AND email = $2"
     )))
     .bind(team_id)
     .bind(email)
@@ -445,8 +436,7 @@ pub async fn invitation_by_email(
 
 pub async fn invitation_by_uuid(db: &Db, uuid: &str) -> DbResult<Option<Invitation>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM team_invitations WHERE uuid = $1",
-        invitation_columns(db)
+        "SELECT {INVITATION_COLUMNS} FROM team_invitations WHERE uuid = $1"
     )))
     .bind(uuid)
     .fetch_optional(db.pool())
@@ -455,8 +445,7 @@ pub async fn invitation_by_uuid(db: &Db, uuid: &str) -> DbResult<Option<Invitati
 
 pub async fn invitations_by_email(db: &Db, email: &str) -> DbResult<Vec<Invitation>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM team_invitations WHERE email = $1",
-        invitation_columns(db)
+        "SELECT {INVITATION_COLUMNS} FROM team_invitations WHERE email = $1"
     )))
     .bind(email)
     .fetch_all(db.pool())
@@ -494,9 +483,6 @@ pub async fn create_invitation(
 
 /// The `access` of a new invitation (`firstOrCreate(..., ['access' => $access])`).
 pub async fn set_invitation_access(db: &Db, uuid: &str, access: Option<&str>) -> DbResult<()> {
-    if !crate::access::has_invitation_access_column(db) {
-        return Ok(());
-    }
     db.ensure_writable()?;
     sqlx::query("UPDATE team_invitations SET access = $2::json WHERE uuid = $1")
         .bind(uuid)
@@ -534,9 +520,7 @@ pub async fn attach_invited_member(db: &Db, invitation: &Invitation, user_id: i6
         .access
         .as_deref()
         .filter(|a| invitation.role == "member" && *a != "null");
-    if let Some(access) = access
-        && crate::access::has_member_access_column(db)
-    {
+    if let Some(access) = access {
         sqlx::query("UPDATE team_user SET access = $3::json WHERE team_id = $1 AND user_id = $2")
             .bind(invitation.team_id)
             .bind(user_id)
@@ -594,7 +578,7 @@ pub async fn is_disposable_invitee(db: &Db, email: &str) -> DbResult<Option<i64>
     .await?)
 }
 
-/// `User::needsInitialInvitationLogin()` (4.7.5): the account never set a password (not verified,
+/// `User::needsInitialInvitationLogin()`: the account never set a password (not verified,
 /// `force_password_reset`) and belongs to no team but its own personal one. The user id, if so.
 pub async fn needs_initial_invitation_login(db: &Db, email: &str) -> DbResult<Option<i64>> {
     Ok(sqlx::query_scalar(
@@ -624,7 +608,7 @@ pub async fn other_team_invitation_dates(
     .await?)
 }
 
-/// `Controller::acceptLink` (4.7.5): `email_verified_at = now()` for an invitee whose invitation
+/// `Controller::acceptLink`: `email_verified_at = now()` for an invitee whose invitation
 /// was emailed and whose address is not verified yet.
 pub async fn verify_email_if_unverified(db: &Db, user_id: i64, now: NaiveDateTime) -> DbResult<()> {
     db.ensure_writable()?;
@@ -827,7 +811,7 @@ pub async fn delete_user(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    // 4.7.5: `static::deleted(fn (User $user) => AuditEvent::anonymizeUser($user))`.
+    // `static::deleted(fn (User $user) => AuditEvent::anonymizeUser($user))`.
     if let Some((name, email)) = &identity {
         crate::audit::anonymize_user(db, user_id, name, email).await?;
     }
@@ -931,7 +915,7 @@ pub async fn delete_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    // 4.7.5: `static::deleted(fn (User $user) => AuditEvent::anonymizeUser($user))`.
+    // `static::deleted(fn (User $user) => AuditEvent::anonymizeUser($user))`.
     if let Some((name, email)) = &identity {
         crate::audit::anonymize_user(db, user_id, name, email).await?;
     }

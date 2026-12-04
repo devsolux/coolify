@@ -1,8 +1,8 @@
 //! A small Laravel-compatible validator for the rules the ported endpoints use.
 //!
 //! Messages are Laravel 12's defaults (`lang/en/validation.php`) unless a
-//! controller passes custom ones; both were confirmed against the 4.5.0
-//! reference (docs/API_COMPATIBILITY.md §4).
+//! controller passes custom ones; both were confirmed against an upstream
+//! reference instance (docs/API_COMPATIBILITY.md §4).
 
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -10,10 +10,10 @@ use serde_json::{Map, Value};
 use crate::input::Input;
 use crate::response::ApiError;
 
-/// The message of `ValidationPatterns::rejectNulByteInEnvironmentVariableValue()` (4.7.7).
+/// The message of `ValidationPatterns::rejectNulByteInEnvironmentVariableValue()`.
 pub(crate) const NUL_IN_VALUE: &str = "The value cannot contain a NUL character.";
 
-/// `ValidationPatterns::rejectNulByteInEnvironmentVariableValue($value)` (4.7.7): a container
+/// `ValidationPatterns::rejectNulByteInEnvironmentVariableValue($value)`: a container
 /// cannot start with a NUL byte in a variable. The `value` errors of the `ValidationException`.
 pub(crate) fn nul_byte_in_env_value(value: Option<&str>) -> Option<Map<String, Value>> {
     if !value.is_some_and(|v| v.contains('\0')) {
@@ -474,7 +474,7 @@ pub mod patterns {
         ]
     }
 
-    /// `ValidationPatterns::nameRules(required: false, nullable: false)` (4.7.5): an optional
+    /// `ValidationPatterns::nameRules(required: false, nullable: false)`: an optional
     /// field that may be left out but not set to null. The API validates resource names like
     /// the UI since 32541a32c.
     pub fn present_name_rules() -> Vec<Rule> {
@@ -596,7 +596,7 @@ mod tests {
 
     #[test]
     fn reproduces_reference_messages() {
-        // All three cases were captured from the 4.5.0 reference.
+        // All three cases were captured from an upstream reference instance.
         let fields = [name(true), description()];
         let allowed = ["name", "description"];
         assert_eq!(

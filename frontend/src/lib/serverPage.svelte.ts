@@ -41,7 +41,7 @@ export async function loadServerContext(uuid: string, active: string, sub?: stri
 }
 
 /**
- * `$showProxyActions` of livewire/server/navbar.blade.php (v4.7.5): the proxy actions show on
+ * `$showProxyActions` of livewire/server/navbar.blade.php: the proxy actions show on
  * `server.proxy` and the `server.proxy.*` pages only.
  */
 export function showProxyActions(uuid: string): boolean {

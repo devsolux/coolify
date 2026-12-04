@@ -1,5 +1,5 @@
-//! Pages of the Coolify v4.7.5 port whose read models changed: the private key editor
-//! (`Security\PrivateKey\Show`: no stored key, the reveal with a password, the "Used by" list).
+//! The private key editor page (`Security\PrivateKey\Show`): no stored key, the reveal with a
+//! password, the "Used by" list.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

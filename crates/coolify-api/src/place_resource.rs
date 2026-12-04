@@ -1,4 +1,4 @@
-//! `ServerPolicy::placeResource` (upstream 4.7.5, 8011d0d6a): whether the actor can place a
+//! `ServerPolicy::placeResource` (8011d0d6a): whether the actor can place a
 //! resource on a server: create, clone, or migrate one there, or add the server to an application.
 //!
 //! The Coolify host needs a team admin, which is an instance admin for the localhost server.

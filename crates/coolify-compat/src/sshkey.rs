@@ -38,8 +38,8 @@ pub enum KeyKind {
     Rsa4096,
 }
 
-/// `generateSSHKey()`: Ed25519 in OpenSSH format, RSA in PKCS#1 PEM. RSA keys get 4096 bits
-/// (v4.7): GitHub rejects new RSA SSH keys smaller than 3072 bits.
+/// `generateSSHKey()`: Ed25519 in OpenSSH format, RSA in PKCS#1 PEM. RSA keys get 4096 bits:
+/// GitHub rejects new RSA SSH keys smaller than 3072 bits.
 pub fn generate(kind: KeyKind) -> Option<String> {
     let mut rng = rand::rngs::SysRng;
     match kind {
@@ -102,7 +102,7 @@ fn key_data(private_key: &str) -> Option<KeyData> {
     }
 }
 
-/// `PrivateKey::validationError($privateKey, $strict)` (v4.7.5): why a private key cannot be
+/// `PrivateKey::validationError($privateKey, $strict)`: why a private key cannot be
 /// used, or `None` when it is valid. Without `strict`, only checks that the key can be loaded.
 ///
 /// phpseclib loads PuTTY and PEM DSA keys and then refuses them in strict mode; this crate does
@@ -226,7 +226,7 @@ mod tests {
         );
     }
 
-    // `PrivateKey::validationError()` at v4.7.5 (upstream tests/Unit/PrivateKeyValidationTest).
+    // `PrivateKey::validationError()` (upstream tests/Unit/PrivateKeyValidationTest).
     #[test]
     fn validation_errors_follow_upstream() {
         let ed = generate(KeyKind::Ed25519).expect("generate");

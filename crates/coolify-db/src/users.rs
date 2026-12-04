@@ -92,7 +92,7 @@ pub struct Membership {
     pub show_boarding: bool,
     pub avatar_path: Option<String>,
     pub updated_at: Option<NaiveDateTime>,
-    /// Raw `team_user.access` (upstream 4.6.0): the member's access grants, `None` for the default.
+    /// Raw `team_user.access`: the member's access grants, `None` for the default.
     pub access: Option<String>,
 }
 
@@ -115,32 +115,12 @@ impl Membership {
 }
 
 pub async fn memberships(db: &Db, user_id: i64) -> DbResult<Vec<Membership>> {
-    let has_flag = db.schema().has_column("teams", "is_two_factor_required");
-    let flag = if has_flag {
-        "t.is_two_factor_required"
-    } else {
-        "false"
-    };
-    let avatar = if db.schema().has_column("teams", "avatar_path") {
-        "t.avatar_path"
-    } else {
-        "NULL::text"
-    };
-    let boarding = if db.schema().has_column("teams", "show_boarding") {
-        "t.show_boarding"
-    } else {
-        "false"
-    };
-    let access = if crate::access::has_member_access_column(db) {
-        "tu.access::text"
-    } else {
-        "NULL::text"
-    };
     #[allow(clippy::type_complexity)]
-    let rows: Vec<(i64, String, String, bool, bool, Option<String>, Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT t.id, t.name, tu.role, {flag}, {boarding}, {avatar}, t.updated_at, {access} FROM team_user tu JOIN teams t ON t.id = tu.team_id \
-         WHERE tu.user_id = $1 ORDER BY tu.id"
-    )))
+    let rows: Vec<(i64, String, String, bool, bool, Option<String>, Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(
+        "SELECT t.id, t.name, tu.role, t.is_two_factor_required, t.show_boarding, t.avatar_path, t.updated_at, tu.access::text \
+         FROM team_user tu JOIN teams t ON t.id = tu.team_id \
+         WHERE tu.user_id = $1 ORDER BY tu.id",
+    )
     .bind(user_id)
     .fetch_all(db.pool())
     .await?;

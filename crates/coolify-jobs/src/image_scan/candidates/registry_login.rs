@@ -1,4 +1,4 @@
-//! `DockerRegistryLogins::registryAuthConfig()` and `singleRegistryConfig()` (upstream v4.7.5):
+//! `DockerRegistryLogins::registryAuthConfig()` and `singleRegistryConfig()`:
 //! the `auths` login of one registry from the Docker config of a server, for the scanner
 //! commands of the version check.
 //!

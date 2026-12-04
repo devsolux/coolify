@@ -1,7 +1,7 @@
 //! `LocalPersistentVolume::replacedComposeHostPath()` (v4.7.9): the host path that a variable of
-//! the Compose file now gives a volume, or `None`. v4.7.6 and older made a short-syntax volume such
-//! as `${DATA}/config:/config` a named volume, also when the resource set DATA. While this storage
-//! entry exists, the parsers keep the volume so that the resource keeps its data
+//! the Compose file now gives a volume, or `None`. Older Coolify releases made a short-syntax
+//! volume such as `${DATA}/config:/config` a named volume, also when the resource set DATA. While
+//! this storage entry exists, the parsers keep the volume so that the resource keeps its data
 //! (`keepSavedComposeNamedVolume()`).
 
 use coolify_compat::yaml::PhpValue;

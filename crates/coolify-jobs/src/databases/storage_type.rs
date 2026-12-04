@@ -1,4 +1,4 @@
-//! `App\Enums\BackupStorageType` and the parts of `S3Storage` that depend on it (Coolify v4.7.0):
+//! `App\Enums\BackupStorageType` and the parts of `S3Storage` that depend on it:
 //! the endpoint URL of an SFTP, FTPS or WebDAV storage, its rclone config, and the transfer of an
 //! S3 endpoint with a path (curl with a presigned URL).
 

@@ -1,9 +1,12 @@
-//! Schema guard and column discovery.
+//! Schema guard.
 //!
 //! The guard compares the upstream `migrations` table with the migrations
 //! this build was generated against (`compat/baseline/supported-migrations.txt`,
-//! produced by `coolify-port inventory`). Column discovery lets queries adapt
-//! to columns added by newer upstream releases without guessing.
+//! produced by `coolify-port inventory`). A database that lacks some of them is from a Coolify
+//! older than the releases this build takes over: it is refused. One with migrations this build
+//! does not know is from a newer Coolify: it is served read-only.
+//!
+//! It also reads the columns of the tables whose queries list every column but some.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,58 +24,9 @@ pub const SUPPORTED_MIGRATIONS_FILE: &str =
 pub const HISTORICAL_MIGRATIONS_FILE: &str =
     include_str!("../../../compat/baseline/historical-migrations.txt");
 
-/// Tables whose columns are discovered at startup. Several got columns in the migrations of v4.6.0 to
-/// v4.7.9: code checks for them, so the database of an older Coolify, which the guard serves
-/// read-only, can still be read.
-const INSPECTED_TABLES: &[&str] = &[
-    "teams",
-    "users",
-    "team_user",
-    "personal_access_tokens",
-    "instance_settings",
-    "projects",
-    "project_settings",
-    "environments",
-    "private_keys",
-    "applications",
-    "team_invitations",
-    "subscriptions",
-    "standalone_sqlites",
-    "server_settings",
-    "scheduled_task_executions",
-    "scheduled_database_backup_executions",
-    "scheduled_volume_backup_executions",
-    // Tables the v4.7.5 migrations add columns to.
-    "application_settings",
-    "application_deployment_queues",
-    "s3_storages",
-    "service_applications",
-    "service_databases",
-    "scheduled_tasks",
-    "github_apps",
-    "email_notification_settings",
-    "discord_notification_settings",
-    "telegram_notification_settings",
-    "slack_notification_settings",
-    "pushover_notification_settings",
-    "webhook_notification_settings",
-    // Tables only the v4.7.9 migrations add columns to.
-    "application_previews",
-    "local_file_volumes",
-];
-
-/// Tables the v4.7.5 migrations create. Their columns are discovered like those of
-/// [`INSPECTED_TABLES`], but the database of a Coolify older than v4.7.5 does not have them:
-/// [`SchemaInfo::has_table`] is false there.
-const NEW_TABLES: &[&str] = &[
-    "image_scan_policies",
-    "image_scan_ignores",
-    "image_sboms",
-    "image_scans",
-    "image_scan_notification_states",
-    "server_host_scans",
-    "stars",
-];
+/// Tables whose columns are read at startup, for queries that select every column but some (the
+/// settings of a server without `patch_check_result`).
+const LISTED_TABLES: &[&str] = &["server_settings"];
 
 fn names(file: &str) -> BTreeSet<String> {
     file.lines()
@@ -97,28 +51,18 @@ pub struct SchemaInfo {
     pub unknown: Vec<String>,
     /// Applied migrations upstream renamed or deleted after they ran: known, not required.
     pub historical: Vec<String>,
-    /// Supported migrations missing from the database (older upstream).
+    /// Schema changes of this build the database lacks: `coolify-rs boot` applies them
+    /// (`bootstrap::MIGRATIONS`). Any other missing migration refuses the database.
     pub missing: Vec<String>,
-    /// Table -> columns in ordinal order.
+    /// Table -> columns in ordinal order, for [`LISTED_TABLES`].
     pub columns: BTreeMap<String, Vec<String>>,
     /// Set when writes must be refused.
     pub read_only_reason: Option<String>,
 }
 
-impl SchemaInfo {
-    pub fn has_column(&self, table: &str, column: &str) -> bool {
-        self.columns
-            .get(table)
-            .is_some_and(|cols| cols.iter().any(|c| c == column))
-    }
-
-    /// Whether one of the tables v4.7.5 created (the image scanning tables, `server_host_scans`,
-    /// `stars`) exists. False for a table that is not inspected.
-    pub fn has_table(&self, table: &str) -> bool {
-        self.columns.contains_key(table)
-    }
-}
-
+/// Reads the `migrations` table and returns the guard's verdict. A database that lacks a supported
+/// migration `boot` does not add is from a Coolify older than the releases this build takes over:
+/// it is refused ([`too_old`]), and coolify-rs changes nothing in it.
 pub async fn inspect(pool: &PgPool, allow_unknown: bool) -> DbResult<SchemaInfo> {
     let applied: Vec<String> = sqlx::query_scalar("SELECT migration FROM migrations")
         .fetch_all(pool)
@@ -130,29 +74,26 @@ pub async fn inspect(pool: &PgPool, allow_unknown: bool) -> DbResult<SchemaInfo>
         &historical_migrations(),
         allow_unknown,
     );
+    let boot: Vec<&str> = crate::bootstrap::MIGRATIONS
+        .iter()
+        .map(|m| m.name)
+        .collect();
+    let (_, too_old_names) = info.split_missing(&boot);
+    if let Some(reason) = too_old(&too_old_names) {
+        return Err(DbError::Schema(reason));
+    }
 
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT table_name::text, column_name::text FROM information_schema.columns \
          WHERE table_schema = current_schema() AND table_name = ANY($1) \
          ORDER BY table_name, ordinal_position",
     )
-    .bind(
-        INSPECTED_TABLES
-            .iter()
-            .chain(NEW_TABLES)
-            .copied()
-            .collect::<Vec<&str>>(),
-    )
+    .bind(LISTED_TABLES)
     .fetch_all(pool)
     .await?;
     let mut columns: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (t, c) in rows {
         columns.entry(t).or_default().push(c);
-    }
-    for t in INSPECTED_TABLES {
-        if !columns.contains_key(*t) {
-            return Err(DbError::Schema(format!("required table `{t}` is missing")));
-        }
     }
     Ok(SchemaInfo { columns, ..info })
 }
@@ -181,6 +122,19 @@ pub fn evaluate(
     }
 }
 
+/// The refusal of a database that lacks `missing`, supported migrations `boot` does not add: it is
+/// from a Coolify older than the releases this build takes over, and Coolify upgrades it, not
+/// coolify-rs. `None` when nothing is missing.
+pub fn too_old(missing: &[String]) -> Option<String> {
+    let oldest = missing.first()?;
+    let takes_over = coolify_domain::version::takes_over();
+    Some(format!(
+        "database is from a Coolify older than {takes_over}: it is missing {} upstream migration(s) \
+         (oldest: {oldest}); upgrade Coolify to {takes_over} first",
+        missing.len(),
+    ))
+}
+
 fn read_only_reason(unknown: &[String], missing: &[String], allow_unknown: bool) -> Option<String> {
     if !unknown.is_empty() && !allow_unknown {
         Some(format!(
@@ -191,11 +145,10 @@ fn read_only_reason(unknown: &[String], missing: &[String], allow_unknown: bool)
         ))
     } else if !missing.is_empty() {
         Some(format!(
-            "database is missing {} upstream migration(s) this build expects (oldest: {}); \
-             upgrade Coolify to {} first",
+            "database is missing {} schema change(s) of this build (oldest: {}); \
+             run `coolify-rs boot` to apply them",
             missing.len(),
             missing.first().map(String::as_str).unwrap_or("?"),
-            coolify_domain::version::takes_over()
         ))
     } else {
         None
@@ -203,6 +156,15 @@ fn read_only_reason(unknown: &[String], missing: &[String], allow_unknown: bool)
 }
 
 impl SchemaInfo {
+    /// [`SchemaInfo::missing`] split into the names in `migrations` (what `boot` applies) and the
+    /// others, which make the database too old for this build.
+    pub fn split_missing(&self, migrations: &[&str]) -> (Vec<String>, Vec<String>) {
+        self.missing
+            .iter()
+            .cloned()
+            .partition(|m| migrations.contains(&m.as_str()))
+    }
+
     /// The guard's verdict once `migrations` (names `coolify-rs boot` runs, `bootstrap::MIGRATIONS`)
     /// have been applied, with the missing ones among them. Read-only: nothing is applied here.
     pub fn after_migrations(
@@ -210,11 +172,7 @@ impl SchemaInfo {
         migrations: &[&str],
         allow_unknown: bool,
     ) -> (Self, Vec<String>) {
-        let (pending, missing): (Vec<String>, Vec<String>) = self
-            .missing
-            .iter()
-            .cloned()
-            .partition(|m| migrations.contains(&m.as_str()));
+        let (pending, missing) = self.split_missing(migrations);
         let info = Self {
             applied: self.applied + pending.len(),
             unknown: self.unknown.clone(),
@@ -260,14 +218,14 @@ mod tests {
             s.contains("2026_10_28_124421_keep_dockerfile_healthcheck_for_existing_applications")
         );
         assert!(s.contains("2026_11_01_142702_add_update_channel_to_instance_settings_table"));
-        // v4.7.5: the first and the last of its twenty-seven, and the two that share a timestamp.
+        // Image scanning: the first and the last of its migrations, and two that share a timestamp.
         assert!(s.contains("2026_10_29_100000_create_image_scanning_tables"));
         assert!(s.contains("2026_10_30_120000_add_git_ssh_known_hosts_to_applications_table"));
         assert!(s.contains("2026_10_30_120000_add_ssh_host_key_to_server_settings_table"));
         assert!(s.contains(
             "2026_11_09_140000_add_image_scanner_time_and_cpu_limits_to_server_settings_table"
         ));
-        // v4.7.9: the one dated before v4.6.0's last migrations, and the last of its eleven.
+        // One dated before migrations of earlier releases, and the newest of the tree.
         assert!(
             s.contains("2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications")
         );
@@ -301,8 +259,8 @@ mod tests {
     fn historical_list_is_disjoint_from_the_tree() {
         let h = historical_migrations();
         assert_eq!(h.len(), 65);
-        // Names a long-lived installation lists beyond the v4.7.9 tree, as a real one upgraded
-        // through v4.6.0 does.
+        // Names a long-lived installation lists beyond the supported tree, as a real one that
+        // was upgraded release by release does.
         for name in [
             "2018_08_08_100000_create_telescope_entries_table",
             "2025_10_10_120000_create_cloud_init_scripts_table",
@@ -334,6 +292,26 @@ mod tests {
         let older = evaluate(&set(&["a"]), &sup, &none, true);
         assert_eq!(older.missing, vec!["b"]);
         assert!(older.read_only_reason.is_some());
+    }
+
+    #[test]
+    fn a_database_missing_what_boot_does_not_add_is_too_old() {
+        let sup = set(&["a", "b", "c"]);
+        let older = evaluate(&set(&["a"]), &sup, &set(&[]), false);
+        // `boot` adds "b" and "c": nothing makes it too old.
+        let (pending, rest) = older.split_missing(&["b", "c"]);
+        assert_eq!(pending, vec!["b", "c"]);
+        assert!(too_old(&rest).is_none());
+        // `boot` adds only "c": "b" refuses the database.
+        let (_, rest) = older.split_missing(&["c"]);
+        assert_eq!(rest, vec!["b"]);
+        let reason = too_old(&rest).unwrap_or_default();
+        assert!(
+            reason.contains("missing 1 upstream migration(s) (oldest: b)")
+                && reason.contains("upgrade Coolify to v4.7.9 or v4.7.10 first"),
+            "{reason}"
+        );
+        assert!(too_old(&[]).is_none());
     }
 
     #[test]

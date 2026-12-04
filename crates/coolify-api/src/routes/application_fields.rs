@@ -1126,7 +1126,7 @@ pub(super) fn proxy_should_run(server: &servers::ServerRow) -> bool {
 
 /// `Application::parseHealthcheckFromDockerfile($dockerfile)`: the columns it saves. Only the
 /// HEALTHCHECK of the stage that is built (`dockerfile_target_build`, else the last stage)
-/// counts, and its options are read like Docker reads them (v4.7).
+/// counts, and its options are read like Docker reads them.
 pub(crate) fn healthcheck_from_dockerfile(a: &ApplicationRow, dockerfile: Option<&str>) -> Columns {
     use coolify_jobs::applications::dockerfile_healthcheck as hc;
     let mut columns: Columns = Vec::new();

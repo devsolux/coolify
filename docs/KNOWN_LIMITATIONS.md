@@ -18,8 +18,8 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   gets the stable release. A custom image tag installs `ghcr.io/devsolux/coolify-rs:<tag>`.
 - **Existing Coolify databases.** Each release names the Coolify releases it takes over: Coolify 4.7.9 and 4.7.10 for
   1.0.0, which have the same schema (see [MIGRATING.md](MIGRATING.md)). coolify-rs does not upgrade an older Coolify
-  database: one from a Coolify release before 4.7.9 is served read-only (writes answer `503`) and left unchanged until
-  Coolify itself is upgraded. A database with migrations newer than the build is read-only too, unless
+  database: it refuses to start on one from a Coolify release before 4.7.9 and leaves it unchanged until Coolify
+  itself is upgraded. A database with migrations newer than the build is served read-only (writes answer `503`), unless
   `COOLIFY_RS_ALLOW_UNKNOWN_SCHEMA=true`. Migration names that upstream later renamed or deleted
   (`compat/baseline/historical-migrations.txt`) are accepted.
 - **Version.** `GET /api/v1/version`, notification footers and server transfer bundles report the Coolify version a
@@ -81,8 +81,8 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **Member access grants on resource pages.** The API checks the grants of members and tokens on every project,
   environment and resource endpoint, and the UI hides what a member cannot see and blocks team-level pages. Resource
   pages of applications and databases follow the grants; the pages of services, environment variables, storages,
-  scheduled tasks, backups, previews and shared variables still need an owner or admin to change anything, as before
-  4.6.0 (a member with write, deploy or delete grants there uses the API instead). Navigation entries for project
+  scheduled tasks, backups, previews and shared variables still need an owner or admin to change anything (a member
+  with write, deploy or delete grants there uses the API instead). Navigation entries for project
   and environment shared variables stay visible to a restricted member.
 - **No real-time connection.** Upstream pushes updates over Laravel Echo; coolify-rs pages poll instead. Proxy status
   toasts, scheduled task results and server transfer progress appear on the next poll (the transfer list every 15
@@ -100,7 +100,7 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **"Configuration changed" warning** on application, database and service pages has no list of the changes.
 - **Remembered list or canvas view** is read in the browser, so a list page shows for an instant before it switches to
   the canvas.
-- **SQLite on the deploy canvas** is offered (v4.6.0) but its create call fails, as upstream: the canvas route group has
+- **SQLite on the deploy canvas** is offered but its create call fails, as upstream: the canvas route group has
   no `databases/sqlite` route.
 - **Table column sorts** that upstream runs on the server (dashboard, server images and resources, tag deployments) run
   in the browser on the loaded rows; the order is the same, the header spinner only shows where the page reloads.
@@ -234,7 +234,7 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **URL safety checks** for webhooks, S3 endpoints and other outbound URLs resolve hostnames with the system resolver,
   not the instance's custom DNS servers.
 - **OIDC** reads the discovery document and the JWKS on every sign-in; upstream caches them for one and six hours.
-- **SFTP, FTPS and WebDAV backup storages** (4.7.0). Upstream reads them with phpseclib, the curl extension and Guzzle
+- **SFTP, FTPS and WebDAV backup storages.** Upstream reads them with phpseclib, the curl extension and Guzzle
   inside PHP. coolify-rs uses the system `ssh` (the `sftp` subsystem, with the saved host key as the only known host),
   the system `curl` for FTPS and reqwest for WebDAV, so error texts of a failed connection differ, FTPS has no separate
   timeout for a server that stops answering during a transfer, and nothing of it was run against a real server yet.
@@ -254,7 +254,7 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 
 These differences are deliberate.
 
-- **SSH host keys** follow upstream v4.7.5: the first key of a server is saved in `server_settings.ssh_host_key`, and
+- **SSH host keys** follow upstream: the first key of a server is saved in `server_settings.ssh_host_key`, and
   a different key is refused (`SSH_HOST_KEY_CHECKING=enforce`), reported (`warn`) or not checked (`off`). The default
   differs: upstream's is `warn`, coolify-rs's is `enforce`, so a changed key is refused until someone accepts it; set
   `SSH_HOST_KEY_CHECKING=warn` in the environment file for upstream's behaviour. Accept a new key on the server's
@@ -267,7 +267,7 @@ These differences are deliberate.
 - **SSH options.** coolify-rs adds `-F /dev/null`, `BatchMode`, `IdentitiesOnly`, no agent and no forwarding, and
   clears the environment, so a hostile server or operator config cannot change behaviour.
 - **Remote output is capped** at 16 MiB for stdout and 1 MiB for stderr.
-- **Client IP.** Upstream v4.5.3's `client_ip()` uses the forwarded address whenever the TCP peer is a private,
+- **Client IP.** Upstream's `client_ip()` uses the forwarded address whenever the TCP peer is a private,
   loopback or link-local address, so anything on the Docker network or host can set it. coolify-rs keeps its trusted-proxy
   model (ADR 0006): it uses the peer address unless `COOLIFY_RS_TRUSTED_PROXIES` is set, and then the rightmost untrusted
   hop, so a private peer is trusted only when listed. The installer and upgrader list the `coolify` Docker network,
@@ -315,15 +315,15 @@ These differences are deliberate.
   data, not PHP's. The 1000-column limit of a commit message in notifications uses its own table of wide characters.
 - **Notification requests** carry `Accept: */*`, and SMTP mail differs in MIME framing (`Message-ID`, encoding choice,
   header folding); senders, recipients, subjects and bodies are the same.
-- **Image scanning state in memory (4.7.0).** The scan locks per server, scan progress, the last scan error, the
+- **Image scanning state in memory.** The scan locks per server, scan progress, the last scan error, the
   image pins of "switch to a fixed version" and the scanner preparation state live in the process, where upstream
   keeps them in Redis: a restart forgets them, and a Coolify instance on the same database does not see the locks.
   coolify-rs has no realtime channel to the browser, so the vulnerability pages poll for progress instead of
   updating on `ImageScanUpdated`. Scanning was not run against a real server for this release.
-- **Notification state in memory (4.7.5).** The counters of the failed API request throttle, the "one notification each
+- **Notification state in memory.** The counters of the failed API request throttle, the "one notification each
   day" mark of a failing API token and the "this stop is expected" marks of the resource-stopped notification live in
   the process, where upstream keeps them in Redis: a restart forgets them. A team SMTP host is resolved with the system
-  resolver only, not with the instance's custom DNS servers. The email pages keep only what the 4.7.5 views use:
+  resolver only, not with the instance's custom DNS servers. The email pages keep only what upstream's views use:
   `toggleSmtp`, `toggleResend`, `submitSmtp` and `submitResend` of the Livewire components have no endpoint.
 - **Uploaded backups** get their `mime_type` from the file signature.
 - **Scheduled tasks.** A manual execute during a run gives one execution, where upstream with one queue worker runs a

@@ -47,8 +47,7 @@ export interface AccessOptions {
   project_options: { value: string; label: string }[];
   levels: AccessLevelInfo[];
   presets: Record<string, AccessRow>;
-  supported: boolean;
-  /** 4.7.5: the root team (`$team->id === 0`). */
+  /** The root team (`$team->id === 0`). */
   is_root_team?: boolean;
 }
 

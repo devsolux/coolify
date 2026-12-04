@@ -51,7 +51,7 @@ async fn validate_connection_with(
     srv: &Srv,
     just_checking_new_key: bool,
 ) -> Result<(bool, String), String> {
-    // v4.7.5: a validation enables a disabled self-hosted server again, but only when the
+    // A validation enables a disabled self-hosted server again, but only when the
     // connection works.
     let re_enabling = srv.info.can_be_re_enabled() && !srv.info.has_placeholder_ip();
     let enabled;
@@ -180,7 +180,7 @@ pub fn prerequisite_commands(os: &str) -> Result<Vec<String>, String> {
 pub fn docker_install_commands(os: &str, swarm: bool) -> Vec<String> {
     let config = base64::engine::general_purpose::STANDARD.encode(DAEMON_CONFIG);
     let install = if os.contains("debian") {
-        // v4.7.5: Docker has no repository for Ubuntu derivatives (Pop!_OS, Linux Mint) and none
+        // Docker has no repository for Ubuntu derivatives (Pop!_OS, Linux Mint) and none
         // for Raspbian Trixie.
         "curl -fsSL https://get.docker.com | sh || (. /etc/os-release && DOCKER_CODENAME=\"${UBUNTU_CODENAME:-$VERSION_CODENAME}\" && case \"$ID:$DOCKER_CODENAME: $ID_LIKE \" in raspbian:trixie:*) DOCKER_REPO=debian ;; *\" ubuntu \"*) DOCKER_REPO=ubuntu ;; *) DOCKER_REPO=$ID ;; esac && install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${DOCKER_REPO}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${DOCKER_REPO} ${DOCKER_CODENAME} stable\" > /etc/apt/sources.list.d/docker.list && apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)"
     } else if os.contains("rhel") {

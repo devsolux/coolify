@@ -49,7 +49,7 @@ fn message(status: StatusCode, v: Value) -> ApiResult {
     Ok(PhpJson(status, v).into_response())
 }
 
-/// `catch (ComposeRejectedException $e)` of `create_service` and `update_by_uuid` (4.7.7).
+/// `catch (ComposeRejectedException $e)` of `create_service` and `update_by_uuid`.
 fn compose_rejected(e: String) -> ApiResult {
     message(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -57,7 +57,7 @@ fn compose_rejected(e: String) -> ApiResult {
     )
 }
 
-/// `canReadResourceSecretsFromApi($service)` (4.7.7): admins with a `read:sensitive` token, and
+/// `canReadResourceSecretsFromApi($service)`: admins with a `read:sensitive` token, and
 /// members whose grants give `read:sensitive` on the service. Its applications, databases,
 /// storages, variables and scheduled tasks follow the service.
 pub(crate) fn can_read_secrets(ctx: &AuthCtx, s: &ServiceRow) -> bool {
@@ -324,7 +324,7 @@ async fn present_service_as(
     if model {
         return Ok(Value::Object(r));
     }
-    // 4.7.5: `destination.server.settings` is loaded for `canReadServerSecretsFromApi()`.
+    // `destination.server.settings` is loaded for `canReadServerSecretsFromApi()`.
     if ctx.can_read_server_sensitive()
         && let Some(mut dest) = svc::destination_record(&state.db, s).await?
     {
@@ -372,7 +372,7 @@ fn add_error(errors: &mut Map<String, Value>, key: &str, msg: String) {
 fn field_errors(input: &Input, fields: &[Field]) -> Result<Map<String, Value>, ApiError> {
     let keys: Vec<String> = input.keys().cloned().collect();
     let allowed: Vec<&str> = keys.iter().map(String::as_str).collect();
-    // `$validationMessages`: `ValidationPatterns::combinedMessages()` (4.7.5) and the `urls` one.
+    // `$validationMessages`: `ValidationPatterns::combinedMessages()` and the `urls` one.
     match validate(
         input,
         fields,
@@ -522,7 +522,7 @@ const CREATE_ALLOWED: &[&str] = &[
 
 fn common_fields() -> Vec<Field> {
     vec![
-        // `nameRules(required: false, nullable: false)`, `descriptionRules()` (4.7.5).
+        // `nameRules(required: false, nullable: false)`, `descriptionRules()`.
         field("name", crate::validation::patterns::present_name_rules()),
         field(
             "description",
@@ -931,7 +931,7 @@ pub async fn create(
         StatusCode::NOT_FOUND,
         "Server not found.",
     ))?;
-    // `$this->authorize('placeResource', $server)` (4.7.5).
+    // `$this->authorize('placeResource', $server)`.
     crate::place_resource::authorize(&state, &ctx, &server).await?;
     let is_build = server
         .settings
@@ -1044,7 +1044,7 @@ pub async fn create(
             let value_encrypted = generated.as_deref().map(|v| {
                 enc.encrypt_serialized(coolify_jobs::databases::env::without_edge_whitespace(v))
             });
-            // 4.7.5: `$service->environment_variables()->updateOrCreate(['key' => $key], [...])`,
+            // `$service->environment_variables()->updateOrCreate(['key' => $key], [...])`,
             // so a key that the template lists twice is one variable with the last value.
             if let Some(existing) =
                 coolify_db::compose::env_first(&state.db, svc::MORPH, id, key, false).await?
@@ -1141,7 +1141,7 @@ pub async fn create(
         .await?
         .ok_or(ApiError::Internal)?;
     // A custom Compose service runs `$service->ensureDockerComposeAccepted()` in the creation
-    // transaction (4.7.7): a `ComposeRejectedException` rolls the creation back and answers 422.
+    // transaction: a `ComposeRejectedException` rolls the creation back and answers 422.
     if service_type_for_log == "docker_compose"
         && let Err(e) = jobs_of(&state)?
             .ensure_docker_compose_accepted(&fresh)
@@ -1160,8 +1160,8 @@ pub async fn create(
         )
         .await?
     {
-        // 4.7.7 `applyNewServiceUrls()`: the rejected urls roll the creation transaction back, so
-        // no part of the service stays (4.7.6 soft deleted it).
+        // `applyNewServiceUrls()`: the rejected urls roll the creation transaction back, so no part
+        // of the service stays.
         svc::force_delete(&state.db, service_id).await?;
         return failure.response();
     }
@@ -1170,7 +1170,7 @@ pub async fn create(
             svc::attach_tag(&state.db, ctx.team_id, service_id, &name, state.now()).await?;
         }
     }
-    // 4.7.5: `ResourceDnsRecords::queueAutomaticRecords($service, [])`.
+    // `ResourceDnsRecords::queueAutomaticRecords($service, [])`.
     crate::routes::dns_records::queue_automatic_records(
         &state,
         crate::routes::dns_records::Kind::Service,
@@ -1205,7 +1205,7 @@ pub(crate) async fn apply_prerequisites(
             "is_stripprefix_enabled",
             &["appwrite", "appwrite-console", "appwrite-realtime"],
         ),
-        // `NEEDS_TO_DISABLE_STRIPPREFIX['rybbit']` (v4.7.5).
+        // `NEEDS_TO_DISABLE_STRIPPREFIX['rybbit']`.
         "rybbit" => ("is_stripprefix_enabled", &["rybbit_backend"]),
         _ => return Ok(()),
     };
@@ -1351,7 +1351,7 @@ pub async fn update(
         .await?
         .ok_or(ApiError::Internal)?;
     // With a changed `docker_compose_raw`, `ensureDockerComposeAccepted()` runs in the same
-    // transaction as the save and the parse (4.7.7): a rejection keeps the old file.
+    // transaction as the save and the parse: a rejection keeps the old file.
     if is_compose_changed
         && let Err(e) = jobs_of(&state)?
             .ensure_docker_compose_accepted(&fresh)
@@ -1457,7 +1457,7 @@ pub(crate) async fn deploy_service(
     uuid: &str,
     name: &str,
 ) -> Result<String, ApiError> {
-    // 4.7.7: `StartService::run($resource, pullLatestImages: true)`.
+    // `StartService::run($resource, pullLatestImages: true)`.
     jobs_of(state)?.spawn_service_start(id, true, false);
     crate::audit::log(
         state,
@@ -1490,7 +1490,7 @@ pub async fn start(
             "Service is already running.",
         ));
     }
-    // 4.7.7: `StartService::dispatch($service, true)`: the latest images first.
+    // `StartService::dispatch($service, true)`: the latest images first.
     jobs_of(&state)?.spawn_service_start(s.id, true, false);
     tracing::info!(target: "audit", event = "api.service.deployed", team_id = ctx.team_id, service_uuid = %s.uuid, "service start queued");
     Ok(ok(json!({"message": "Service starting request queued."})).into_response())
@@ -1616,7 +1616,7 @@ fn env_value(enc: &coolify_compat::Encrypter, r: &Record) -> Option<String> {
     if raw.is_empty() || raw == "0" {
         return None;
     }
-    // The `value` getter: `withoutEdgeWhitespace()` (4.7).
+    // The `value` getter: `withoutEdgeWhitespace()`.
     enc.decrypt_maybe_serialized(raw)
         .ok()
         .map(|v| coolify_jobs::databases::env::without_edge_whitespace(&v).to_owned())
@@ -1721,7 +1721,7 @@ async fn present_env_without(
         "is_coolify".into(),
         Value::Bool(key.starts_with("SERVICE_")),
     );
-    // 4.7.7: `canReadResourceSecretsFromApi($env)`: `viewSensitive` on the service.
+    // `canReadResourceSecretsFromApi($env)`: `viewSensitive` on the service.
     if can_read_secrets(ctx, s) && !shown_once {
         out.insert("value".into(), value.map_or(Value::Null, Value::String));
         out.insert(
@@ -1813,8 +1813,8 @@ async fn env_upsert(
         if input.has("value") || create_defaults {
             let old = env_value(enc, &row);
             if old != plain {
-                // The model's `saving` hook: no value with a NUL byte (4.7.7), and new shared
-                // variable references need read access.
+                // The model's `saving` hook: no value with a NUL byte, and new shared variable
+                // references need read access.
                 crate::validation::reject_nul_byte_in_env_value(plain.as_deref())?;
                 crate::shared_refs::authorize_added(
                     ctx,
@@ -2129,7 +2129,7 @@ pub async fn clone_service(
     let input = validated_json(&headers, &uri, &body)?;
     let fields = [
         field("destination_uuid", vec![Rule::Required, Rule::String]),
-        // `nameRules(required: false)` (4.7.5).
+        // `nameRules(required: false)`.
         field("name", crate::validation::patterns::optional_name_rules()),
         field("clone_volumes", vec![Rule::Boolean]),
     ];
@@ -2175,7 +2175,7 @@ pub async fn clone_service(
     if !hosts {
         return Err(not_found);
     }
-    // `$this->authorize('placeResource', $destination->server)` (4.7.5).
+    // `$this->authorize('placeResource', $destination->server)`.
     if let Some(server) = &server {
         crate::place_resource::authorize(&state, &ctx, server).await?;
     }
@@ -2388,7 +2388,7 @@ fn persistent_array(r: &Record) -> Record {
 }
 
 /// `LocalFileVolume::toArray()` with `content` visible when the token may read it (`secrets`:
-/// `canReadResourceSecretsFromApi($storage->resource)`, 4.7.7).
+/// `canReadResourceSecretsFromApi($storage->resource)`).
 fn file_array(state: &AppState, secrets: bool, r: &Record) -> Record {
     let mut out = r.clone();
     storage_times(&mut out);
@@ -3758,7 +3758,7 @@ pub async fn database_stop(
 
 const ENABLED_TASK: &str = "An enabled scheduled task runs commands in the resource containers, so it needs a token with the deploy permission.";
 
-/// `secrets`: `canReadSensitive($task)` (4.7.7), the secrets of the task's service.
+/// `secrets`: `canReadSensitive($task)`, the secrets of the task's service.
 fn present_task(secrets: bool, r: &Record) -> Value {
     let mut out = r.clone();
     storage_times(&mut out);
@@ -3960,7 +3960,7 @@ pub async fn scheduled_task_executions(
         storage_times(&mut x);
         x.shift_remove("id");
         x.shift_remove("scheduled_task_id");
-        // `RecordsWorkerHost` hides it (Coolify v4.6.0).
+        // `RecordsWorkerHost` hides it.
         x.shift_remove("worker_host");
         if !can_read_secrets(&ctx, &s) {
             x.shift_remove("message");

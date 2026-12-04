@@ -502,7 +502,7 @@ impl Import<'_> {
         if SAFE_STRING_TABLES.contains(&table) {
             for field in ["name", "description"] {
                 if let Some(v) = attrs.get(field) {
-                    // 4.7.5: a null description stays NULL; a null name still becomes "".
+                    // A null description stays NULL; a null name still becomes "".
                     let stripped = match v {
                         Value::Null if field == "description" => Value::Null,
                         Value::Null => json!(""),
@@ -3428,7 +3428,7 @@ fn assert_valid_server_payload(server: &Value) -> R<()> {
 }
 
 /// The checks of `importChecks`, as `{field, label, ok, message}`. A server is its IP and its SSH
-/// port (4.7.5), so servers behind one NAT address with different forwarded ports can coexist.
+/// port, so servers behind one NAT address with different forwarded ports can coexist.
 pub async fn import_checks(
     state: &AppState,
     server_uuid: &str,

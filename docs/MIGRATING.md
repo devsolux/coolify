@@ -18,8 +18,8 @@ Coolify `4.7.9` and `4.7.10`**, which have the same database schema.
 | Older than 4.7.9 | Upgrade Coolify to 4.7.10 first: `curl -fsSL https://cdn.coollabs.io/coolify/install.sh \| sudo bash -s 4.7.10`. Then migrate. |
 | Newer than 4.7.10 | Not yet. Coolify cannot be downgraded, and coolify-rs starts read-only on a database with migrations it does not know. Wait for the coolify-rs release that matches your version. |
 
-On an older Coolify, coolify-rs starts but changes nothing: it serves the database read-only and asks you to upgrade
-Coolify first.
+On an older Coolify, coolify-rs does not start and changes nothing: `check-schema` and the `coolify` container's log
+say to upgrade Coolify first.
 
 To see your version, open Settings in Coolify, or run:
 
@@ -56,7 +56,8 @@ refuses writes and says why in the dashboard and the log, instead of risking you
      ghcr.io/devsolux/coolify-rs:1.0.0 check-schema
    ```
 
-   `"read_only_reason": null` means it can. Anything else says why not; nothing has changed, and Coolify keeps running.
+   `"read_only_reason": null` means it can. Anything else says why not, and so does an error such as `upgrade Coolify
+   to v4.7.9 or v4.7.10 first`; nothing has changed, and Coolify keeps running.
 
 ## Migrate
 
@@ -81,9 +82,9 @@ The switch takes a minute or two. Everyone is signed out.
 ## Check it
 
 1. Open the dashboard at the same address and sign in with your Coolify account. Settings shows version `1.0.0`.
-2. `docker exec coolify coolify-rs check-schema` shows `"read_only_reason": null`. If not, the reason is there (usually
-   a Coolify version other than 4.7.9 or 4.7.10); [go back to Coolify](#going-back-to-coolify) and see the version table
-   above.
+2. `docker exec coolify coolify-rs check-schema` shows `"read_only_reason": null`. If not, or if the container does not
+   stay up, the reason is there or in `docker logs coolify` (usually a Coolify version other than 4.7.9 or 4.7.10);
+   [go back to Coolify](#going-back-to-coolify) and see the version table above.
 3. Open each server and click **Validate**. They should be reachable with their existing keys.
 4. Redeploy one application, and run one database backup, to see a full round trip.
 

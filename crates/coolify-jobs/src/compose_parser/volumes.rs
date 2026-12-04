@@ -344,9 +344,9 @@ pub fn remove_compose_volume_fields_preserving_comments(
     coolify_compat::yaml::dump_with_indent(cleaned, 10, 2)
 }
 
-/// `composeShortVolumeSavedName($volume, $uuid)` (v4.7.9): the name of the Docker volume that
-/// v4.7.6 and older gave a short-syntax volume with a variable, such as `${DATA}/config:/config` or
-/// `${DATA:-name}:/data`. Those versions ignored the values of the resource, so the source was a
+/// `composeShortVolumeSavedName($volume, $uuid)` (v4.7.9): the name of the Docker volume that older
+/// Coolify releases gave a short-syntax volume with a variable, such as `${DATA}/config:/config` or
+/// `${DATA:-name}:/data`. Those releases ignored the values of the resource, so the source was a
 /// volume name. `None` when the source without those values is a host path.
 pub fn compose_short_volume_saved_name(volume: &str, uuid: &str) -> Option<String> {
     if !volume.contains("${") {
@@ -375,10 +375,10 @@ pub fn compose_short_volume_variable_host_path(
 }
 
 /// `keepSavedComposeBindSource($source, $volume, $mainDirectory, $savedStorage, $resource)`
-/// (v4.7.9): before v4.7.6, a short-syntax host path such as `${DATA:-./data}` always used the
-/// default, also when the resource set DATA. A storage that Coolify saved with that path keeps it,
-/// so its data does not move after the upgrade. Returns the host path, the path of the variable
-/// while the saved path is kept (`variable_fs_path`), and the warning to add.
+/// (v4.7.9): in older Coolify releases, a short-syntax host path such as `${DATA:-./data}` always
+/// used the default, also when the resource set DATA. A storage that Coolify saved with that path
+/// keeps it, so its data does not move after the upgrade. Returns the host path, the path of the
+/// variable while the saved path is kept (`variable_fs_path`), and the warning to add.
 pub fn keep_saved_compose_bind_source(
     source: &str,
     volume: Option<&str>,

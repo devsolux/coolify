@@ -114,7 +114,7 @@ fn normalize(mut body: Map<String, Value>, uri: &Uri) -> Input {
     )
 }
 
-/// `TrimStrings::$except` (4.7.5): environment variable values, `value` and `data.*.value`
+/// `TrimStrings::$except`: environment variable values, `value` and `data.*.value`
 /// (dotted request keys, `*` is one segment or more as in `Str::is`).
 fn never_trimmed(path: &str) -> bool {
     if path == "value" {
@@ -214,7 +214,7 @@ mod tests {
     use super::*;
     use axum::http::HeaderValue;
 
-    /// `TrimStrings::$except` (4.7.5): `value` and `data.*.value` stay as they were sent. The
+    /// `TrimStrings::$except`: `value` and `data.*.value` stay as they were sent. The
     /// environment variable model trims a single-line value (`withoutEdgeWhitespace`) when it
     /// saves it; shared variables keep it.
     #[test]

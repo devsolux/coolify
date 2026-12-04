@@ -9,7 +9,7 @@ Verify these claims against the repository before relying on them.
 | Version | `1.0.0` (`Cargo.toml`, `[workspace.package]`) |
 | Implements | Coolify 4.7.10, tag `v4.7.10` @ `f55221789d0f39a1157de2e4728b5538cb916d33` (`coolify_domain::version::COOLIFY_VERSION`) |
 | Takes over | the databases of Coolify 4.7.9 (`v4.7.9` @ `fb4bf6a3671e423e02e93591cd339b80f008d4f3`) and 4.7.10, whose schema and migrations are the same (`TAKES_OVER`) |
-| Schema baseline | `compat/baseline/upstream-4.7.9-*.sql`; `bootstrap::MIGRATIONS` is empty. A database from an older Coolify is served read-only and left unchanged |
+| Schema baseline | `compat/baseline/upstream-4.7.9-*.sql`; `bootstrap::MIGRATIONS` is empty. A database from a Coolify older than 4.7.9 is refused at startup and left unchanged |
 | Upstream analysed up to | `f55221789…`, v4.7.10 (`migration/state.json`: `last_analyzed`; run `run-fb4bf6a36-f55221789`) |
 | Upstream integrated up to | `fb4bf6a3…`, v4.7.9 (`last_integrated`); `coolify-port mark-integrated --run-id run-fb4bf6a36-f55221789` records the 4.7.10 port once it is merged |
 | Toolchain | Rust 1.100.1, MSRV 1.100 (`rust-toolchain.toml`); Node.js 24 or newer for the web UI (`.nvmrc`, `engines`) |

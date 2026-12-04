@@ -2285,7 +2285,7 @@ pub async fn service_parser(run: &mut ServiceRun<'_>) -> Result<ParsedCompose, S
                 if let PhpValue::Str(s) = &value
                     && s.contains("{{")
                 {
-                    // v4.7: `{{server.VAR}}` resolves in the compose parsers too.
+                    // `{{server.VAR}}` resolves in the compose parsers too.
                     value = PhpValue::Str(run.resolve_shared(s, true).await?);
                 }
                 mapped.push((k, value));
@@ -2594,9 +2594,8 @@ pub async fn update_compose(
         .and_then(|s| php::get(s, &name))
         .map(|s| php::data_get_str(s, "image", ""))
         .unwrap_or_default();
-    // v4.7.9: `$updatedImage->isNotEmpty() && $currentImage->value() !== $updatedImage->value()`
-    // (v4.7.6 compared two Stringable objects, so it always dumped the raw file again). An empty
-    // image keeps the image of the Compose file.
+    // v4.7.9: `$updatedImage->isNotEmpty() && $currentImage->value() !== $updatedImage->value()`.
+    // An empty image keeps the image of the Compose file.
     if !updated_image.is_empty() && current_image != updated_image {
         if let Some(PhpValue::Array(svcs)) = compose.get_mut("services")
             && let Some((_, PhpValue::Array(fields))) =

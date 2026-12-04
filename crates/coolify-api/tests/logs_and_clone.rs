@@ -1,4 +1,4 @@
-//! Coolify 4.5.3 against a scripted stand-in for `ssh`: the logs routes read stopped containers,
+//! Logs and clones against a scripted stand-in for `ssh`: the logs routes read stopped containers,
 //! and a database clone with volume data stops a running source only, once, around the copies.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

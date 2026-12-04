@@ -37,7 +37,7 @@
     }
   }
 
-  // 4.7.7: "Not your account?" A magic link can arrive in a browser where someone else is signed in.
+  // "Not your account?" A magic link can arrive in a browser where someone else is signed in.
   async function logout(e: SubmitEvent) {
     e.preventDefault();
     await sessionApi.logout();

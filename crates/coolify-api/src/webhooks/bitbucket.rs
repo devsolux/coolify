@@ -32,7 +32,7 @@ impl From<String> for Failure {
     }
 }
 
-/// A branch that a `repo:push` updates (4.7.7 `bitbucketPushedBranches()`).
+/// A branch that a `repo:push` updates (`bitbucketPushedBranches()`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PushedBranch {
     branch: String,
@@ -40,7 +40,7 @@ struct PushedBranch {
     skip_deploy: bool,
 }
 
-/// `bitbucketPushedBranches($payload)` (4.7.7): the branches that a `repo:push` updates, in the
+/// `bitbucketPushedBranches($payload)`: the branches that a `repo:push` updates, in the
 /// order of the changes. A push of several branches sends one change for each branch. A deleted
 /// branch has no "new" state and is ignored. Bitbucket sends up to 5 commits for each change, so
 /// a larger push is checked for [skip ci] / [skip cd] only on those.
@@ -120,7 +120,7 @@ async fn inner(
     let mut pushed: Vec<PushedBranch> = Vec::new();
     let mut pull_request = None;
     if event == "repo:push" {
-        // 4.7.7: every branch of the push deploys, not only the first one.
+        // Every branch of the push deploys, not only the first one.
         pushed = pushed_branches(&payload)?;
         branch = pushed.first().map(|b| b.branch.clone());
     } else {

@@ -17,7 +17,10 @@
   const WARNING_DELETE = 'The proxy keeps using the certificate until you restart it. If a route still uses the domain, Traefik requests a new certificate after the restart. You can restore the backup below to undo this.';
   const WARNING_RESTORE = 'Until the proxy restarts, it keeps its loaded certificates and can write them back to acme.json. Certificates issued after this backup are removed from acme.json.';
   const RESTART_LABEL = 'Restart the proxy now. Sites on this server are unavailable for a few seconds.';
-  /** `in_use` (v4.7.5): false when no route and no resource on the server uses a domain of the certificate, null when it could not be checked. */
+  /**
+   * `in_use`: false when no route and no resource on the server uses a domain of the
+   * certificate, null when it could not be checked.
+   */
   type Cert = { id: string; resolver: string; main_domain: string; sans: string[]; store: string | null; expires_at: string | null; in_use?: boolean | null };
   type Backup = { name: string; created_at: string; size: number };
   let certs = $state<Cert[]>([]);

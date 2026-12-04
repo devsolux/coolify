@@ -1,9 +1,8 @@
-//! `AccessResolver` (upstream 4.6.0): the access grants of members and API tokens.
+//! `AccessResolver`: the access grants of members and API tokens.
 //!
 //! Members keep their grants on `team_user.access`, tokens on `personal_access_tokens.scopes`
-//! (both JSON, added by `add_access_grants_to_team_members_and_tokens`). Before that migration
-//! neither column exists: every member then has the default grant (team-wide read) and no token
-//! is scoped, which is the behaviour of earlier releases.
+//! (both JSON, added by `add_access_grants_to_team_members_and_tokens`). A member without stored
+//! grants has the default grant (team-wide read), and a token without scopes is not limited.
 //!
 //! `VisibleThroughAccessGrants` hides the projects, environments and resources an actor has no
 //! grant for. Here the actor of a request is a task-local ([`scope`]), set by the request guards;
@@ -36,23 +35,6 @@ pub const RESOURCE_TABLES: [&str; 11] = [
     "standalone_sqlites",
 ];
 
-pub fn has_member_access_column(db: &Db) -> bool {
-    db.schema().has_column("team_user", "access")
-}
-
-pub fn has_token_scopes_column(db: &Db) -> bool {
-    db.schema().has_column("personal_access_tokens", "scopes")
-}
-
-pub fn has_token_paused_column(db: &Db) -> bool {
-    db.schema()
-        .has_column("personal_access_tokens", "paused_at")
-}
-
-pub fn has_invitation_access_column(db: &Db) -> bool {
-    db.schema().has_column("team_invitations", "access")
-}
-
 /// `AccessResolver::defaultMemberGrants`: a member without stored grants reads the whole team.
 pub fn default_member_grants() -> Vec<Grant> {
     vec![Grant::team(vec![AccessLevel::Read])]
@@ -64,14 +46,9 @@ pub async fn membership(
     team_id: TeamId,
     user_id: i64,
 ) -> DbResult<Option<(String, Option<String>)>> {
-    let access = if has_member_access_column(db) {
-        "access::text"
-    } else {
-        "NULL::text"
-    };
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT role, {access} FROM team_user WHERE team_id = $1 AND user_id = $2 LIMIT 1"
-    )))
+    Ok(sqlx::query_as(
+        "SELECT role, access::text FROM team_user WHERE team_id = $1 AND user_id = $2 LIMIT 1",
+    )
     .bind(team_id)
     .bind(user_id)
     .fetch_optional(db.pool())
@@ -291,7 +268,7 @@ pub async fn user_holds(
     Ok(true)
 }
 
-/// `AccessResolver::allowsOnServer` (4.7.5): true when the actor has the level on at least one
+/// `AccessResolver::allowsOnServer`: true when the actor has the level on at least one
 /// resource that runs on the server, as its main destination or as an additional server of an
 /// application. An actor without layers (owner or admin with a team-wide token) is allowed.
 /// The caller has already checked that the server belongs to `team_id`.

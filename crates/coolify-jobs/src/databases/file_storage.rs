@@ -1,4 +1,4 @@
-//! SFTP, FTPS and WebDAV backup storages as Coolify itself reads them (Coolify v4.7.0):
+//! SFTP, FTPS and WebDAV backup storages as Coolify itself reads them:
 //! `S3Storage::filesystem()` for the types that are not S3, with upstream's
 //! `SftpFilesystemAdapter`, `FtpsFilesystemAdapter` and `WebdavFilesystemAdapter`, the connection
 //! test of `S3Storage::testConnection()`, and `deleteBackupsFromFileStorage()`.

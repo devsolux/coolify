@@ -110,8 +110,9 @@ def stage_user():
     check("first user", "user 0 teams 1" in out, out.strip()[-200:])
 
 
-# Names upstream later renamed or deleted. A long-lived Coolify install carries these rows next to the current
-# names (seen on a real 4.6.0 instance), and coolify-rs must still take the database.
+# Names upstream later renamed or deleted. A long-lived Coolify install carries these rows next to
+# the current names (seen on a real instance first installed with an older release), and coolify-rs
+# must still take the database.
 HISTORICAL_MIGRATIONS = [
     "2018_08_08_100000_create_telescope_entries_table",
     "2025_10_10_120000_create_cloud_init_scripts_table",
@@ -121,9 +122,9 @@ HISTORICAL_MIGRATIONS = [
 
 
 def stage_seed():
-    # On 4.6.0 Coolify on this offline VM marks the proxy "starting" after validation but never starts it, so
-    # start it the way the dashboard's Start Proxy button does; 4.7 starts it itself. The migration must then leave it
-    # running.
+    # Coolify starts the proxy itself. Older releases on this offline VM marked it "starting" after
+    # validation but never started it, so a proxy that is not running is started the way the
+    # dashboard's Start Proxy button does. The migration must then leave it running.
     _, running = vm("docker", "ps", "--filter", "name=^coolify-proxy$", "--format", "{{.Names}}")
     if running.strip() == "coolify-proxy":
         out = "already running"

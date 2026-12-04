@@ -1644,7 +1644,7 @@ pub async fn configure_dns_record_job(
 
 /// `worseResult`.
 pub fn worse(current: Option<Deletion>, next: Option<Deletion>) -> Option<Deletion> {
-    // v4.6.0: any result is worse than none, so a kept record is still reported.
+    // Any result is worse than none, so a kept record is still reported.
     let rank = |r: Option<Deletion>| match r {
         Some(Deletion::Failed) => 4,
         Some(Deletion::Busy) => 3,
@@ -2192,7 +2192,7 @@ mod tests {
         assert!(!is_coolify_record(true, "other", Some(&comment)));
     }
 
-    /// `worseResult()` of v4.6.0: a kept or deleted record beats no result.
+    /// `worseResult()`: a kept or deleted record beats no result.
     #[test]
     fn worse_result_ranks_any_result_above_none() {
         assert_eq!(

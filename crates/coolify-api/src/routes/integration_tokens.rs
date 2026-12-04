@@ -1,5 +1,5 @@
-//! `IntegrationTokensController` (v4.6.0: list, show, create, update, delete and the Cloudflare zone
-//! sync) and `IntegrationTokenValidator`.
+//! `IntegrationTokensController` (list, show, create, update, delete and the Cloudflare zone sync)
+//! and `IntegrationTokenValidator`.
 
 use axum::Extension;
 use axum::body::Bytes;

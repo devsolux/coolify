@@ -1,6 +1,6 @@
-//! Backup storage types of the S3 storages API (Coolify v4.7.0): SFTP, FTPS, and WebDAV storages
-//! next to S3. The cases follow upstream's `tests/Feature` for `S3StoragesController`; the hosts
-//! are public IP addresses, so no test resolves a name or opens a connection.
+//! Backup storage types of the S3 storages API: SFTP, FTPS, and WebDAV storages next to S3. The
+//! cases follow upstream's `tests/Feature` for `S3StoragesController`; the hosts are public IP
+//! addresses, so no test resolves a name or opens a connection.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

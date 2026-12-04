@@ -125,7 +125,7 @@ pub async fn fallback(State(state): State<AppState>, mut req: Request) -> Respon
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         return (StatusCode::METHOD_NOT_ALLOWED, "").into_response();
     }
-    // 4.7.7 `SwitchToResourceTeam`: a direct link to a record of another team of the user.
+    // `SwitchToResourceTeam`: a direct link to a record of another team of the user.
     if *req.method() == Method::GET {
         crate::resource_team::switch_for_page(&state, req.headers(), &path).await;
     }
@@ -174,9 +174,9 @@ pub async fn fallback(State(state): State<AppState>, mut req: Request) -> Respon
     res
 }
 
-/// Hashed assets can be cached forever; the HTML shell must not be. `PreventHtmlTransform`
-/// (4.7.7): HTML also gets `no-transform` (RFC 9111), so a proxy that rewrites script tags, such
-/// as Cloudflare Rocket Loader, leaves the page alone.
+/// Hashed assets can be cached forever; the HTML shell must not be. `PreventHtmlTransform`: HTML
+/// also gets `no-transform` (RFC 9111), so a proxy that rewrites script tags, such as Cloudflare
+/// Rocket Loader, leaves the page alone.
 fn cache_control(path: &str, html: bool) -> &'static str {
     if path.starts_with("/assets/") {
         "public, max-age=31536000, immutable"

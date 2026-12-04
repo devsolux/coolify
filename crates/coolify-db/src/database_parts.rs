@@ -29,12 +29,12 @@ pub static S3_STORAGE: ModelSpec = ModelSpec {
         "updated_at",
         "is_usable",
         "unusable_email_sent",
-        // v4.5.3 (`2026_10_27_142752_add_use_path_style_endpoint_to_s3_storages_table`).
+        // `2026_10_27_142752_add_use_path_style_endpoint_to_s3_storages_table`.
         "use_path_style_endpoint",
-        // v4.7.0 (`add_type_to_s3_storages_table`, `add_sftp_host_key_to_s3_storages_table`,
-        // `add_skip_tls_verification_to_s3_storages_table`): the protocol (s3, sftp, ftps,
-        // webdav), the private key of an SFTP login, the pinned SFTP host key (a public key),
-        // and the TLS certificate check of an S3 endpoint.
+        // `add_type_to_s3_storages_table`, `add_sftp_host_key_to_s3_storages_table`,
+        // `add_skip_tls_verification_to_s3_storages_table`: the protocol (s3, sftp, ftps, webdav),
+        // the private key of an SFTP login, the pinned SFTP host key (a public key), and the TLS
+        // certificate check of an S3 endpoint.
         "type",
         "private_key_id",
         "sftp_host_key",
@@ -97,7 +97,7 @@ pub static BACKUP_EXECUTION: ModelSpec = ModelSpec {
         "s3_uploaded",
         "worker_host",
     ],
-    // `RecordsWorkerHost` (Coolify v4.6.0).
+    // `RecordsWorkerHost`.
     hidden: &["worker_host"],
     timestamps: &["created_at", "updated_at", "finished_at"],
     datetimes: &["created_at", "updated_at", "finished_at"],
@@ -553,20 +553,18 @@ pub struct NewS3Storage<'a> {
     pub name: &'a str,
     pub description: Option<&'a str>,
     pub endpoint: Option<&'a str>,
-    /// `type` (v4.7.0): `s3`, `sftp`, `ftps` or `webdav`.
+    /// `type`: `s3`, `sftp`, `ftps` or `webdav`.
     pub kind: &'a str,
     /// Storages that are not S3 have no bucket.
     pub bucket: Option<&'a str>,
     pub region: &'a str,
     pub key_encrypted: &'a str,
     pub secret_encrypted: &'a str,
-    /// `use_path_style_endpoint` (v4.5.3).
     pub use_path_style_endpoint: bool,
-    /// `skip_tls_verification` (v4.7.0).
     pub skip_tls_verification: bool,
-    /// The private key that an SFTP storage logs in with (v4.7.0).
+    /// The private key that an SFTP storage logs in with.
     pub private_key_id: Option<i64>,
-    /// The SFTP host key that the connection test of an unsaved storage recorded (v4.7.0).
+    /// The SFTP host key that the connection test of an unsaved storage recorded.
     pub sftp_host_key: Option<&'a str>,
     pub is_usable: bool,
 }
@@ -909,23 +907,18 @@ pub async fn create_execution(
     now: NaiveDateTime,
 ) -> DbResult<i64> {
     db.ensure_writable()?;
-    let (column, value, host) =
-        crate::worker_host::insert_parts(db.schema(), "scheduled_database_backup_executions", 8);
-    let sql = format!(
-        "INSERT INTO scheduled_database_backup_executions (uuid, scheduled_database_backup_id, database_name, filename, status, message, local_storage_deleted, created_at, updated_at{column}) \
-         VALUES ($1, $2, $3, $4, COALESCE($5, 'running'), $6, false, $7, $7{value}) RETURNING id"
-    );
-    let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+    let query = sqlx::query_scalar(
+        "INSERT INTO scheduled_database_backup_executions (uuid, scheduled_database_backup_id, database_name, filename, status, message, local_storage_deleted, created_at, updated_at, worker_host) \
+         VALUES ($1, $2, $3, $4, COALESCE($5, 'running'), $6, false, $7, $7, $8) RETURNING id",
+    )
         .bind(uuid)
         .bind(backup_id)
         .bind(database_name)
         .bind(filename)
         .bind(status)
         .bind(message)
-        .bind(now);
-    if let Some(host) = host {
-        query = query.bind(host);
-    }
+        .bind(now)
+        .bind(crate::worker_host::worker_host());
     let id: i64 = query.fetch_one(db.pool()).await?;
     sqlx::query("UPDATE scheduled_database_backups SET last_execution_at = $1, updated_at = $1 WHERE id = $2")
         .bind(now)
@@ -1391,7 +1384,7 @@ pub async fn replicate_variables(
     .fetch_all(db.pool())
     .await?;
     for (id, key, is_preview) in rows {
-        // `EnvironmentVariable::performInsert()` (v4.7): a second row of the key is refused.
+        // `EnvironmentVariable::performInsert()`: a second row of the key is refused.
         let mut tx = db.pool().begin().await?;
         crate::environment_variables::refuse_duplicate_key(&mut tx, morph, to, is_preview, &key)
             .await?;
@@ -1617,7 +1610,7 @@ pub async fn create_variable(
     now: NaiveDateTime,
 ) -> DbResult<Record> {
     db.ensure_writable()?;
-    // `EnvironmentVariable::performInsert()` (v4.7): inserts of one key wait for each other, and a
+    // `EnvironmentVariable::performInsert()`: inserts of one key wait for each other, and a
     // second row is refused like a unique index refuses it.
     let mut tx = db.pool().begin().await?;
     crate::environment_variables::refuse_duplicate_key(&mut tx, morph, id, false, key).await?;

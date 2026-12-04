@@ -28,7 +28,7 @@
   let schedules = $state<BackupSchedule[]>([]);
   let teamId = $state<number | null>(null);
   let canManage = $state(false);
-  // The import form opens in a dialog on the backups page (v4.7.0).
+  // The import form opens in a dialog on the backups page.
   let importing = $state(false);
   let loaded = $state(false);
   let search = $state('');

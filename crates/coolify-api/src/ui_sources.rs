@@ -379,7 +379,7 @@ async fn applications_of(
 // source.all
 // ---------------------------------------------------------------------------
 
-/// `GithubApp::accountName()` (4.7.7): the account that installed the App, or the organization
+/// `GithubApp::accountName()`: the account that installed the App, or the organization
 /// that owns it when the installation account is not known yet.
 pub(crate) fn github_account_name(row: &Record) -> Option<String> {
     str_of(row, "installation_account")
@@ -402,7 +402,7 @@ pub async fn index(State(state): State<AppState>, Extension(ctx): Extension<Auth
         .map_err(db_err)?;
         for t in rows {
             let r = coolify_db::records::parse_row(&t).map_err(|_| ApiError::Internal)?;
-            // 4.7.7: a GitHub App shows `accountName()`, the account of its installation.
+            // A GitHub App shows `accountName()`, the account of its installation.
             let organization = match p {
                 Provider::Github => github_account_name(&r).map_or(Value::Null, Value::String),
                 _ => r
@@ -1701,7 +1701,7 @@ pub async fn github_redirect(
         );
     };
     let team = row.get("team_id").and_then(Value::as_i64).unwrap_or(-1);
-    // 4.7.7 `syncGithubAppOwner()`: the account GitHub registered the App on.
+    // `syncGithubAppOwner()`: the account GitHub registered the App on.
     let owner = coolify_jobs::github::synced_owner(
         str_of(&row, "organization"),
         data.get("owner").unwrap_or(&Value::Null),
@@ -1769,7 +1769,7 @@ pub async fn github_redirect(
     }
 }
 
-/// `sourceForGithubInstallation()` (4.7.7): one GitHub App can be installed on several accounts.
+/// `sourceForGithubInstallation()`: one GitHub App can be installed on several accounts.
 /// Each installation is its own source, so an installation on another account must not replace
 /// the installation that applications already use. The uuid of the source that gets the
 /// installation, and whether it is another source than the one being set up.

@@ -1,4 +1,4 @@
-//! What `Livewire\Server\Delete` adds at v4.7.5: the resources a delete removes, the applications
+//! What `Livewire\Server\Delete` adds: the resources a delete removes, the applications
 //! it only detaches, and the option to remove the SSH key from the server; v4.7.9 adds the option
 //! to also remove the containers, volumes and files of the resources from the server.
 

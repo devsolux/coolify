@@ -134,7 +134,7 @@ pub async fn update(
     validate(
         &input,
         &[
-            // `nameRules(required: false, nullable: false)`, `descriptionRules()` (4.7.5).
+            // `nameRules(required: false, nullable: false)`, `descriptionRules()`.
             Field {
                 name: "name",
                 rules: crate::validation::patterns::present_name_rules(),
@@ -832,7 +832,7 @@ pub async fn clone_database(
                 name: "destination_uuid",
                 rules: vec![Rule::Required, Rule::String],
             },
-            // `nameRules(required: false)` (4.7.5).
+            // `nameRules(required: false)`.
             Field {
                 name: "name",
                 rules: crate::validation::patterns::optional_name_rules(),
@@ -880,7 +880,7 @@ pub async fn clone_database(
     {
         return Err(not_found);
     }
-    // `$this->authorize('placeResource', $destination->server)` (4.7.5).
+    // `$this->authorize('placeResource', $destination->server)`.
     crate::place_resource::authorize(&state, &ctx, &server).await?;
     let new_uuid = new_public_id();
     let name = match input.str("name").filter(|n| !n.trim().is_empty()) {
@@ -1469,7 +1469,7 @@ pub(crate) async fn show_database_import(
     let terminal = status
         .as_str()
         .is_some_and(|s| ["finished", "error", "killed", "cancelled", "closed"].contains(&s));
-    // 4.7.7: `canReadResourceSecretsFromApi($resource) && can('update', $resource)`.
+    // `canReadResourceSecretsFromApi($resource) && can('update', $resource)`.
     let output = if ctx.can_read_db_secrets(&d) && ctx.can_db(AccessLevel::Write, &d) {
         Value::String(decode_output(&description))
     } else {
