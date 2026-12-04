@@ -90,9 +90,9 @@ Ranges in the manifests, exact versions in the lockfiles. `scripts/dep-ranges.py
 ## Toolchains, images and actions
 
 - **Rust.** Set `channel` in `rust-toolchain.toml`, then find every other mention of the old version:
-  `grep -rn '<old>' --exclude-dir={target,node_modules,.git} .` (the `rust:` image in `Dockerfile`, the
-  `toolchain:` inputs in `.github/workflows/registry.yml`, AGENTS.md, the refactoring agent,
-  `docs/PROJECT_STATE.md`). Raise `rust-version` (the MSRV) only when the code needs it; it decides what the
+  `grep -rn '<old>' --exclude-dir={target,node_modules,.git} .` (the `rust:` image in `Dockerfile`,
+  AGENTS.md, the refactoring agent, `docs/PROJECT_STATE.md`). The workflows read `rust-toolchain.toml`
+  (`rustup toolchain install`), so they need no change. Raise `rust-version` (the MSRV) only when the code needs it; it decides what the
   resolver may pick. `make toolchain` checks the result. Commit `f342fe5` is a worked example.
 - **Node.js.** `.nvmrc` and the `node:` image in `Dockerfile` move together; raise `engines` only when the
   minimum changes.

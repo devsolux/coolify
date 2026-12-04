@@ -1,0 +1,6 @@
+# actionlint (make lint-workflows). These are GitHub-hosted runner labels, Ubuntu 26.04 (ubuntu-latest since
+# 2026), that actionlint 1.7.12 does not know yet. Remove them once actionlint lists them itself.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm

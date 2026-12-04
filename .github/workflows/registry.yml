@@ -6,7 +6,8 @@ name: registry
 #
 # `review` checks every change against the registry as last published and rebuilds every new version. It runs the
 # publishers' build commands, so it has no secret and cannot write. `publish` signs with the key of the
-# `registry-signing` environment; it builds its own coolify-rs instead of taking one from `review`.
+# `registry-signing` environment; it builds its own coolify-rs instead of taking one from `review`. Both install the
+# Rust toolchain rust-toolchain.toml pins, with the rustup of the runner image.
 on:
   workflow_dispatch:
 
@@ -26,20 +27,19 @@ env:
 
 jobs:
   review:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Refuse other refs
         if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::publish the registry from main: gh workflow run registry.yml --ref main"
           exit 1
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
-        with:
-          toolchain: "1.100.1"
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build coolify-rs
         run: cargo build --locked --release -p coolify-rs
@@ -63,18 +63,17 @@ jobs:
 
   publish:
     needs: review
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: registry-signing
     permissions:
       contents: write
     steps:
       # The write token stays out of .git/config while the build runs; only the push step below gets it.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
-        with:
-          toolchain: "1.100.1"
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build coolify-rs
         run: cargo build --locked --release -p coolify-rs
