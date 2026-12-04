@@ -35,3 +35,40 @@ fn a_large_stream_does_not_stall() {
     assert!(made.ok());
     assert_eq!(taken.stdout.trim(), "8000000");
 }
+
+#[test]
+fn a_line_longer_than_the_cap_streams_without_being_held_whole() {
+    use coolify_dbhost_agent::host::MAX_LINE;
+    // One line twice the cap: it reaches the consumer whole, while the filter never sees more than the cap.
+    let size = (2 * MAX_LINE + 5).to_string();
+    let mut longest = 0;
+    let (made, taken) = System
+        .stream(
+            ("head", &["-c", &size, "/dev/zero"]),
+            &mut |line, out| {
+                longest = longest.max(line.len());
+                out.extend_from_slice(line);
+            },
+            Some(("wc", &["-c"])),
+        )
+        .unwrap();
+    assert!(made.ok());
+    assert_eq!(taken.stdout.trim(), size);
+    assert_eq!(longest, MAX_LINE + 1);
+
+    // A long line the filter drops goes whole, and the line after it is judged on its own.
+    let script = format!("head -c {} /dev/zero; printf '\\nkeep\\n'", MAX_LINE + 1000);
+    let (made, taken) = System
+        .stream(
+            ("sh", &["-c", &script]),
+            &mut |line, out| {
+                if !line.starts_with(b"\0") {
+                    out.extend_from_slice(line);
+                }
+            },
+            Some(("cat", &[])),
+        )
+        .unwrap();
+    assert!(made.ok());
+    assert_eq!(taken.stdout, "keep\n");
+}
