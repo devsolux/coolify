@@ -1,5 +1,5 @@
-//! Module 00 on the server: gathers the facts `check_os`, `check_resources` and `check_commands` read, and
-//! writes the findings of [`coolify_dbhost::preflight::evaluate`].
+//! The platform part of the server check, on the server: gathers the facts about the operating system, the resources
+//! and the commands, and writes the findings of [`coolify_dbhost::preflight::evaluate`].
 
 use std::io;
 
@@ -14,7 +14,7 @@ use crate::log::Sink;
 
 pub const COMPONENT: &str = "preflight";
 
-/// The facts, read as the deployer reads them. A value that cannot be read stays empty or 0, and the check
+/// The facts of the server. A value that cannot be read stays empty or 0, and the check
 /// that needs it fails or warns.
 pub fn facts(host: &dyn Host) -> Facts {
     let os = host.read_file("/etc/os-release").unwrap_or_default();
@@ -31,7 +31,7 @@ pub fn facts(host: &dyn Host) -> Facts {
             .read_file("/proc/1/comm")
             .map(|s| s.trim().to_owned())
             .unwrap_or_default(),
-        // Prints "none" and exits 1 on bare metal; the deployer keeps whatever it printed.
+        // Prints "none" and exits 1 on bare metal; whatever it printed is kept.
         virt: first("systemd-detect-virt", &[]),
         ram_mb: host
             .read_file("/proc/meminfo")

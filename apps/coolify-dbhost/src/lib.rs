@@ -1,6 +1,6 @@
 //! The agent coolify-rs installs on a database host (ADR 0016, section 4).
 //!
-//! It holds database-deployer's logic, ported to Rust. coolify-rs reaches it only through `rpc`, with the
+//! It sets up and runs the host. coolify-rs reaches it only through `rpc`, with the
 //! request in a heredoc; writes run as jobs under systemd, so they survive coolify-rs and the connection.
 //! Every external tool is called with an argument array, never through a shell.
 

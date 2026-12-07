@@ -1,5 +1,4 @@
-//! Restores, exports and imports (database-deployer's `bin/db-restore.sh` and the export and import of
-//! `bin/db-project.sh`): what a restore may ask for, the confirmation it needs, the filters a dump passes through, the
+//! Restores, exports and imports: what a restore may ask for, the confirmation it needs, the filters a dump passes through, the
 //! roles a PostgreSQL backup may bring back, and the names of export files. The agent runs them on the host and
 //! coolify-rs checks a request with them before it sends it.
 
@@ -17,8 +16,7 @@ use crate::backup::{
 };
 use crate::config::valid_project_name;
 
-/// Where `database_export` writes its files, root only (`DD_EXPORTS`). The maintenance window removes them after
-/// [`EXPORT_DAYS`].
+/// Where `database_export` writes its files, root only. The maintenance window removes them after [`EXPORT_DAYS`].
 pub const EXPORTS_DIR: &str = "/var/lib/coolify-dbhost/exports";
 
 /// Where coolify-rs puts an uploaded dump for `database_import`, root only. The import removes it, however it ends.
@@ -227,9 +225,9 @@ impl Spec {
         }
     }
 
-    /// The request's arguments, with the preconditions `db-restore` itself has: MySQL to a point in time needs one
-    /// database; `as` is for one database, with a name of its own; Redis has no point in time; `with_accounts` goes
-    /// with the whole MySQL server only. A request from coolify-rs also passes [`Spec::check_request`].
+    /// The request's arguments, with the preconditions every restore has: MySQL to a point in time needs one database;
+    /// `as` is for one database, with a name of its own; Redis has no point in time; `with_accounts` goes with the
+    /// whole MySQL server only. A request from coolify-rs also passes [`Spec::check_request`].
     pub fn from_args(args: &Map<String, Value>, now: DateTime<Utc>) -> Result<Self, Refusal> {
         let item =
             opt_str(args, "item")?.ok_or_else(|| refuse("item", "Choose what to restore."))?;
@@ -275,8 +273,7 @@ impl Spec {
         Ok(spec)
     }
 
-    /// The rules a restore that coolify-rs asks for has on top of [`Spec::check`], as database-deployer's
-    /// `console-runner.py` has them (ADR 0016, section 6.2): a backup is named with the place it is stored; without a
+    /// The rules a restore that coolify-rs asks for has on top of [`Spec::check`] (ADR 0016, section 6.2): a backup is named with the place it is stored; without a
     /// backup, a point in time chooses the repository itself; and one of the two is chosen. The command line has none
     /// of them: it takes the newest backup, from wherever it is.
     pub fn check_request(&self) -> Result<(), Refusal> {
@@ -460,8 +457,8 @@ impl Undo {
     }
 }
 
-/// `select_run`: the backup of a restore within one repository's runs. A point in time without a run starts from the
-/// newest complete regular backup before it; no run is the newest (`latest_run`); a named run must exist.
+/// The backup of a restore within one repository's runs. A point in time without a run starts from the newest complete
+/// regular backup before it; no run is the newest (`latest_run`); a named run must exist.
 pub fn select_run(runs: &[Run], selected: Option<&str>, until: Option<i64>) -> Option<String> {
     match (selected, until) {
         (Some(run), _) => runs.iter().find(|r| r.run == run).map(|r| r.run.clone()),
@@ -666,7 +663,7 @@ pub fn review(spec: &Spec, exists: bool, bytes: Option<u64>) -> Review {
 // -------------------------------------------------------------------------------------------------------------------
 // MySQL dumps, line by line
 
-/// A line without its line break, as awk sees `$0`.
+/// A line without its line break.
 fn bare(line: &[u8]) -> &[u8] {
     line.strip_suffix(b"\n").unwrap_or(line)
 }
@@ -684,9 +681,9 @@ fn section_name(l: &[u8]) -> Option<&[u8]> {
     }
 }
 
-/// `check_full`: the names of the dump's sections, and its last line. The dump is complete, and its sections are
-/// exactly the databases of the manifest in order (twice when it has views), or the restore is refused: a header that
-/// somebody put inside a stored procedure would otherwise count as a real one.
+/// The names of a full dump's sections, and its last line. The dump is complete, and its sections are exactly the
+/// databases of the manifest in order (twice when it has views), or the restore is refused: a header that somebody put
+/// inside a stored procedure would otherwise count as a real one.
 #[derive(Debug, Default)]
 pub struct Sections {
     names: Vec<Vec<u8>>,
@@ -770,8 +767,8 @@ fn shown(name: &[u8]) -> String {
         .collect()
 }
 
-/// `extract_section DATABASE`: the session settings and one database's sections of a full dump, without the DROP
-/// DATABASE, CREATE DATABASE and USE at their top, so they load into any database.
+/// One database of a full dump: the session settings and its sections, without the DROP DATABASE, CREATE DATABASE and
+/// USE at their top, so they load into any database.
 #[derive(Debug)]
 pub struct SectionFilter {
     header: Vec<u8>,
@@ -854,14 +851,14 @@ static DEFINER: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
     .unwrap_or_else(|_| unreachable!())
 });
 
-/// `import_filter`: a dump from a file loads into the database it is imported into, as the project's own account.
-/// The statements that name its own database go, and so does the GTID set of a server with GTIDs, which no project
-/// may set, with mysqldump's switch of `SQL_LOG_BIN` around it: the import is written to the binary log like any
-/// change of the project. mysqldump also switches the collation of the source database around routines, triggers and
-/// events; those lines go as well. The `DEFINER` of a routine, view, trigger or event becomes `CURRENT_USER`, the
-/// project's account, as a dump from another server names accounts of that server. None of this is the protection:
-/// the importing account holds no right to name another definer, to replay a binary log, or to reach the databases
-/// of another project, and the server refuses anything that tries.
+/// The filter of an import: a dump from a file loads into the database it is imported into, as the project's own
+/// account. The statements that name its own database go, and so does the GTID set of a server with GTIDs, which no
+/// project may set, with mysqldump's switch of `SQL_LOG_BIN` around it: the import is written to the binary log like
+/// any change of the project. mysqldump also switches the collation of the source database around routines, triggers
+/// and events; those lines go as well. The `DEFINER` of a routine, view, trigger or event becomes `CURRENT_USER`, the
+/// project's account, as a dump from another server names accounts of that server. None of this is the protection: the
+/// importing account holds no right to name another definer, to replay a binary log, or to reach the databases of
+/// another project, and the server refuses anything that tries.
 #[derive(Debug, Default)]
 pub struct ImportFilter {
     gtid: bool,
@@ -919,7 +916,7 @@ static BINLOG: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
         .unwrap_or_else(|_| unreachable!())
 });
 
-/// `binlog_position`: the first `SOURCE_LOG_FILE` and `SOURCE_LOG_POS` of a dump's header.
+/// The first `SOURCE_LOG_FILE` and `SOURCE_LOG_POS` of a dump's header.
 #[derive(Debug, Default)]
 pub struct BinlogPosition(Option<(String, u64)>);
 
@@ -1241,11 +1238,11 @@ fn pg_role_setting(t: &[Tok]) -> Option<String> {
     Some(format!("SET {name} TO {}", values.join(", ")))
 }
 
-/// What `pg_restore_globals` does with a `pg_dumpall --globals-only`: the roles of the backup that do not exist any
-/// more are created, with their attributes, settings and memberships. Existing roles, `postgres` and `pg_*` are never
-/// touched; a role the dump gives SUPERUSER, REPLICATION, BYPASSRLS or an attribute the plan does not know is refused,
-/// because no project can create one. The statements are written again from what the plan read, never copied from the
-/// dump, and a dump the plan cannot read creates nothing.
+/// What a restore does with a `pg_dumpall --globals-only`: the roles of the backup that do not exist any more are
+/// created, with their attributes, settings and memberships. Existing roles, `postgres` and `pg_*` are never touched; a
+/// role the dump gives SUPERUSER, REPLICATION, BYPASSRLS or an attribute the plan does not know is refused, because no
+/// project can create one. The statements are written again from what the plan read, never copied from the dump, and a
+/// dump the plan cannot read creates nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct GlobalsPlan {
     pub created: Vec<String>,
@@ -1411,7 +1408,7 @@ impl GlobalsPlan {
 // -------------------------------------------------------------------------------------------------------------------
 // Export files
 
-/// `db-project export`: `DATABASE-ENGINE-STAMP.sql.gz` for MySQL, `.pgdump` for PostgreSQL.
+/// The name of an export: `DATABASE-ENGINE-STAMP.sql.gz` for MySQL, `.pgdump` for PostgreSQL.
 pub fn export_file(database: &str, engine: &str, now: DateTime<Utc>) -> String {
     let ext = if engine == "mysql" {
         "sql.gz"
@@ -1571,7 +1568,7 @@ mod tests {
 
     #[test]
     fn the_preconditions_of_the_protocol_hold() {
-        // A run without from is looked for in every repository, S3 first when it is the primary (db-restore --run).
+        // A run without from is looked for in every repository, S3 first when it is the primary (restore --run).
         assert!(spec(json!({"item": "redis/shop", "run": "20261202T020000Z"})).is_ok());
         assert!(
             spec(json!({"item": "redis/shop", "run": "20261202T020000Z", "from": "server"}))
@@ -2003,7 +2000,7 @@ GRANT alpha TO alpha_reader GRANTED BY ghost;
         assert!(plan.sql.contains("CREATE ROLE \"we\"\"ird\";"));
         assert!(!plan.sql.contains("CREATE ROLE alpha;"));
         assert!(!plan.sql.contains("CREATE ROLE evil") && !plan.sql.contains("ALTER ROLE evil"));
-        // A membership of a new role is kept, as the deployer keeps it; one of a missing role fails on its own.
+        // A membership of a new role is kept; one of a missing role fails on its own.
         assert!(plan.sql.contains("GRANT evil TO alpha_reader"));
         assert!(plan.sql.contains("SET search_path TO app"));
         assert!(!plan.sql.contains("preload_libraries"));

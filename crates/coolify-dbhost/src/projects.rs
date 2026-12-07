@@ -1,4 +1,4 @@
-//! Projects: database-deployer's registry and its rules (`lib/mysql.sh`, `bin/db-project.sh`), without I/O.
+//! Projects: the registry and its rules, without I/O.
 //!
 //! A project is a name with at most one database per engine. On MySQL it is the directory
 //! `/data/managed-mysql/projects/NAME`:
@@ -30,11 +30,11 @@ pub const TENANT_PRIVILEGES: &str = "SELECT, INSERT, UPDATE, DELETE, CREATE, ALT
 /// The accounts the agent recreates by itself; never a project's (`MYSQL_SYSTEM_ACCOUNTS`).
 pub const MYSQL_SYSTEM_ACCOUNTS: &[&str] = &[
     "root",
-    "deployer_accounts",
-    "deployer_backup",
-    "deployer_restore",
-    "deployer_monitor",
-    "deployer_health",
+    "dbhost_accounts",
+    "dbhost_backup",
+    "dbhost_restore",
+    "dbhost_monitor",
+    "dbhost_health",
     "mysql.sys",
     "mysql.session",
     "mysql.infoschema",
@@ -77,7 +77,7 @@ impl Engine {
     }
 }
 
-/// `valid_prefix`: lower-case letters, digits and underscores, ending with an underscore.
+/// Whether `p` is a database prefix: lower-case letters, digits and underscores, ending with an underscore.
 pub fn valid_prefix(p: &str) -> bool {
     let b = p.as_bytes();
     (3..=32).contains(&b.len())
@@ -114,7 +114,7 @@ fn reserved_prefix_message(prefix: &str, schema: &str) -> String {
     format!("the prefix {prefix} would cover the system schema {schema}; choose another prefix")
 }
 
-/// A project's password: 48 hex characters, as `gen_hex 24` makes it.
+/// A project's password: 48 hex characters, 24 random bytes.
 pub fn valid_password(p: &str) -> bool {
     p.len() == 48
         && p.bytes()
@@ -137,22 +137,22 @@ fn valid_username(u: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
-/// `sql_ident`: a back-quoted identifier.
+/// A back-quoted identifier.
 pub fn sql_ident(v: &str) -> String {
     format!("`{}`", v.replace('`', "``"))
 }
 
-/// `sql_quote`: a quoted string.
+/// A quoted string.
 pub fn sql_quote(v: &str) -> String {
     format!("'{}'", v.replace('\\', "\\\\").replace('\'', "''"))
 }
 
-/// `grant_escape`: GRANT reads `_` and `%` in a database name as wildcards.
+/// Escapes `_` and `%` in a database name, which GRANT reads as wildcards.
 pub fn grant_escape(v: &str) -> String {
     v.replace('_', "\\_").replace('%', "\\%")
 }
 
-/// `prefix_covers PREFIX DATABASE`.
+/// Whether the database name starts with the prefix.
 fn prefix_covers(prefix: &str, database: &str) -> bool {
     database.starts_with(prefix)
 }
@@ -179,7 +179,7 @@ pub enum MysqlType {
     Tenants,
 }
 
-/// A MySQL project, as `load_project` reads it.
+/// A MySQL project, as its registry entry holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MysqlProject {
     pub name: String,
@@ -222,9 +222,9 @@ impl MysqlProject {
         })
     }
 
-    /// `load_project`: `project.conf` of project `name`. A value the deployer would refuse means a damaged entry.
+    /// Reads the `project.conf` of project `name`. A value the rules refuse means a damaged entry.
     pub fn parse(name: &str, conf: &str) -> Result<Self, String> {
-        // `env_value`: the last line of a key wins, the value is taken as it is.
+        // The last line of a key wins, the value is taken as it is.
         let value = |key: &str| {
             conf.lines()
                 .filter_map(|l| l.strip_prefix(key)?.strip_prefix('='))
@@ -268,16 +268,16 @@ impl MysqlProject {
         )
     }
 
-    /// `project_databases`: whether `db` is one of the project's databases.
+    /// Whether `db` is one of the project's databases.
     pub fn owns(&self, db: &str) -> bool {
         db == self.database || (self.kind == MysqlType::Tenants && prefix_covers(&self.prefix, db))
     }
 
-    /// `project_sql`: what brings the project to its declared state. With `set_password` the password is set again.
-    /// `projects` are the accounts of every registered project, which the adoption of orphaned accounts leaves alone.
+    /// What brings the project to its declared state. With `set_password` the password is set again. `project_accounts`
+    /// are the accounts of every registered project, which the adoption of orphaned accounts leaves alone.
     pub fn sql(&self, password: &str, set_password: bool, project_accounts: &[String]) -> String {
         let account = format!("'{}'@'%'", self.username);
-        let definer = "'deployer_accounts'@'localhost'";
+        let definer = "'dbhost_accounts'@'localhost'";
         let mut out = String::new();
         out.push_str("SET SESSION sql_log_bin = 0;\n");
         out.push_str(&format!(
@@ -368,9 +368,9 @@ impl MysqlProject {
         )
     }
 
-    /// `drop_project_sql`: everything of the project except its databases: its account, the accounts it created
-    /// (`created`, as `managed.accounts` lists them; a name that is not an account name is skipped), the definer's
-    /// rights on its patterns, and its rows in the registry tables.
+    /// Everything of the project except its databases: its account, the accounts it created (`created`, as
+    /// `managed.accounts` lists them; a name that is not an account name is skipped), the definer's rights on its
+    /// patterns, and its rows in the registry tables.
     pub fn drop_sql(&self, created: &[String]) -> String {
         let mut out = format!("DROP USER IF EXISTS '{}'@'%';\n", self.username);
         for account in created.iter().filter(|a| valid_account(a)) {
@@ -382,7 +382,7 @@ impl MysqlProject {
         }
         for pattern in patterns {
             out.push_str(&format!(
-                "REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON {}.* FROM 'deployer_accounts'@'localhost';\n",
+                "REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON {}.* FROM 'dbhost_accounts'@'localhost';\n",
                 sql_ident(&pattern)
             ));
         }
@@ -393,7 +393,7 @@ impl MysqlProject {
         out
     }
 
-    /// `write_connection`: `connection.env`, without the final line break that `write_if_changed` adds.
+    /// The project's `connection.env`, without the final line break that `write_if_changed` adds.
     pub fn connection_env(&self, password: &str, c: &Config, cluster_id: &str) -> String {
         let mut out = format!(
             "# Generated by coolify-dbhost for project {name}. Do not edit; change it in coolify-rs.\n\
@@ -435,7 +435,7 @@ impl MysqlProject {
     }
 }
 
-/// `check_conflicts DATABASE PREFIX`: a new MySQL project must not overlap a project or a database that exists.
+/// Checks that a new MySQL project overlaps no project and no database that exists.
 pub fn mysql_conflicts(
     database: &str,
     prefix: &str,
@@ -726,8 +726,8 @@ pub struct AnyDatabase {
     pub bytes: u64,
 }
 
-/// `all_json` for MySQL: each database with the project it belongs to. The project's own database wins over a
-/// prefix; the first project whose prefix covers it wins among prefixes.
+/// Each MySQL database with the project it belongs to. The project's own database wins over a prefix; the first project
+/// whose prefix covers it wins among prefixes.
 pub fn mysql_owners(projects: &[MysqlProject], sizes: &[(String, u64)]) -> Vec<AnyDatabase> {
     sizes
         .iter()
@@ -795,8 +795,8 @@ mod tests {
             format!(
                 "DROP USER IF EXISTS 'shop_eu_admin'@'%';\n\
                  DROP USER IF EXISTS 'shop_eu_app'@'%';\n\
-                 REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON `shop\\_eu`.* FROM 'deployer_accounts'@'localhost';\n\
-                 REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON `shop\\_t\\_%`.* FROM 'deployer_accounts'@'localhost';\n\
+                 REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON `shop\\_eu`.* FROM 'dbhost_accounts'@'localhost';\n\
+                 REVOKE IF EXISTS GRANT OPTION, {TENANT_PRIVILEGES} ON `shop\\_t\\_%`.* FROM 'dbhost_accounts'@'localhost';\n\
                  DELETE FROM managed.accounts WHERE project = 'shop-eu';\n\
                  DELETE FROM managed.projects WHERE name = 'shop-eu';\n"
             )
@@ -860,9 +860,9 @@ mod tests {
              CREATE USER IF NOT EXISTS 'shop_eu_admin'@'%' IDENTIFIED BY '{pw}';\n\
              ALTER USER 'shop_eu_admin'@'%' REQUIRE SSL;\n\
              GRANT {TENANT_PRIVILEGES} ON `shop\\_eu`.* TO 'shop_eu_admin'@'%';\n\
-             GRANT {TENANT_PRIVILEGES} ON `shop\\_eu`.* TO 'deployer_accounts'@'localhost' WITH GRANT OPTION;\n\
+             GRANT {TENANT_PRIVILEGES} ON `shop\\_eu`.* TO 'dbhost_accounts'@'localhost' WITH GRANT OPTION;\n\
              GRANT {TENANT_PRIVILEGES} ON `shop\\_t\\_%`.* TO 'shop_eu_admin'@'%';\n\
-             GRANT {TENANT_PRIVILEGES} ON `shop\\_t\\_%`.* TO 'deployer_accounts'@'localhost' WITH GRANT OPTION;\n\
+             GRANT {TENANT_PRIVILEGES} ON `shop\\_t\\_%`.* TO 'dbhost_accounts'@'localhost' WITH GRANT OPTION;\n\
              GRANT SELECT ON managed.cluster TO 'shop_eu_admin'@'%';\n\
              GRANT SELECT ON managed.firewall_rules TO 'shop_eu_admin'@'%';\n\
              GRANT EXECUTE ON PROCEDURE managed.create_account TO 'shop_eu_admin'@'%';\n\
@@ -870,7 +870,7 @@ mod tests {
              GRANT EXECUTE ON PROCEDURE managed.revoke_rights TO 'shop_eu_admin'@'%';\n\
              GRANT EXECUTE ON PROCEDURE managed.drop_account TO 'shop_eu_admin'@'%';\n\
              REPLACE INTO managed.projects (account, name, database_name, database_prefix) VALUES ('shop_eu_admin', 'shop-eu', 'shop_eu', 'shop_t_');\n\
-             INSERT IGNORE INTO managed.accounts (account, project) SELECT DISTINCT d.User, 'shop-eu' FROM mysql.db d WHERE d.Host = '%' AND d.User NOT IN ('root','deployer_accounts','deployer_backup','deployer_restore','deployer_monitor','deployer_health','mysql.sys','mysql.session','mysql.infoschema','blog') AND (REPLACE(d.Db, '\\_', '_') = 'shop_eu' OR LEFT(REPLACE(d.Db, '\\_', '_'), 7) = 'shop_t_');\n"
+             INSERT IGNORE INTO managed.accounts (account, project) SELECT DISTINCT d.User, 'shop-eu' FROM mysql.db d WHERE d.Host = '%' AND d.User NOT IN ('root','dbhost_accounts','dbhost_backup','dbhost_restore','dbhost_monitor','dbhost_health','mysql.sys','mysql.session','mysql.infoschema','blog') AND (REPLACE(d.Db, '\\_', '_') = 'shop_eu' OR LEFT(REPLACE(d.Db, '\\_', '_'), 7) = 'shop_t_');\n"
         );
         assert_eq!(sql, expected);
         let again = MysqlProject::new("blog", "").unwrap().sql(&pw, true, &[]);

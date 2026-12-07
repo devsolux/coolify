@@ -1,4 +1,4 @@
-//! Backups: the rules of database-deployer's `lib/backup.sh` and `bin/db-backup.sh` that need no I/O.
+//! Backups: the rules that need no I/O.
 //!
 //! Two tools, the same targets and the same key:
 //! - restic keeps logical dumps of every database, the files of every Redis, and the configuration with its secrets.
@@ -6,8 +6,7 @@
 //! - pgBackRest keeps physical backups of PostgreSQL and its WAL archive, for recovery to a point in time.
 //!
 //! One run is one snapshot per item and, last, a manifest (format 3). All of them carry the tags `run:RUN` and
-//! `server:ID`; the manifest also `manifest` and its status. The names of the data (the tags, the items, the snapshot
-//! host and the manifest) keep the deployer's spelling, so the repositories of a server moved from it continue.
+//! `server:ID`; the manifest also `manifest` and its status.
 
 use std::collections::BTreeSet;
 
@@ -29,8 +28,8 @@ pub const BACKUP_KEY_SAVED: &str = "/etc/coolify-dbhost/backup.key.saved";
 /// backups with their retention; the id travels with the files, so a recovered server continues the same line.
 pub const SERVER_ID_FILE: &str = "/etc/coolify-dbhost/server-id";
 pub const BACKUP_CACHE: &str = "/var/cache/coolify-dbhost/restic";
-/// The host name of every snapshot (`--host`). A name of the data, so it keeps the deployer's spelling.
-pub const BACKUP_HOST: &str = "database-deployer";
+/// The restic snapshot hostname used by both backup and copy. The server tag identifies the installation.
+pub const BACKUP_HOST: &str = "coolify-dbhost";
 /// The Redis containers a run froze, one per line, so an interrupted run can let them go again.
 pub const PAUSED_FILE: &str = "/run/coolify-dbhost-backup.paused";
 /// The longest a Redis stays frozen while its files are copied.
@@ -93,13 +92,13 @@ impl Repository {
     }
 }
 
-/// `restic_local_dir`.
+/// restic's repository on this server, in `BACKUP_DIR`.
 pub fn local_dir(c: &Config) -> String {
     format!("{}/restic", c.get("BACKUP_DIR"))
 }
 
-/// `primary_repository`: where a run writes. On this server when it is on, from where it is copied to S3; otherwise
-/// straight to S3. Without any target, the safety copies of a restore still go to this server.
+/// Where a run writes. On this server when it is on, from where it is copied to S3; otherwise straight to S3. Without
+/// any target, the safety copies of a restore still go to this server.
 pub fn primary(c: &Config) -> Repository {
     if !c.local_enabled() && c.s3_enabled() {
         Repository::S3
@@ -108,7 +107,7 @@ pub fn primary(c: &Config) -> Repository {
     }
 }
 
-/// `repositories`: the ones in use, and an earlier one on this server that still holds backups.
+/// The repositories in use, and an earlier one on this server that still holds backups.
 pub fn repositories(c: &Config, server_repository_exists: bool) -> Vec<Repository> {
     let mut out = Vec::new();
     if c.s3_enabled() {
@@ -129,7 +128,7 @@ pub fn preferred(c: &Config) -> Repository {
     }
 }
 
-/// `s3_repository`.
+/// restic's repository in S3: `BACKUP_S3_PREFIX/restic` in the bucket.
 pub fn s3_repository(c: &Config) -> String {
     format!(
         "s3:{}/{}/{}/restic",
@@ -139,7 +138,7 @@ pub fn s3_repository(c: &Config) -> String {
     )
 }
 
-/// `pgbr_repos`: pgBackRest's repositories, 1 on this server and 2 in S3.
+/// pgBackRest's repositories in use: 1 on this server and 2 in S3.
 pub fn pgbackrest_repos(c: &Config) -> Vec<u8> {
     let mut out = Vec::new();
     if c.local_enabled() {
@@ -151,12 +150,12 @@ pub fn pgbackrest_repos(c: &Config) -> Vec<u8> {
     out
 }
 
-/// `_pg_queue_max_gb`: `archive-push-queue-max`, 5% of the disk, 1 to 16 GB.
+/// pgBackRest's `archive-push-queue-max`: 5% of the disk, 1 to 16 GB.
 pub fn archive_queue_max_gb(disk_gb: i64) -> i64 {
     clamp(disk_gb * 5 / 100, 1, 16)
 }
 
-/// A usable backup key: what `pg_pgbackrest_conf` accepts.
+/// A usable backup key: what [`pgbackrest_conf`] accepts.
 pub fn valid_key(key: &str) -> bool {
     (32..=200).contains(&key.len())
         && key
@@ -164,9 +163,9 @@ pub fn valid_key(key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"+/=_.-".contains(&b))
 }
 
-/// `pg_pgbackrest_conf`: a repository for every backup target that is on, both encrypted with the backup key and
-/// keeping full backups for the days of their target. `key` is `None` while backups are off. The file holds the key
-/// and the S3 secret: mode 0400, owner 999.
+/// pgBackRest's configuration: a repository for every backup target that is on, both encrypted with the backup key and
+/// keeping full backups for the days of their target. `key` is `None` while backups are off. The file holds the key and
+/// the S3 secret: mode 0400, owner 999.
 pub fn pgbackrest_conf(c: &Config, key: Option<&str>, disk_gb: i64, pg1_path: &str) -> String {
     let key = key.unwrap_or_default();
     let mut out = format!(
@@ -310,7 +309,7 @@ pub struct Run {
     pub status: Option<RunStatus>,
 }
 
-/// `list_runs`: the finished runs (those with a manifest), oldest first.
+/// The finished runs (those with a manifest), oldest first.
 pub fn list_runs(snapshots: &[Snapshot]) -> Vec<Run> {
     let mut runs: Vec<Run> = snapshots
         .iter()
@@ -326,7 +325,7 @@ pub fn list_runs(snapshots: &[Snapshot]) -> Vec<Run> {
     runs
 }
 
-/// `latest_run`: the newest complete run, otherwise the newest partial one. Safety copies never count.
+/// The newest complete run, otherwise the newest partial one. Safety copies never count.
 pub fn latest_run(runs: &[Run]) -> Option<&str> {
     let regular: Vec<&Run> = runs
         .iter()
@@ -340,7 +339,7 @@ pub fn latest_run(runs: &[Run]) -> Option<&str> {
         .map(|r| r.run.as_str())
 }
 
-/// `snapshot_of`: the newest snapshot of `item` in a run.
+/// The newest snapshot of `item` in a run.
 pub fn snapshot_of<'a>(snapshots: &'a [Snapshot], run: &str, item: &str) -> Option<&'a str> {
     let tag = format!("run:{run}");
     let path = format!("/{item}");
@@ -351,7 +350,7 @@ pub fn snapshot_of<'a>(snapshots: &'a [Snapshot], run: &str, item: &str) -> Opti
         .map(|s| s.id.as_str())
 }
 
-/// `check_owner`: how many manifests of another server a repository holds. Anything but 0 refuses the repository.
+/// How many manifests of another server a repository holds. Anything but 0 refuses the repository.
 pub fn foreign_runs(snapshots: &[Snapshot], server_tag: &str) -> usize {
     snapshots
         .iter()
@@ -367,7 +366,7 @@ pub fn run_time(run: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.and_utc())
 }
 
-/// `begin_run`: the name of a run that starts now, and the time its snapshots carry.
+/// The name of a run that starts now, and the time its snapshots carry.
 pub fn run_name(now: DateTime<Utc>, suffix: &str) -> (String, String) {
     (
         format!("{}{suffix}", now.format("%Y%m%dT%H%M%SZ")),
@@ -380,8 +379,8 @@ pub fn run_name(now: DateTime<Utc>, suffix: &str) -> (String, String) {
 #[error("the run {0} has no time in its name")]
 pub struct BadRun(pub String);
 
-/// `retention_drop_ids`: the snapshots of the runs that go. Whole runs are kept or removed, never single snapshots,
-/// so a later run of the same day (a safety copy, a manual or a partial run) never takes part of another with it.
+/// The snapshots of the runs that go. Whole runs are kept or removed, never single snapshots, so a later run of the
+/// same day (a safety copy, a manual or a partial run) never takes part of another with it.
 /// - the last 48 hours: every run;
 /// - up to `days`: the newest complete run of each day (the newest partial one when the day has none);
 /// - safety copies: `days`.
@@ -459,8 +458,8 @@ pub fn s3_max_unused(weekday_from_monday: u32) -> &'static str {
     }
 }
 
-/// `free_space`'s choice: the run to remove next, safety copies first, then the oldest; `None` when only the newest
-/// `keep` runs are left. `runs` are the distinct runs on this server, oldest first.
+/// The run to remove next when space is freed, safety copies first, then the oldest; `None` when only the newest `keep`
+/// runs are left. `runs` are the distinct runs on this server, oldest first.
 pub fn next_to_free(runs: &[String], keep: usize) -> Option<&str> {
     if let Some(safety) = runs.iter().find(|r| r.ends_with("-safety")) {
         return Some(safety);
@@ -471,7 +470,7 @@ pub fn next_to_free(runs: &[String], keep: usize) -> Option<&str> {
     runs.first().map(String::as_str)
 }
 
-/// `excluded`: `name` matches a pattern of `BACKUP_EXCLUDE` (shell patterns, separated by spaces).
+/// Whether `name` matches a pattern of `BACKUP_EXCLUDE` (shell patterns, separated by spaces).
 pub fn excluded(name: &str, patterns: &str) -> bool {
     patterns
         .split_whitespace()
@@ -539,7 +538,7 @@ pub struct Item {
 }
 
 impl Item {
-    /// `add_item`: the part and restic's summary of storing it.
+    /// An item of a run: the part and restic's summary of storing it.
     pub fn new(item: &str, summary: &Value, meta: Map<String, Value>) -> Self {
         let n = |k: &str| summary.get(k).and_then(Value::as_u64);
         Item {
@@ -573,9 +572,9 @@ pub struct Manifest {
 
 pub const MANIFEST_FORMAT: u32 = 3;
 
-/// `pitr_json`'s MySQL part: a run can be rolled forward while the binary logs since it are still on the server, so the
-/// window starts with the oldest complete run younger than `MYSQL_BINLOG_EXPIRE_SECONDS` less an hour. `runs` are the
-/// finished runs, oldest first.
+/// Where the MySQL window of a recovery to a point in time starts: a run can be rolled forward while the binary logs
+/// since it are still on the server, so the window starts with the oldest complete run younger than
+/// `MYSQL_BINLOG_EXPIRE_SECONDS` less an hour. `runs` are the finished runs, oldest first.
 pub fn mysql_pitr_from(
     runs: &[Run],
     now: DateTime<Utc>,
@@ -602,7 +601,7 @@ pub fn valid_run(run: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest == "-safety")
 }
 
-/// A size in bytes as `numfmt --to=iec` writes it: `512`, `1.5K`, `20M`, `3.1G`.
+/// A size in bytes in binary units, rounded up, with one decimal below 10: `512`, `1.5K`, `20M`, `3.1G`.
 pub fn iec(bytes: u64) -> String {
     const UNITS: [&str; 6] = ["K", "M", "G", "T", "P", "E"];
     if bytes < 1024 {
@@ -617,7 +616,7 @@ pub fn iec(bytes: u64) -> String {
         v /= 1024.0;
         unit = u;
     }
-    // numfmt rounds up, and drops the decimal from 10 on.
+    // Rounded up, with one decimal below 10 and none from 10 on.
     if v < 10.0 {
         let tenths = (v * 10.0).ceil() / 10.0;
         if tenths >= 10.0 {
@@ -630,7 +629,7 @@ pub fn iec(bytes: u64) -> String {
     }
 }
 
-/// `PG_TIME_RE` and `_pg_valid_time`: `YYYY-MM-DD HH:MM:SS`, a real time (UTC).
+/// Whether `s` is `YYYY-MM-DD HH:MM:SS` and a real time (UTC).
 pub fn valid_pg_time(s: &str) -> bool {
     NaiveDateTime::parse_from_str(s, PG_TIME_FORMAT)
         .is_ok_and(|t| t.format(PG_TIME_FORMAT).to_string() == s)
@@ -639,7 +638,7 @@ pub fn valid_pg_time(s: &str) -> bool {
 /// The format of every time a recovery takes and shows.
 pub const PG_TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 
-/// Unix seconds as `YYYY-MM-DD HH:MM:SS` UTC (jq's `strftime`).
+/// Unix seconds as `YYYY-MM-DD HH:MM:SS` UTC.
 pub fn pg_time(unix: i64) -> String {
     DateTime::from_timestamp(unix, 0)
         .map(|t| t.format(PG_TIME_FORMAT).to_string())
@@ -679,9 +678,9 @@ pub struct Window {
     pub to: String,
 }
 
-/// `pg_pitr_window`'s reckoning. `info` is `pgbackrest info --output=json`; `repos` the repository numbers in use;
-/// `wal` and `at` what the running server's archiver reports (empty without one); `ends` the upload time of the newest
-/// segment in each archive, for when the server does not run.
+/// The recovery window of each pgBackRest repository. `info` is `pgbackrest info --output=json`; `repos` the repository
+/// numbers in use; `wal` and `at` what the running server's archiver reports (empty without one); `ends` the upload
+/// time of the newest segment in each archive, for when the server does not run.
 ///
 /// `from` is the end of the oldest backup. `to` is the last WAL the server archived when the repository holds it, or
 /// else the newer of the newest backup and the end of the archive. A repository without a backup has no window.
@@ -750,7 +749,7 @@ pub fn pg_window(
     out
 }
 
-/// `_pg_archive_end`, step 1: the newest database id (`VERSION-N`) in `repo-ls archive/main`.
+/// The end of the WAL archive, step 1: the newest database id (`VERSION-N`) in `repo-ls archive/main`.
 pub fn archive_id(listing: &Value) -> Option<String> {
     listing
         .as_object()?

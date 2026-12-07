@@ -40,7 +40,7 @@ pub enum Action {
     JobList,
     /// A job's log lines as they are written, until the job ends.
     JobFollow,
-    /// Module 00: checks the server and changes nothing. With `values`, the proposed configuration too.
+    /// Checks the server and changes nothing. With `values`, the proposed configuration too.
     Preflight,
     /// The settings, secrets as set or unset, the facts and the capacity plan.
     Settings,

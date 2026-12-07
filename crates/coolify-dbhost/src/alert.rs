@@ -1,9 +1,9 @@
-//! The alerts of a database host: database-deployer's `send_alert` (`lib/common.sh`) and the alert state of
-//! `db-watchdog` (one file per open problem, "count sent title").
+//! The alerts of a database host: the payloads, and the alert state of the health checks (one file per open problem,
+//! "count sent title").
 //!
 //! The payload depends on the webhook: Discord, Telegram and Slack get their own shape, any other receiver the generic
 //! one. The text is cut at 1800 characters. The URL and the payload reach curl as a config on standard input, never on
-//! the command line, because both hold secrets or internal details. Payloads are byte for byte those of `jq -nc`.
+//! the command line, because both hold secrets or internal details. Payloads are compact JSON.
 
 use std::fmt::Write as _;
 
@@ -49,8 +49,8 @@ impl Severity {
 /// The longest text an alert carries (Discord takes 2000 characters).
 pub const MAX_TEXT: usize = 1800;
 
-/// `text`: "[MARK] host: title" and the body on the next line, without trailing newlines (a command substitution drops
-/// them), cut at [`MAX_TEXT`] characters.
+/// The message: "[MARK] host: title" and the body on the next line, without trailing newlines, cut at [`MAX_TEXT`]
+/// characters.
 pub fn text(severity: Severity, host: &str, title: &str, body: &str) -> String {
     let full = format!("{} {host}: {title}\n{body}", severity.icon());
     let full = full.trim_end_matches('\n');
@@ -66,7 +66,7 @@ pub enum Receiver {
     Generic,
 }
 
-/// The receiver of a webhook, with the deployer's patterns (`case $ALERT_WEBHOOK_URL in ...`).
+/// The receiver of a webhook, from the shape of `ALERT_WEBHOOK_URL`.
 pub fn receiver(url: &str) -> Receiver {
     if url.starts_with("https://discord.com/")
         || url.starts_with("https://discordapp.com/")
@@ -82,13 +82,13 @@ pub fn receiver(url: &str) -> Receiver {
     }
 }
 
-/// The shell pattern `PREFIX*MIDDLE*`: the URL starts with `PREFIX` and holds `MIDDLE` after it.
+/// Whether the URL starts with `prefix` and holds `middle` after it.
 fn glob_subdomain(url: &str, prefix: &str, middle: &str) -> bool {
     url.strip_prefix(prefix)
         .is_some_and(|rest| rest.contains(middle))
 }
 
-/// The payload for `url`, as `jq -nc` writes it.
+/// The payload for `url`, as compact JSON.
 pub fn payload(
     url: &str,
     chat_id: &str,
@@ -101,31 +101,31 @@ pub fn payload(
     match receiver(url) {
         Receiver::Discord => format!(
             r#"{{"content":{},"allowed_mentions":{{"parse":[]}}}}"#,
-            jq_string(&t)
+            json_string(&t)
         ),
         Receiver::Telegram => format!(
             r#"{{"chat_id":{},"text":{},"disable_web_page_preview":true}}"#,
-            jq_string(chat_id),
-            jq_string(&t)
+            json_string(chat_id),
+            json_string(&t)
         ),
-        Receiver::Slack => format!(r#"{{"text":{}}}"#, jq_string(&t)),
+        Receiver::Slack => format!(r#"{{"text":{}}}"#, json_string(&t)),
         Receiver::Generic => {
             let s = severity.as_str();
             format!(
                 r#"{{"severity":{},"host":{},"title":{},"body":{},"text":{}}}"#,
-                jq_string(s),
-                jq_string(host),
-                jq_string(title),
-                jq_string(body),
-                jq_string(&format!("[{s}] {host}: {title}\n{body}"))
+                json_string(s),
+                json_string(host),
+                json_string(title),
+                json_string(body),
+                json_string(&format!("[{s}] {host}: {title}\n{body}"))
             )
         }
     }
 }
 
-/// A JSON string as jq writes it: `\b \t \n \f \r`, `\"` and `\\`, every other control character and DEL as `\u00xx`;
-/// everything else as it is.
-pub fn jq_string(s: &str) -> String {
+/// A JSON string: `\b \t \n \f \r`, `\"` and `\\`, every other control character and DEL as `\u00xx`; everything else
+/// as it is.
+pub fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
@@ -167,7 +167,7 @@ pub fn curl_config(url: &str, payload: &str) -> String {
     format!("url = \"{url}\"\nheader = \"Content-Type: application/json\"\ndata = \"{data}\"\n")
 }
 
-/// curl's options after `--config -`, as `send_alert` passes them.
+/// curl's options after `--config -`, as the agent passes them when it sends an alert.
 pub const CURL_ARGS: &[&str] = &[
     "--silent",
     "--show-error",
@@ -186,7 +186,7 @@ pub const CURL_ARGS: &[&str] = &[
 
 /// One open problem of the health checks: `count sent title` in its file under the alerts directory. `count` is how
 /// many checks in a row found it, `sent` when the last alert went out (Unix seconds, 0 for never). A second line
-/// holds the severity it was raised with, which the deployer's file does not keep: the same key can be a warning or
+/// holds the severity it was raised with: the same key can be a warning or
 /// critical (a disk at 80% or at 92%).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
@@ -268,7 +268,7 @@ mod tests {
             ),
             "[CRITICAL] db-01: Docker is not responding\nsystemctl status docker"
         );
-        // A body that ends with newlines loses them, as in a command substitution.
+        // A body that ends with newlines loses them.
         assert_eq!(
             text(
                 Severity::Warning,
@@ -360,9 +360,9 @@ mod tests {
     }
 
     #[test]
-    fn strings_are_escaped_as_jq_does() {
+    fn strings_are_escaped_as_json() {
         assert_eq!(
-            jq_string("a\u{1}b\u{7f}c\u{8}\u{c}\r\t/é"),
+            json_string("a\u{1}b\u{7f}c\u{8}\u{c}\r\t/é"),
             "\"a\\u0001b\\u007fc\\b\\f\\r\\t/é\""
         );
     }

@@ -122,7 +122,7 @@ impl Sink for JobLog<'_> {
     }
 }
 
-/// Standard error, as the deployer's `log_*` print: `==> step`, then `[component] LEVEL message`.
+/// Standard error: `==> step`, then `[component] LEVEL message`.
 /// Drops every line: for the reads, which answer with data and keep no log.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Quiet;

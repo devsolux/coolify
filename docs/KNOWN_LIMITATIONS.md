@@ -193,33 +193,32 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   Redis per project, the backups, the health checks with their alerts, and the maintenance window; a lost host is
   recovered onto a new server, the agent is updated from the host's Overview, and a host is removed with its databases
   left running. A removed host is not added to coolify-rs again: its backups are recovered onto a new server instead.
-  The server name typed to confirm a removal is checked by coolify-rs, not by the agent, which does not know it. Data
-  on a database-deployer server is moved by hand, as the guide in DATABASE_HOSTS.md describes. The New Database Host
-  and Recover Database Host pages have no way yet to fill the S3 settings from one of the team's S3 storages.
-- **Database hosts, compared with database-deployer** (whose behaviour the agent ports): the backup key is never shown
-  in the web UI; it is copied over SSH, and **I Have Saved It** ends the reminder. The test restore signs in to its
-  scratch PostgreSQL and MySQL containers without a password, as they have no network. A PostgreSQL database whose name
-  `pg_dump` could read as a connection string is refused as a failed part instead of being dumped. The recovery
-  timeline does not yet mark gaps in the WAL archive or the binary logs. Nothing in the web UI lets go of a Redis a
-  stopped backup left paused (`POST .../backups/unpause` and `coolify-dbhost backup unpause` do; the backup unit runs
-  it after every run). A restore of the whole PostgreSQL server keeps the earlier data directory as `data.before-<time>` on the
-  server instead of a safety copy, so it has no **Restore Safety Copy**: putting it back is done over SSH. An export is
-  downloaded through coolify-rs (database-deployer leaves it on the server for `scp`), and an import's dump is uploaded
-  through coolify-rs into `/var/lib/coolify-dbhost/imports`. The health checks and the maintenance window leave out
-  database-deployer's web console (its container, its proxy, its certificate and its images): coolify-rs is the
-  console, and nothing of it runs on the host. Alerts go to the webhook only; the Overview shows the open problems, but
-  coolify-rs sends no notification of its own for them.
-- **Database hosts, security differences from database-deployer** (deliberate):
+  The server name typed to confirm a removal is checked by coolify-rs, not by the agent, which does not know it. A
+  database host is always set up by coolify-rs on a fresh server: a server whose databases were set up another way is
+  not taken over. The New Database Host and Recover Database Host pages have no way yet to fill the S3 settings from
+  one of the team's S3 storages.
+- **Database hosts, by design and not yet done:** the backup key is never shown in the web UI; it is copied over SSH,
+  and **I Have Saved It** ends the reminder. The test restore signs in to its scratch PostgreSQL and MySQL containers
+  without a password, as they have no network. A PostgreSQL database whose name `pg_dump` could read as a connection
+  string is refused as a failed part instead of being dumped. The recovery timeline does not yet mark gaps in the WAL
+  archive or the binary logs. Nothing in the web UI lets go of a Redis a stopped backup left paused
+  (`POST .../backups/unpause` and `coolify-dbhost backup unpause` do; the backup unit runs it after every run). A
+  restore of the whole PostgreSQL server keeps the earlier data directory as `data.before-<time>` on the server instead
+  of a safety copy, so it has no **Restore Safety Copy**: putting it back is done over SSH. An export is downloaded
+  through coolify-rs, and an import's dump is uploaded through coolify-rs into `/var/lib/coolify-dbhost/imports`. Alerts
+  go to the webhook only; the Overview shows the open problems, but coolify-rs sends no notification of its own for
+  them.
+- **Database hosts, security choices** (deliberate):
   - Every superuser session the agent opens in PostgreSQL pins `search_path` to `pg_catalog, pg_temp`, and extensions
     are created in schema `public` by name. A project owns its databases and may set their `search_path`; without
     the pin, a function or view of the project named like a catalog object would run with the superuser's rights when
     the agent works in that database.
-  - A MySQL import loads as the project's own account over verified TLS, not as `deployer_restore`. The routines,
+  - A MySQL import loads as the project's own account over verified TLS, not as `dbhost_restore`. The routines,
     views, triggers and events of the dump belong to that account (`DEFINER=CURRENT_USER`), and a dump that names
     another definer the filter does not rewrite, replays a binary log (`BINLOG`) or writes into another project's
     database is refused by the server. A dump can therefore reach the project's other databases, as the project
-    itself can, where database-deployer kept it to the target database. With **Require a Primary Key** on (the
-    default), a table without one is refused, as it is for the application; database-deployer loaded it anyway.
+    itself can. With **Require a Primary Key** on (the default), a table without one is refused, as it is for the
+    application.
 
 ## Databases and services
 

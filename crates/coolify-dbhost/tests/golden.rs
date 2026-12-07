@@ -1,9 +1,12 @@
-//! The generated files against database-deployer's own generators (`compat/dbhost/regen-golden.sh`), renamed:
+//! The generated files against their reference outputs, byte for byte:
 //!
-//! - every case of `compat/dbhost/golden/` holds the deployer's my.cnf, postgresql.conf, pgbackrest.conf and capacity
-//!   plan (text and JSON) for its input: the machine matrix and the configuration fixtures;
+//! - every case of `compat/dbhost/golden/` holds the my.cnf, postgresql.conf, pgbackrest.conf and capacity plan (text
+//!   and JSON) for its input: a matrix of 30 machines and the configuration fixtures;
 //! - `compat/dbhost/golden-render/` holds the Redis configuration and Compose files, and the provisioning SQL, of fixed
 //!   projects.
+//!
+//! A change of a reference output is a change of what a host gets: make it in the commit that changes the generator,
+//! and say why.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
@@ -14,9 +17,9 @@ use coolify_dbhost::projects::MysqlProject;
 use coolify_dbhost::redis::RedisProject;
 use coolify_dbhost::{backup, capacity, mycnf, pgconf};
 
-/// The backup key of every case: the test value `regen-golden.sh` gives the deployer.
+/// The backup key of every case: a test value, not a secret.
 const KEY: &str = "golden-test-backup-key-not-a-secret-0001";
-/// The renderings' passwords, as `regen-golden.sh` sets them, and their SHA-256 (`sha256_of`).
+/// The renderings' passwords, test values, and their SHA-256, in hex.
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 const PASSWORD_SHA256: &str = "34c26e154bab5ff544f29f8747a691d0fedd3b8a51655f27d0f585b1b2753970";
 const ADMIN_SHA256: &str = "e944e4b688d2c07c7d9fde7b4b1fb0675b090edc8186820199625f4f9976c9d5";
@@ -62,7 +65,7 @@ fn cases() -> Vec<PathBuf> {
                 .starts_with("matrix-"))
             .count()
             == 30,
-        "the machine matrix is missing: run compat/dbhost/regen-golden.sh"
+        "the machine matrix of compat/dbhost/golden/ is incomplete"
     );
     assert!(dirs.len() >= 38, "the golden cases are missing");
     dirs
@@ -77,14 +80,14 @@ fn same(case: &Path, file: &str, ours: &str) {
             .position(|(a, b)| a != b)
             .map_or_else(|| "the length".to_owned(), |n| format!("line {}", n + 1));
         panic!(
-            "{}/{file} differs at {line}\n--- ours\n{ours}\n--- database-deployer\n{want}",
+            "{}/{file} differs at {line}\n--- generated\n{ours}\n--- reference\n{want}",
             case.display()
         );
     }
 }
 
 #[test]
-fn every_case_matches_the_deployer() {
+fn every_case_matches_its_reference() {
     for case in cases() {
         let env = HostEnv::parse(&fs::read_to_string(case.join("input.env")).unwrap()).unwrap();
         let facts = facts(&case);
@@ -104,7 +107,7 @@ fn every_case_matches_the_deployer() {
             "pgbackrest.conf",
             &backup::pgbackrest_conf(&config, Some(KEY), facts.disk_gb, &pg1),
         );
-        // `capacity-plan.sh --json`: every field the deployer writes, with its value. The plan has a few more.
+        // Every field of the reference JSON, with its value. The plan has a few more.
         let want: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(&fs::read_to_string(case.join("capacity.json")).unwrap()).unwrap();
         let ours = serde_json::to_value(&plan).unwrap();
@@ -124,7 +127,7 @@ fn same_rendering(file: &str, ours: &str) {
 }
 
 #[test]
-fn the_redis_files_match_the_deployer() {
+fn the_redis_files_match_their_reference() {
     let image = Config::resolve(
         &HostEnv::parse("").unwrap(),
         &HostFacts {
@@ -159,7 +162,7 @@ fn the_redis_files_match_the_deployer() {
 }
 
 #[test]
-fn the_provisioning_sql_matches_the_deployer() {
+fn the_provisioning_sql_matches_its_reference() {
     // Both projects are registered, in the order of their names, as `project_names` lists them.
     let accounts = ["acme_admin".to_owned(), "web_shop".to_owned()];
     for (file, project) in [
@@ -178,15 +181,4 @@ fn the_provisioning_sql_matches_the_deployer() {
             &project.sql(PASSWORD, true, &accounts),
         );
     }
-}
-
-#[test]
-fn the_source_revision_matches_the_name_map() {
-    let source = fs::read_to_string(golden().join("SOURCE")).unwrap();
-    let map = fs::read_to_string(golden().join("../name-map.toml")).unwrap();
-    let rev = source.trim().strip_prefix("database-deployer ").unwrap();
-    assert!(
-        map.contains(&format!("source_rev = \"{rev}\"")),
-        "regenerate the golden files for {rev}"
-    );
 }

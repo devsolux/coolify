@@ -72,7 +72,7 @@ The check runs as a task:
    - Otherwise coolify-rs uploads the binary to `/usr/local/lib/coolify-dbhost/coolify-dbhost.new` and computes
      its SHA-256 on the server. Only a match is moved into place, atomically. A damaged upload replaces nothing.
    - coolify-rs then asks the agent for its version, protocol and hash, and stops if they differ from the build.
-2. **The platform checks.** These are module 00 of database-deployer, with the deployer's thresholds and messages:
+2. **The platform checks.**
    - the operating system: Ubuntu 24.04, `x86_64` or `aarch64`, systemd as PID 1, KVM;
    - the resources: RAM, vCPU, the root disk and its free space;
    - the tools the agent needs.
@@ -91,15 +91,20 @@ The server's menu has **Database Host → Activity**, where every task is listed
 2. **Check**: the server check above.
 3. **Configure**: the settings, grouped as Access, Engines, Backups, Alerts, Host and Advanced. The form comes from
    the server (`GET /ui/database-hosts/form`). A server that matches a profile in `deploy/` (the same vCPU count,
-   RAM within 3% and disk within 5%) starts from that profile's recommended settings, without the components this
-   agent cannot set up. As you type, coolify-rs checks the shape of the values and the agent checks the rest with the
-   server's hardware and coolify-rs's address as the server sees it. Its messages show at the fields, and the
-   capacity plan beside the form follows the settings.
+   RAM within 3%, and disk within 5% of the profile's size in GiB or of the same size sold in decimal GB) starts from
+   that profile's recommended settings, without the components this agent cannot set up. As you type, coolify-rs
+   checks the shape of the values and the agent checks the rest with the server's hardware and coolify-rs's address
+   as the server sees it. Its messages show at the fields, and the capacity plan beside the form follows the settings.
 4. **Review**: the components the setup runs, in order; a warning when backups are off or the plan is tight; the
    settings that differ from the defaults (secrets only say "Set"); and the user's password.
 5. **Set Up**: one task, `enroll`. The agent writes `/etc/coolify-dbhost/host.env` (mode 0600), then runs the server
    check again with the settings and the server hardening. The host is Enrolling while it runs, then Ready, or Error
    when it fails. A host in Error can be set up again with the same or changed settings.
+
+Setup and recovery need a fresh server: both refuse one that has `/data/managed-mysql`, `/data/managed-postgresql`
+or `/data/redis` already. The agent marks a setup it starts (`/var/lib/coolify-dbhost/enroll-in-progress`) and a
+recovery it starts, so an interrupted one can run again on the same server, and neither can start while the other is
+unfinished.
 
 With backups on, one more page follows the setup, **Backup Key**: how to copy the backup key off the server, and
 **I Have Saved It** (see [Backups](#backups)). **Later** leaves it for the Backups page; the Overview reminds you until
@@ -110,7 +115,7 @@ coolify-rs out.
 
 ## Server hardening
 
-The hardening is database-deployer's module 01, in its order:
+The hardening runs in this order:
 
 1. a check that coolify-rs's address keeps SSH access;
 2. packages, the runtime directories, the clock (chrony and the time zone) and automatic security updates;
@@ -127,8 +132,8 @@ The ufw and sshd changes are under the lockout guard.
 
 ## Managed MySQL
 
-The MySQL component is database-deployer's module 02, in its order. It runs when `MANAGED_MYSQL_ENABLED` is on;
-turned off, it stops the container and keeps the data in `/data/managed-mysql/data`.
+The MySQL component runs when `MANAGED_MYSQL_ENABLED` is on, in this order; turned off, it stops the container and
+keeps the data in `/data/managed-mysql/data`.
 
 1. The port guard's rules for `MYSQL_TRUSTED_SOURCES` are applied before the port is published. Without the guard
    (no server hardening yet), the component stops.
@@ -143,13 +148,14 @@ turned off, it stops the container and keeps the data in `/data/managed-mysql/da
    Each project's account is then tested (below).
 6. The exposure check: MySQL listens on the public port only when other servers may connect, and on nothing else.
 
-The `/data/managed-mysql` layout, the container, the network, the `managed` schema and the internal `deployer_*`
-accounts keep database-deployer's names, so a host's data and its clients look the same.
+The `/data/managed-mysql` layout, the container, the network, the `managed` schema and the internal `dbhost_*`
+accounts are part of the host's contract (ADR 0016, section 10): they keep their names from build to build, so a
+host's data and its clients stay valid.
 
 ## Managed PostgreSQL
 
-The PostgreSQL component is database-deployer's module 03, in its order. It runs when `MANAGED_POSTGRES_ENABLED` is
-on; turned off, it stops the container and keeps the data in `/data/managed-postgresql/data`.
+The PostgreSQL component runs when `MANAGED_POSTGRES_ENABLED` is on, in this order; turned off, it stops the
+container and keeps the data in `/data/managed-postgresql/data`.
 
 1. The port guard's rules for `POSTGRES_TRUSTED_SOURCES`, before the port is published, as for MySQL.
 2. The directories under `/data/managed-postgresql`, the superuser's password (generated once, root-only), and TLS
@@ -169,13 +175,13 @@ archives every WAL segment to it (see [Backups](#backups)).
 
 ## Redis
 
-The Redis component is database-deployer's module 04. Redis has no server of its own: each project that asks for one
+Redis has no server of its own: each project that asks for one
 gets its own container, `redis-<project>`, from `REDIS_IMAGE`, on the `databases` network. The component applies the
 port guard, makes sure of the network and the CA, pulls the image, then sets up every Redis in the registry
 (`/data/redis/<project>/`) and tests it.
 
 - **Accounts**: the application signs in as `default` with a plain `AUTH password`; it may use every key and command
-  except the administrative ones (`CONFIG SET`, `SHUTDOWN`, `ACL`, ...). A second account, `deployer`, is for the
+  except the administrative ones (`CONFIG SET`, `SHUTDOWN`, `ACL`, ...). A second account, `dbhost`, is for the
   agent. Passwords reach Redis through standard input and clients through env files, never through a process's
   arguments.
 - **TLS**: port 6380 takes TLS with the host's certificate; port 6379 takes plain connections, and only containers
@@ -212,8 +218,8 @@ in `/data/managed-mysql/projects/<name>/`, `/data/managed-postgresql/projects/<n
   else created the name in the meantime (another project's role may create roles), the creation fails, the
   project's registry entry is removed, and nothing is taken over. The MySQL procedures end any open transaction
   before they read, and claim a name only after its `CREATE USER` succeeded.
-- **Accounts** of MySQL and PostgreSQL connect over TLS only, have the privileges of database-deployer's projects on
-  their own databases, and nothing on the others or on the server.
+- **Accounts** of MySQL and PostgreSQL connect over TLS only, have every data and schema privilege on their own
+  databases, and nothing on the others or on the server.
 - **Self-test**: after a project is created and on **Test**, the agent connects as the project's account from a
   container on the `databases` network, as an application does. The account must reach its own database and must be
   refused everything else: other projects' databases, the system schemas or databases, account management beyond its
@@ -230,14 +236,19 @@ in `/data/managed-mysql/projects/<name>/`, `/data/managed-postgresql/projects/<n
 
 ## Backups
 
-The backup component is database-deployer's module 05, and a backup run is its `db-backup`. Backups are on when
+A backup run is `coolify-dbhost backup run`, daily on its timer. Backups are on when
 `BACKUP_LOCAL_ENABLED` (a repository in `BACKUP_DIR` on the server) or `BACKUP_S3_ENABLED` (a repository in S3) is
 set. With both, a run writes to the server, then copies the backup to S3.
 
+- **One repository per host.** Give each host its own `BACKUP_S3_PREFIX` (or bucket) and `BACKUP_DIR`. Every
+  snapshot carries the host name `coolify-dbhost` and the tag `server:ID` of the server that wrote it, and a run and
+  **Copy to S3 Now** refuse a repository that holds another server's backups. **Copy to S3 Now** also needs a backup
+  on this server to copy. In a nightly run, a copy that fails leaves the backup on the server, and the run reports
+  that it did not reach S3.
 - **The backup key**: every backup, and PostgreSQL's WAL archive, is encrypted with `/etc/coolify-dbhost/backup.key`
-  (mode 0600), generated once on the server. coolify-rs never reads, shows or stores it. A backup cannot be restored
-  without it, on the server or from S3, so the setup's **Backup Key** step and the Backups page explain how to copy it
-  over SSH. **I Have Saved It** records that a copy exists elsewhere; until then the Overview says so.
+  (root, mode 0400), generated once on the server. coolify-rs never reads, shows or stores it. A backup cannot be
+  restored without it, on the server or from S3, so the setup's **Backup Key** step and the Backups page explain how to
+  copy it over SSH. **I Have Saved It** records that a copy exists elsewhere; until then the Overview says so.
 - **Repositories**: each restic command runs in its own container from `coolify-dbhost/restic:0.20.0`, read-only and
   without a network unless it talks to S3. A repository names the server that writes to it, and a run refuses one
   that another server writes to.
@@ -273,7 +284,7 @@ page; **Restore to a Point in Time…** opens it with the newest restorable mome
 
 ## Restore
 
-A restore is database-deployer's `db-restore`. It takes one part of a backup, or more:
+A restore is `coolify-dbhost restore`. It takes one part of a backup, or more:
 
 | Part | What it replaces | Confirmation |
 |---|---|---|
@@ -290,7 +301,7 @@ A restore is database-deployer's `db-restore`. It takes one part of a backup, or
   logs up to that second. A PostgreSQL database is recovered with pgBackRest into a scratch server without a network,
   and dumped from there. The whole PostgreSQL server goes to a point in time, or to the end of the archive
   (`--until latest`), with pgBackRest in place. Redis, every MySQL database and Everything restore a backup only.
-  A restore that coolify-rs starts always names its source, as database-deployer's console does for its requests: a
+  A restore that coolify-rs starts always names its source: a
   backup with the place it is kept (`run` and `from`), or a point in time (`until`) for a database or the whole
   PostgreSQL server; a point in time with a `from` but no backup is refused. Only `coolify-dbhost restore` on the
   server keeps the defaults above.
@@ -302,7 +313,7 @@ A restore is database-deployer's `db-restore`. It takes one part of a backup, or
   Afterwards the task names its safety copies, and **Restore Safety Copy** (in the task's sheet, and on the task in
   Activity) opens the Restore page with that copy chosen, which undoes the restore. A restore of Everything also names
   the parts that failed.
-- **How it loads**: a backup of the host loads into MySQL as `deployer_restore`, which holds rights on the target
+- **How it loads**: a backup of the host loads into MySQL as `dbhost_restore`, which holds rights on the target
   database only while the load runs, so it cannot reach another database. PostgreSQL loads into a new database as the project's role and takes
   the name only when everything succeeded. A Redis is restored beside its data and swapped in while it is stopped.
 - A restore in place of a single database leaves older backups unable to start a recovery of that database to a point
@@ -341,8 +352,8 @@ kept with the task.
 
 ## Health checks and alerts
 
-The monitoring component is database-deployer's module 06; the health checks are its `db-watchdog`, and alerts its
-`send_alert` and `db-alert`.
+The monitoring component installs the health checks (`coolify-dbhost watchdog`, every 5 minutes on its timer) and the
+alerts (`coolify-dbhost alert`, which every unit's `OnFailure=` runs).
 
 - **Alerts** go to `ALERT_WEBHOOK_URL`, an https URL (a secret: coolify-rs never stores or shows it). Discord, Slack
   and Telegram (with `ALERT_TELEGRAM_CHAT_ID`) get their own message format; any other URL gets JSON:
@@ -379,7 +390,7 @@ at the top names them.
 
 ## Maintenance window
 
-The window is database-deployer's `db-maintenance`, at `MAINTENANCE_ONCALENDAR` (Sundays at 03:30 UTC by default),
+The window is `coolify-dbhost maintenance`, at `MAINTENANCE_ONCALENDAR` (Sundays at 03:30 UTC by default),
 and not caught up after the server was off. While it runs, the health checks leave the containers alone.
 
 1. **MySQL**: `mysqlcheck` of every table; the binary logs older than `MYSQL_BINLOG_EXPIRE_SECONDS` purged and the
@@ -486,27 +497,6 @@ offers only this.
 
 A removed host is not added again: the server check passes, but its setup is refused, because the server still is a
 database host. To manage its databases in coolify-rs again, recover its backups onto a new server.
-
-## Moving data from a database-deployer server
-
-coolify-rs does not take over a server that database-deployer set up. Its projects move to a new database host one at
-a time, by export and import, with a short downtime for each project. The old server keeps running until the last
-project has moved.
-
-1. Set up a new database host in coolify-rs, with the engines the old server runs.
-2. For each project:
-   1. Create the project on the new host (**New Project** on Databases), with the same engines, tenant prefix,
-      extensions and Redis memory as on the old server.
-   2. Put the applications that use the project into maintenance mode, so nothing writes to the old database.
-   3. On the old server, as root, export the project's database: `db-project export NAME --engine ENGINE`. It writes
-      the dump into the old server's exports directory, and prints its path.
-   4. Copy the dump off the old server, for example with `scp`.
-   5. On the new host's Databases page, choose **Import…** on the project's database, upload the dump, and type the
-      database's name to confirm. The import takes a safety copy first.
-   6. Run **Test** on the project, then point the applications at the new host's connection details (**Connection**)
-      and end their maintenance mode.
-   7. Redis caches start empty. A durable Redis moves as its applications fill it again.
-3. When every project has moved, run a backup on the new host, check it, and only then switch off the old server.
 
 ## Connecting applications
 
@@ -624,16 +614,15 @@ An operator with SSH access can use the agent directly, as root:
 
 ## Generated configuration
 
-The agent writes `my.cnf`, `postgresql.conf`, `pgbackrest.conf` and the capacity plan exactly as database-deployer's
-generators do. `crates/coolify-dbhost/tests/golden.rs` compares them byte for byte with the files in
-`compat/dbhost/golden/`, and the plan's JSON field by field with `capacity-plan.sh --json`. The cases are a matrix of
+The agent's `my.cnf`, `postgresql.conf`, `pgbackrest.conf` and capacity plan are held to reference outputs.
+`crates/coolify-dbhost/tests/golden.rs` compares them byte for byte with the files in `compat/dbhost/golden/`, and the
+plan's JSON field by field with each case's `capacity.json`. The cases are a matrix of
 30 machines (RAM 2, 4, 7.7, 16, 32 and 64 GB; 1 to 16 vCPU; 40, 150 and 640 GB of disk, all on auto) and configuration
 fixtures (one engine or both, backups on the server, in S3 or both, fixed sizes). The same test compares a Redis's
 configuration and Compose files, and a MySQL project's provisioning SQL, with `compat/dbhost/golden-render/`.
 
-`compat/dbhost/regen-golden.sh <database-deployer checkout>` writes those files again with the deployer's own
-generators. It runs them in an Ubuntu 24.04 container (with jq) without network, from a copy of the checkout's `lib/`,
-`scripts/` and `compose/redis` only, never its `.env`.
+A reference output changes only in the commit that changes what a host gets, and the commit says why. A failing
+comparison names the first line that differs and prints both files.
 
 ## Tasks
 

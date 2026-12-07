@@ -1,10 +1,10 @@
-//! Module 03, the managed PostgreSQL: database-deployer's `scripts/03-managed-postgresql.sh` and `lib/postgresql.sh`.
+//! The managed PostgreSQL.
 //!
 //! The image (the official one with pgBackRest and pgvector, built on the host), TLS, `postgresql.conf` checked by
 //! `postgres` before it is written, `pg_hba.conf`, the server-wide rights, every registered project and the exposure
-//! check, in the deployer's order. A different `POSTGRES_VERSION` never initialises an empty server beside existing
-//! data: a major upgrade is a migration. The `/data/managed-postgresql` layout, the container and the `databases`
-//! network keep the deployer's names (`compat/dbhost/name-map.toml`).
+//! check, in that order. A different `POSTGRES_VERSION` never initialises an empty server beside existing data: a major
+//! upgrade is a migration. The `/data/managed-postgresql` layout, the container and the `databases` network are part of
+//! the host's data: backups and clients use them.
 //!
 //! The WAL archive follows the backup targets (`pgbackrest`): with none, `archive_command` is `/bin/true` and the WAL is
 //! not kept.
@@ -41,12 +41,12 @@ const COMPOSE_PUBLIC: &str = include_str!("../assets/postgresql/compose.public.y
 const PG_HBA: &str = include_str!("../assets/postgresql/pg_hba.conf");
 const PROVISION: &str = include_str!("../assets/postgresql/provision.sql");
 
-/// `pg_image`: built on the host, never pushed.
+/// The server's image, built on the host, never pushed.
 pub fn image(c: &Config) -> String {
     format!("coolify-dbhost/postgresql:{}", c.get("POSTGRES_VERSION"))
 }
 
-/// `PG_RESTART_FLAG`: a change that needs a restart waits for the maintenance window or "Apply Now".
+/// The restart flag: a change that needs a restart waits for the maintenance window or "Apply Now".
 pub fn restart_flag() -> String {
     format!("{STATE_DIR}/postgresql-restart-required")
 }
@@ -55,7 +55,7 @@ fn compose_state() -> String {
     format!("{STATE_DIR}/postgresql-compose.sha256")
 }
 
-/// `pg_repo_dir`: repo1, on this server.
+/// pgBackRest's repository on this server, repo1.
 pub fn repo_dir(c: &Config) -> String {
     format!("{}/pgbackrest", c.get("BACKUP_DIR"))
 }
@@ -89,7 +89,7 @@ impl std::fmt::Debug for Ctx<'_> {
     }
 }
 
-/// `pg_psql -d DATABASE < sql`: the superuser through the local socket, statements on standard input, with the
+/// Runs `psql` on a database as the superuser through the local socket, statements on standard input, with the
 /// [`SEARCH_PATH`] pinned.
 pub fn psql(h: &dyn Host, database: &str, sql: &str) -> io::Result<String> {
     Ok(h.must_with(
@@ -115,8 +115,8 @@ pub fn psql(h: &dyn Host, database: &str, sql: &str) -> io::Result<String> {
     .stdout)
 }
 
-/// `pg_query DATABASE SQL`: unaligned rows, columns separated by a tab, with the [`SEARCH_PATH`] pinned. The SQL holds
-/// names and no secret.
+/// A query on a database as the superuser: unaligned rows, columns separated by a tab, with the [`SEARCH_PATH`] pinned.
+/// The SQL holds names and no secret.
 pub fn query(h: &dyn Host, database: &str, sql: &str) -> io::Result<String> {
     Ok(h.must(
         "docker",
@@ -176,7 +176,7 @@ fn compose_args(h: &dyn Host, c: &Config) -> io::Result<Vec<String>> {
     Ok(argv)
 }
 
-/// `pg_compose ARGS...`.
+/// Runs `docker compose` with the server's compose files and these arguments.
 fn compose(h: &dyn Host, c: &Config, args: &[&str]) -> io::Result<String> {
     let mut argv = compose_args(h, c)?;
     argv.extend(args.iter().map(|a| (*a).to_owned()));
@@ -184,7 +184,7 @@ fn compose(h: &dyn Host, c: &Config, args: &[&str]) -> io::Result<String> {
     Ok(h.must("docker", &refs)?.stdout)
 }
 
-/// `_pg_compose_fingerprint`: what compose would run, so a changed setting is noticed.
+/// A fingerprint of what compose would run, so a changed setting is noticed.
 fn compose_fingerprint(h: &dyn Host, c: &Config) -> String {
     let rendered = compose(h, c, &["config"]).unwrap_or_default();
     hex::encode(Sha256::digest(rendered.as_bytes()))
@@ -298,7 +298,7 @@ fn create_directories(c: &Ctx) -> io::Result<()> {
     Ok(())
 }
 
-/// `check_version`: the data directories of other major versions refuse the module.
+/// Refuses the module when a data directory belongs to another major version.
 fn check_version(c: &Ctx) -> io::Result<bool> {
     let h = c.host;
     let wanted = c.config.get("POSTGRES_VERSION");
@@ -378,7 +378,7 @@ fn create_tls(c: &Ctx) -> io::Result<bool> {
     Ok(changed)
 }
 
-/// `pg_build_image`: again when the Dockerfile or the base image changed. The Dockerfile needs no build context, so
+/// Builds the image, again when the Dockerfile or the base image changed. The Dockerfile needs no build context, so
 /// nothing of this server is sent to the builder.
 pub fn build_image(h: &dyn Host, log: &dyn Sink, config: &Config) -> io::Result<()> {
     log.step("Image")?;
@@ -435,9 +435,9 @@ pub fn image_fingerprint(dockerfile: &str, base_id: &str) -> String {
     hex::encode(Sha256::digest(format!("{df}  -\n{base_id}\n").as_bytes()))
 }
 
-/// `_pg_write_configs`: `pg_hba.conf`, `postgresql.conf` once `postgres` accepts it, and `pgbackrest.conf` for the
-/// backup targets. The directories are mounted, so the server sees a replaced file. Returns whether a file the running
-/// server reads changed.
+/// Writes `pg_hba.conf`, `postgresql.conf` once `postgres` accepts it, and `pgbackrest.conf` for the backup targets.
+/// The directories are mounted, so the server sees a replaced file. Returns whether a file the running server reads
+/// changed.
 pub fn write_server_configs(h: &dyn Host, c: &Config, facts: &HostFacts) -> io::Result<bool> {
     let mut changed = h.write_if_changed(&format!("{HOME}/conf/pg_hba.conf"), 0o644, PG_HBA)?;
     let conf = pgconf::render(c, facts);
@@ -497,7 +497,7 @@ fn write_config(c: &Ctx) -> io::Result<bool> {
     Ok(changed)
 }
 
-/// The figures the deployer prints after writing postgresql.conf.
+/// The figures printed after writing postgresql.conf.
 pub fn summary(conf: &str) -> String {
     const SHOWN: &[&str] = &[
         "shared_buffers",
@@ -611,7 +611,7 @@ fn start(c: &Ctx, mut changed: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// `pg_compose up -d`: the server container again, for a recovery after its container was removed.
+/// Starts the server container again (`docker compose up -d`), for a recovery after its container was removed.
 pub fn up(h: &dyn Host, c: &Config) -> io::Result<()> {
     compose(h, c, &["up", "-d", SERVICE])?;
     h.create_dir(STATE_DIR, 0o700)?;
@@ -622,7 +622,7 @@ pub fn up(h: &dyn Host, c: &Config) -> io::Result<()> {
     )
 }
 
-/// `pg_reload`: changed files and certificates without a restart. Values that need one set the flag.
+/// Reloads changed files and certificates without a restart. Values that need one set the flag.
 pub fn reload(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     query(h, "postgres", "SELECT pg_reload_conf()")?;
     // The postmaster reads the files asynchronously.
@@ -670,7 +670,7 @@ pub fn reload(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     Ok(())
 }
 
-/// `pg_apply_restart`: recreates the container with the present image, compose files and configuration.
+/// Recreates the container with the present image, compose files and configuration.
 pub fn apply_restart(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     compose(
         h,
@@ -695,7 +695,7 @@ fn provision(c: &Ctx) -> io::Result<()> {
     Ok(())
 }
 
-/// `pg_configure_archiving`: the archive follows the backup targets.
+/// Sets up the WAL archive, which follows the backup targets.
 fn archiving(c: &Ctx) -> io::Result<bool> {
     c.log.step("Backups and WAL archive")?;
     pgbackrest::configure_archiving(c.host, c.log, c.config)?;
@@ -967,6 +967,5 @@ mod tests {
         assert!(s.contains("shared_buffers="));
         assert_eq!(image(&config("")), "coolify-dbhost/postgresql:18");
         assert_ne!(image_fingerprint("a", "b"), image_fingerprint("a", "c"));
-        assert!(!DOCKERFILE.contains("database-deployer"));
     }
 }

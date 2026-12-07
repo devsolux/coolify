@@ -1,4 +1,4 @@
-//! The databases of projects on the managed MySQL: database-deployer's `bin/db-project.sh` and `lib/mysql.sh`.
+//! The databases of projects on the managed MySQL.
 //!
 //! The registry is `coolify_dbhost::projects::MYSQL_PROJECTS`; the rules (names, SQL, `connection.env`, conflicts)
 //! are in `coolify_dbhost::projects`, so coolify-rs checks a new project with the same code. What runs here reads
@@ -30,7 +30,7 @@ fn project_dir(name: &str) -> String {
     format!("{MYSQL_PROJECTS}/{name}")
 }
 
-/// `project_names`: every directory of the registry with a `project.conf`, sorted.
+/// The names of the MySQL projects: every directory of the registry with a `project.conf`, sorted.
 pub fn mysql_names(h: &dyn Host) -> Vec<String> {
     let out = h
         .run(
@@ -63,12 +63,12 @@ pub fn mysql_names(h: &dyn Host) -> Vec<String> {
     names
 }
 
-/// `project_exists`.
+/// Whether a MySQL project of that name is registered.
 pub fn mysql_exists(h: &dyn Host, name: &str) -> bool {
     valid_project_name(name) && h.exists(&format!("{}/project.conf", project_dir(name)))
 }
 
-/// `load_project`: the entry and its password. A damaged one is an error that names it.
+/// A project's registry entry and its password. A damaged one is an error that names it.
 pub fn load(h: &dyn Host, name: &str) -> io::Result<(MysqlProject, Secret)> {
     if !mysql_exists(h, name) {
         return Err(io::Error::new(
@@ -115,13 +115,13 @@ fn all_projects(h: &dyn Host) -> io::Result<Vec<MysqlProject>> {
         .collect()
 }
 
-/// The accounts of every registered project: with the system accounts, those the agent recreates by itself
-/// (`managed_accounts_sql`).
+/// The accounts of every registered project: with the system accounts (`MYSQL_SYSTEM_ACCOUNTS`), those the agent
+/// recreates by itself.
 pub fn mysql_accounts(h: &dyn Host) -> io::Result<Vec<String>> {
     Ok(all_projects(h)?.into_iter().map(|p| p.username).collect())
 }
 
-/// `project_databases`: the databases of a project.
+/// The databases of a project.
 pub fn mysql_databases(h: &dyn Host, p: &MysqlProject) -> io::Result<Vec<String>> {
     Ok(mysql::user_databases(h)?
         .into_iter()
@@ -129,8 +129,8 @@ pub fn mysql_databases(h: &dyn Host, p: &MysqlProject) -> io::Result<Vec<String>
         .collect())
 }
 
-/// `db-project delete NAME mysql`: the project's accounts, the rights of the definer and its registry entry; with
-/// `drop`, its databases first. The caller made the safety copy.
+/// `coolify-dbhost project delete NAME mysql`: the project's accounts, the rights of the definer and its registry
+/// entry; with `drop`, its databases first. The caller made the safety copy.
 pub fn delete_mysql(h: &dyn Host, c: &Config, name: &str, drop: bool) -> io::Result<()> {
     let (p, _) = load(h, name)?;
     require(h, c)?;
@@ -155,7 +155,7 @@ pub fn delete_mysql(h: &dyn Host, c: &Config, name: &str, drop: bool) -> io::Res
     Ok(())
 }
 
-/// `require_mysql`: on, and its container healthy.
+/// Fails unless MySQL is on and its container healthy.
 pub fn require(h: &dyn Host, c: &Config) -> io::Result<()> {
     if !c.mysql_enabled() {
         return Err(io::Error::other(
@@ -181,7 +181,7 @@ fn cluster_id(h: &dyn Host) -> String {
         .unwrap_or_default()
 }
 
-/// `apply_project NAME`: idempotent; the password is set only when it changed.
+/// Brings a project to its declared state. Idempotent; the password is set only when it changed.
 fn apply_project(
     h: &dyn Host,
     c: &Config,
@@ -207,7 +207,7 @@ fn apply_project(
     Ok(())
 }
 
-/// `apply mysql`: brings every project to its declared state, while the server is healthy.
+/// Brings every project to its declared state, while the server is healthy.
 pub fn apply_mysql(h: &dyn Host, c: &Config) -> io::Result<()> {
     if !c.mysql_enabled() || docker::health(h, MYSQL_CONTAINER) != "healthy" {
         return Ok(());
@@ -221,7 +221,7 @@ pub fn apply_mysql(h: &dyn Host, c: &Config) -> io::Result<()> {
     Ok(())
 }
 
-/// `create_mysql NAME PREFIX`.
+/// Creates a MySQL project with its database prefix, unless it exists.
 pub fn create_mysql(
     h: &dyn Host,
     log: &dyn Sink,
@@ -312,7 +312,7 @@ fn claimed(h: &dyn Host, p: &MysqlProject) -> io::Result<()> {
     }
 }
 
-/// `rotate_mysql NAME`: a new password, set at once.
+/// Gives a project a new password, set at once.
 pub fn rotate_mysql(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (project, _) = load(h, name)?;
     require(h, c)?;
@@ -346,7 +346,7 @@ fn sizes(h: &dyn Host) -> io::Result<Vec<(String, u64)>> {
         .collect())
 }
 
-/// `mysql_list_json`: one row per project.
+/// One row per project.
 pub fn mysql_rows(h: &dyn Host, c: &Config) -> io::Result<Vec<DatabaseRow>> {
     let state = docker::health(h, MYSQL_CONTAINER);
     let sizes = if state == "healthy" {
@@ -386,7 +386,7 @@ pub fn mysql_rows(h: &dyn Host, c: &Config) -> io::Result<Vec<DatabaseRow>> {
         .collect())
 }
 
-/// `all_json` for MySQL: every database, with the project it belongs to.
+/// Every MySQL database, with the project it belongs to.
 pub fn mysql_all(h: &dyn Host, c: &Config) -> io::Result<Vec<AnyDatabase>> {
     if !c.mysql_enabled() || docker::health(h, MYSQL_CONTAINER) != "healthy" {
         return Ok(Vec::new());
@@ -394,7 +394,7 @@ pub fn mysql_all(h: &dyn Host, c: &Config) -> io::Result<Vec<AnyDatabase>> {
     Ok(mysql_owners(&all_projects(h)?, &sizes(h)?))
 }
 
-/// `show NAME mysql`: the connection settings. They hold the password: the answer is never logged or stored.
+/// A project's connection settings. They hold the password: the answer is never logged or stored.
 pub fn mysql_show(h: &dyn Host, name: &str) -> io::Result<Value> {
     let (project, _) = load(h, name)?;
     let env = h.read_file(&format!("{}/connection.env", project_dir(name)))?;
@@ -415,8 +415,8 @@ pub fn mysql_show(h: &dyn Host, name: &str) -> io::Result<Value> {
     }))
 }
 
-/// `as_user USER PASSWORD SSL_MODE [DATABASE] < sql`: over the network with the server's image, as an application
-/// connects. The password goes in an env file, never on a command line.
+/// Runs `sql` as an account over the network with the server's image, as an application connects. The password goes in
+/// an env file, never on a command line.
 fn as_user(
     h: &dyn Host,
     user: &str,
@@ -509,7 +509,7 @@ impl SelfTest<'_> {
         )
     }
 
-    /// `expect_denied DESCRIPTION USER PASSWORD SSL_MODE SQL`.
+    /// Checks that MySQL denies `sql` to the account; a statement that runs, or fails for another reason, is an error.
     fn denied(
         &self,
         what: &str,
@@ -706,13 +706,11 @@ impl SelfTest<'_> {
         self.denied_project("global grant", &format!("GRANT SELECT ON *.* TO '{u}'@'%'"))?;
         self.denied_project(
             "change of a system account",
-            "ALTER USER 'deployer_backup'@'127.0.0.1' IDENTIFIED BY 'x'",
+            "ALTER USER 'dbhost_backup'@'127.0.0.1' IDENTIFIED BY 'x'",
         )?;
         self.denied_project(
             "system account through the procedure",
-            &format!(
-                "CALL managed.create_account('deployer_backup', 'xxxxxxxxxxxx', '{d}', 'data')"
-            ),
+            &format!("CALL managed.create_account('dbhost_backup', 'xxxxxxxxxxxx', '{d}', 'data')"),
         )?;
         self.denied_project(
             "system database through the procedure",
@@ -751,8 +749,8 @@ impl SelfTest<'_> {
     }
 }
 
-/// `test_mysql NAME`: proves what the project's account may and may not do. Whatever it creates is removed again,
-/// also when a check fails.
+/// The self-test of a project: proves what the project's account may and may not do. Whatever it creates is removed
+/// again, also when a check fails.
 pub fn test_mysql(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (project, password) = load(h, name)?;
     require(h, c)?;

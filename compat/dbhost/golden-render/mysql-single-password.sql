@@ -4,7 +4,7 @@ CREATE USER IF NOT EXISTS 'web_shop'@'%' IDENTIFIED BY '0123456789abcdef01234567
 ALTER USER 'web_shop'@'%' REQUIRE SSL;
 ALTER USER 'web_shop'@'%' IDENTIFIED BY '0123456789abcdef0123456789abcdef0123456789abcdef';
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `web\_shop`.* TO 'web_shop'@'%';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `web\_shop`.* TO 'deployer_accounts'@'localhost' WITH GRANT OPTION;
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `web\_shop`.* TO 'dbhost_accounts'@'localhost' WITH GRANT OPTION;
 GRANT SELECT ON managed.cluster TO 'web_shop'@'%';
 GRANT SELECT ON managed.firewall_rules TO 'web_shop'@'%';
 GRANT EXECUTE ON PROCEDURE managed.create_account TO 'web_shop'@'%';
@@ -12,4 +12,4 @@ GRANT EXECUTE ON PROCEDURE managed.grant_rights TO 'web_shop'@'%';
 GRANT EXECUTE ON PROCEDURE managed.revoke_rights TO 'web_shop'@'%';
 GRANT EXECUTE ON PROCEDURE managed.drop_account TO 'web_shop'@'%';
 REPLACE INTO managed.projects (account, name, database_name, database_prefix) VALUES ('web_shop', 'web-shop', 'web_shop', '');
-INSERT IGNORE INTO managed.accounts (account, project) SELECT DISTINCT d.User, 'web-shop' FROM mysql.db d WHERE d.Host = '%' AND d.User NOT IN ('root','deployer_accounts','deployer_backup','deployer_restore','deployer_monitor','deployer_health','mysql.sys','mysql.session','mysql.infoschema','acme_admin','web_shop') AND (REPLACE(d.Db, '\_', '_') = 'web_shop');
+INSERT IGNORE INTO managed.accounts (account, project) SELECT DISTINCT d.User, 'web-shop' FROM mysql.db d WHERE d.Host = '%' AND d.User NOT IN ('root','dbhost_accounts','dbhost_backup','dbhost_restore','dbhost_monitor','dbhost_health','mysql.sys','mysql.session','mysql.infoschema','acme_admin','web_shop') AND (REPLACE(d.Db, '\_', '_') = 'web_shop');

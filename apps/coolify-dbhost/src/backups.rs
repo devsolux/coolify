@@ -1,4 +1,4 @@
-//! Component 05, backups: database-deployer's `scripts/05-backups.sh`.
+//! The backups component: the timers, the key, the repositories and the WAL archive.
 //!
 //! It sets up the daily backup, on this server (`BACKUP_LOCAL_ENABLED`), in S3 (`BACKUP_S3_ENABLED`) or both, and the
 //! continuous WAL archive of PostgreSQL into the same targets. Without a target nothing runs, and existing backups
@@ -47,7 +47,8 @@ pub fn units(c: &Config) -> [(String, String); 4] {
     ]
 }
 
-/// `main`.
+/// Sets up the backups for the present settings: the units, the timers, the key, the repositories and the WAL archive.
+/// Without a backup target the timers stop.
 pub fn run(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     let changed = install_units(h, c)?;
     if !c.backups_enabled() {
@@ -88,7 +89,7 @@ pub fn run(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     Ok(true)
 }
 
-/// `install_runner`: the units are written whether backups are on or not, so turning them on needs no new files.
+/// Writes the units, whether backups are on or not, so turning them on needs no new files. True when one changed.
 fn install_units(h: &dyn Host, c: &Config) -> io::Result<bool> {
     let mut changed = false;
     for (name, text) in units(c) {
@@ -129,7 +130,7 @@ fn schedule(h: &dyn Host, log: &dyn Sink, changed: bool) -> io::Result<()> {
     log.ok(&format!("next backup: {next}"))
 }
 
-/// `setup_key`.
+/// Creates the backup key once, and asks for a copy outside this server until one is confirmed.
 fn setup_key(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     log.step("Backup key")?;
     Restic::new(h, c, log).ensure_key()?;
@@ -144,7 +145,7 @@ fn setup_key(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     ))
 }
 
-/// `setup_repositories`.
+/// Sets up the restic image and a repository for each backup target that is on.
 fn setup_repositories(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     log.step("Repositories")?;
     let r = Restic::new(h, c, log);
@@ -181,7 +182,7 @@ fn setup_repositories(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()
     Ok(())
 }
 
-/// `setup_postgresql`: the archive follows the backup targets; pgBackRest when there is one, nothing otherwise.
+/// The WAL archive of a healthy PostgreSQL follows the backup targets: pgBackRest when there is one, nothing otherwise.
 fn setup_postgresql(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     if !c.postgres_enabled() || docker::health(h, postgresql::CONTAINER) != "healthy" {
         return Ok(());
@@ -198,7 +199,7 @@ fn setup_postgresql(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> 
     }
 }
 
-/// `disable_backups`: the timers stop; existing backups are not touched.
+/// Turns backups off: the timers stop; existing backups are not touched.
 fn disable(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     log.step("Backups are off")?;
     for unit in timers() {

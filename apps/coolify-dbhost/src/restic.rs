@@ -1,5 +1,5 @@
-//! restic in a container, and the way data gets into a repository: the restic part of database-deployer's
-//! `lib/backup.sh`. The rules (retention, runs, the manifest) are in `coolify_dbhost::backup`.
+//! restic in a container, and the way data gets into a repository. The rules (retention, runs, the manifest) are in
+//! `coolify_dbhost::backup`.
 //!
 //! Every restic runs in its own container from `RESTIC_IMAGE`, read-only, without a network unless it talks to S3. The
 //! key is mounted read-only; the S3 keys reach it through an env file, never through the arguments of a process.
@@ -38,7 +38,7 @@ impl std::fmt::Debug for Restic<'_> {
     }
 }
 
-/// `repository_state`.
+/// The state of a repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
     Ready,
@@ -104,7 +104,7 @@ impl<'a> Restic<'a> {
         self
     }
 
-    /// `ensure_restic`: a local copy of the image with the agent's label.
+    /// Builds the local copy of the restic image with the agent's label, unless it exists.
     pub fn ensure_image(&self) -> io::Result<()> {
         if self
             .h
@@ -238,7 +238,7 @@ impl<'a> Restic<'a> {
         .map(Some)
     }
 
-    /// `restic REPOSITORY ARGS...`.
+    /// Runs restic on a repository with these arguments.
     pub fn run(&self, repo: Repository, args: &[&str]) -> io::Result<Output> {
         self.run_with(repo, &[], args)
     }
@@ -256,7 +256,8 @@ impl<'a> Restic<'a> {
         self.h.run("docker", &refs, None)
     }
 
-    /// `COMMAND | restic REPOSITORY ARGS...`, without a shell and without the stream passing through the agent.
+    /// Runs restic on a repository with these arguments, with the standard output of `producer` as its input, without a
+    /// shell and without the stream passing through the agent.
     pub fn from_stream(
         &self,
         repo: Repository,
@@ -269,8 +270,8 @@ impl<'a> Restic<'a> {
         self.h.pipe(producer, ("docker", &refs))
     }
 
-    /// `COMMAND | filter | restic REPOSITORY ARGS...`, where the agent is the filter: `check` reads every line on its
-    /// way into the repository, which gets it unchanged.
+    /// Runs restic on a repository with these arguments, with the standard output of `producer` streamed through the
+    /// agent as its input: `check` reads every line on its way into the repository, which gets it unchanged.
     pub fn from_stream_through(
         &self,
         repo: Repository,
@@ -291,7 +292,7 @@ impl<'a> Restic<'a> {
         )
     }
 
-    /// `restic REPOSITORY ARGS... | COMMAND`.
+    /// Runs restic on a repository with these arguments, its standard output streamed into `consumer`.
     pub fn into_stream(
         &self,
         repo: Repository,
@@ -304,8 +305,9 @@ impl<'a> Restic<'a> {
         self.h.pipe(("docker", &refs), consumer)
     }
 
-    /// `restic REPOSITORY ARGS... | filter | COMMAND`, where the agent is the filter: each line restic prints passes
-    /// through `each` ([`Host::stream`]). Without a consumer the lines are only read.
+    /// Runs restic on a repository with these arguments, its standard output streamed through the agent into
+    /// `consumer`: each line restic prints passes through `each` ([`Host::stream`]). Without a consumer the lines are
+    /// only read.
     pub fn through(
         &self,
         repo: Repository,
@@ -319,7 +321,7 @@ impl<'a> Restic<'a> {
         self.h.stream(("docker", &refs), each, consumer)
     }
 
-    /// `s3_reachable`: restic itself would repeat a failing request for a quarter of an hour.
+    /// Whether S3 answers: restic itself would repeat a failing request for a quarter of an hour.
     pub fn s3_reachable(&self) -> bool {
         self.h.succeeds(
             "curl",
@@ -339,7 +341,7 @@ impl<'a> Restic<'a> {
         )
     }
 
-    /// `repository_state`.
+    /// The state of a repository.
     pub fn state(&self, repo: Repository) -> io::Result<State> {
         if repo == Repository::Server && !self.h.exists(&format!("{}/config", self.local_dir())) {
             return Ok(State::Missing);
@@ -361,8 +363,8 @@ impl<'a> Restic<'a> {
         })
     }
 
-    /// `ensure_key`: the backup key, generated once. A server that holds backups but has lost its key gets no new one:
-    /// that would make the old backups unreadable next to the new ones.
+    /// Generates the backup key once. A server that holds backups but has lost its key gets no new one: that would make
+    /// the old backups unreadable next to the new ones.
     pub fn ensure_key(&self) -> io::Result<()> {
         if self
             .h
@@ -387,8 +389,8 @@ impl<'a> Restic<'a> {
         self.log.ok("generated the backup key")
     }
 
-    /// `ensure_repository`: both repositories share the parameters that cut data into blocks, so a copy stores nothing
-    /// twice. A new one takes them from the other when that one exists.
+    /// Creates a repository unless it exists. Both repositories share the parameters that cut data into blocks, so a
+    /// copy stores nothing twice. A new one takes them from the other when that one exists.
     pub fn ensure_repository(&self, repo: Repository) -> io::Result<()> {
         self.ensure_image()?;
         self.h.create_dir(BACKUP_CACHE, 0o700)?;
@@ -429,7 +431,7 @@ impl<'a> Restic<'a> {
         }
     }
 
-    /// `snapshots REPOSITORY [FILTER...]`.
+    /// The snapshots of a repository, narrowed by the restic options in `filter`.
     pub fn snapshots(&self, repo: Repository, filter: &[&str]) -> io::Result<Vec<Snapshot>> {
         let mut args = vec!["snapshots", "--json", "--no-lock"];
         args.extend_from_slice(filter);
@@ -453,19 +455,19 @@ impl<'a> Restic<'a> {
         })
     }
 
-    /// `list_runs`.
+    /// The finished runs of a repository, oldest first.
     pub fn runs(&self, repo: Repository) -> io::Result<Vec<Run>> {
         Ok(rules::list_runs(
             &self.snapshots(repo, &["--tag", "manifest"])?,
         ))
     }
 
-    /// `latest_run`.
+    /// The newest complete run of a repository, otherwise the newest partial one.
     pub fn latest(&self, repo: Repository) -> io::Result<Option<String>> {
         Ok(rules::latest_run(&self.runs(repo)?).map(str::to_owned))
     }
 
-    /// `snapshot_of`.
+    /// The newest snapshot of `item` in a run.
     pub fn snapshot_of(
         &self,
         repo: Repository,
@@ -477,7 +479,7 @@ impl<'a> Restic<'a> {
         Ok(rules::snapshot_of(&s, run, item).map(str::to_owned))
     }
 
-    /// `read_manifest`.
+    /// The manifest of a run.
     pub fn manifest(&self, repo: Repository, run: &str) -> io::Result<Manifest> {
         let Some(id) = self.snapshot_of(repo, run, "manifest.json")? else {
             return Err(io::Error::other(format!(
@@ -492,11 +494,22 @@ impl<'a> Restic<'a> {
                 clip(&last_line(&combined(&out)), 200)
             )));
         }
-        serde_json::from_str(&out.stdout)
-            .map_err(|e| io::Error::other(format!("the manifest of {run} is damaged: {e}")))
+        let manifest: Manifest = serde_json::from_str(&out.stdout)
+            .map_err(|e| io::Error::other(format!("the manifest of {run} is damaged: {e}")))?;
+        if manifest.format != rules::MANIFEST_FORMAT {
+            return Err(io::Error::other(format!(
+                "the manifest of {run} has an unsupported format"
+            )));
+        }
+        if manifest.run != run {
+            return Err(io::Error::other(format!(
+                "the manifest does not belong to run {run}"
+            )));
+        }
+        Ok(manifest)
     }
 
-    /// `server_tag`: `server:ID`, the id generated once.
+    /// This server's tag, `server:ID`, the id generated once.
     pub fn server_tag(&self) -> io::Result<String> {
         let id = self
             .h
@@ -513,7 +526,7 @@ impl<'a> Restic<'a> {
         Ok(format!("server:{id}"))
     }
 
-    /// `check_owner`: refuses a repository that holds runs of another server.
+    /// Refuses a repository that holds runs of another server.
     pub fn check_owner(&self, repo: Repository) -> io::Result<()> {
         let tag = self.server_tag()?;
         let foreign = rules::foreign_runs(&self.snapshots(repo, &["--tag", "manifest"])?, &tag);
@@ -527,7 +540,7 @@ impl<'a> Restic<'a> {
         }
     }
 
-    /// `begin_run`.
+    /// Starts a run: its name, with `suffix`, and the time its snapshots carry.
     pub fn begin(&self, suffix: &str) -> io::Result<Writing> {
         let (run, time) = rules::run_name(chrono::Utc::now(), suffix);
         Ok(Writing {
@@ -552,8 +565,8 @@ impl<'a> Restic<'a> {
         ]
     }
 
-    /// `store_stream`: keeps what a command prints as the item. Nothing is kept when the command fails; its last line
-    /// of standard error is logged.
+    /// Keeps what a command prints as the item. Nothing is kept when the command fails; its last line of standard error
+    /// is logged.
     pub fn store_stream(
         &self,
         w: &mut Writing,
@@ -658,7 +671,7 @@ impl<'a> Restic<'a> {
         }
     }
 
-    /// `store_directory`: `source` on this server becomes `/ITEM` in the snapshot. Files that changed while they were
+    /// Stores a directory: `source` on this server becomes `/ITEM` in the snapshot. Files that changed while they were
     /// read are a warning (restic's exit code 3); the rest of the snapshot is complete.
     pub fn store_directory(
         &self,
@@ -687,7 +700,7 @@ impl<'a> Restic<'a> {
         Ok(true)
     }
 
-    /// `store_files`: the item `files`, several paths of this server under one parent, `/files`.
+    /// Stores the item `files`: several paths of this server under one parent, `/files`.
     pub fn store_files(
         &self,
         w: &mut Writing,
@@ -717,7 +730,7 @@ impl<'a> Restic<'a> {
         Ok(true)
     }
 
-    /// `store_manifest`: the last snapshot of a run.
+    /// Stores the manifest, the last snapshot of a run.
     pub fn store_manifest(&self, w: &Writing, status: RunStatus) -> io::Result<()> {
         let repo = rules::primary(self.c);
         let host = self
@@ -759,7 +772,7 @@ impl<'a> Restic<'a> {
         }
     }
 
-    /// `apply_retention`.
+    /// Forgets this server's snapshots older than `days` in a repository, then prunes it with the options in `prune`.
     pub fn apply_retention(&self, repo: Repository, days: i64, prune: &[&str]) -> io::Result<()> {
         let tag = self.server_tag()?;
         let snapshots = self.snapshots(repo, &["--tag", &tag])?;
@@ -783,7 +796,7 @@ impl<'a> Restic<'a> {
         }
     }
 
-    /// `free_percent` of `BACKUP_DIR`.
+    /// How much of the disk of `BACKUP_DIR` is free, in percent.
     pub fn free_percent(&self) -> io::Result<i64> {
         let out = self
             .h
@@ -813,8 +826,8 @@ impl<'a> Restic<'a> {
         }
     }
 
-    /// `free_space`: removes the oldest runs on this server until `BACKUP_MIN_FREE_PERCENT` of the disk is free. The
-    /// newest stays, the newest three when there is no copy in S3. Returns false when the disk stays too full.
+    /// Removes the oldest runs on this server until `BACKUP_MIN_FREE_PERCENT` of the disk is free. The newest stays,
+    /// the newest three when there is no copy in S3. Returns false when the disk stays too full.
     pub fn free_space(&self) -> io::Result<bool> {
         if !self.c.local_enabled() || self.state(Repository::Server)? != State::Ready {
             return Ok(true);
@@ -878,7 +891,7 @@ impl<'a> Restic<'a> {
     }
 }
 
-/// `unpause_all`: lets every Redis go that a run froze.
+/// Lets every Redis go that a run froze.
 pub fn unpause_all(h: &dyn Host) -> io::Result<()> {
     let Ok(list) = h.read_file(PAUSED_FILE) else {
         return Ok(());
@@ -889,7 +902,7 @@ pub fn unpause_all(h: &dyn Host) -> io::Result<()> {
     h.remove_file(PAUSED_FILE)
 }
 
-/// `pause_containers`.
+/// Freezes a container, and records it first so that it is let go again.
 pub fn pause(h: &dyn Host, container: &str) -> io::Result<()> {
     let mut list = h.read_file(PAUSED_FILE).unwrap_or_default();
     list.push_str(container);
@@ -969,7 +982,7 @@ mod tests {
         assert!(call.contains("--volume /etc/coolify-dbhost/backup.key:/run/backup.key:ro"));
         assert!(call.contains("--network none"));
         assert!(call.contains("--env RESTIC_REPOSITORY=/repository"));
-        assert!(call.contains("--hostname database-deployer"));
+        assert!(call.contains("--hostname coolify-dbhost"));
         assert!(call.ends_with(
             "coolify-dbhost/restic:0.20.0 --retry-lock 15m -o s3.bucket-lookup=path -o s3.region=eu-central-1 cat config"
         ));
@@ -1102,6 +1115,30 @@ mod tests {
         assert_eq!(w.items[0].size, 10);
         let tags = format!("--tag run:{} --tag server:abc", w.run);
         assert!(calls(&good, RUN).iter().any(|c| c.contains(&tags)));
+    }
+
+    #[test]
+    fn every_manifest_reader_requires_the_current_format_and_selected_run() {
+        let run = "20261201T020000Z";
+        for (format, name, reason) in [
+            (2, run, "unsupported format"),
+            (3, "20261202T020000Z", "does not belong"),
+        ] {
+            let h = Fake::default();
+            let manifest = serde_json::json!({"format":format,"run":name,"status":"complete","host":"db","completed":0,"items":[]});
+            h.answer_inner(
+                " snapshots --json",
+                0,
+                r#"[{"id":"m","paths":["/manifest.json"],"tags":["run:20261201T020000Z"]}]"#,
+            )
+            .answer_inner(" dump --quiet m /manifest.json", 0, &manifest.to_string());
+            let c = config("");
+            let log = Lines::default();
+            let err = Restic::new(&h, &c, &log)
+                .manifest(Repository::Server, run)
+                .unwrap_err();
+            assert!(err.to_string().contains(reason), "{err}");
+        }
     }
 
     #[test]

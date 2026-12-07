@@ -1,9 +1,8 @@
-//! Module 02, the managed MySQL 8.4: database-deployer's `scripts/02-managed-mysql.sh` and `lib/mysql.sh`.
+//! The managed MySQL 8.4.
 //!
 //! TLS, the system accounts, the account procedures of the `managed` schema, every registered project, the trusted
-//! sources and the exposure check, in the deployer's order. The `/data/managed-mysql` layout, the container, the
-//! `databases` network, the `managed` schema and the internal accounts keep the deployer's names
-//! (`compat/dbhost/name-map.toml`), so a host's data and its clients look the same.
+//! sources and the exposure check, in that order. The `/data/managed-mysql` layout, the container, the `databases`
+//! network, the `managed` schema and the internal accounts are part of the host's data: backups and clients use them.
 
 use std::io;
 
@@ -27,11 +26,11 @@ pub const TOOLS_IMAGE: &str = "coolify-dbhost/mysql-tools:8.4";
 /// The accounts the agent recreates by itself; never a project's.
 pub const SYSTEM_ACCOUNTS: &[&str] = &[
     "root",
-    "deployer_accounts",
-    "deployer_backup",
-    "deployer_restore",
-    "deployer_monitor",
-    "deployer_health",
+    "dbhost_accounts",
+    "dbhost_backup",
+    "dbhost_restore",
+    "dbhost_monitor",
+    "dbhost_health",
     "mysql.sys",
     "mysql.session",
     "mysql.infoschema",
@@ -137,9 +136,9 @@ const PLAIN_NAME: &str = "[^A-Za-z0-9_$-]";
 /// Starts the line of a name that [`user_databases`] reads as hexadecimal.
 const HEX_MARK: char = '#';
 
-/// `mysql_user_databases`: every database a project could own, by its exact name. Batch mode escapes a tab, a line
-/// break and a backslash, and without it a line break would split a name over two lines; so a name with any character
-/// beyond letters, digits, `_`, `$` and `-` comes back as hexadecimal after [`HEX_MARK`] and is decoded.
+/// Every database a project could own, by its exact name. Batch mode escapes a tab, a line break and a backslash, and
+/// without it a line break would split a name over two lines; so a name with any character beyond letters, digits, `_`,
+/// `$` and `-` comes back as hexadecimal after [`HEX_MARK`] and is decoded.
 pub fn user_databases(h: &dyn Host) -> io::Result<Vec<String>> {
     let out = root(
         h,
@@ -202,7 +201,7 @@ pub fn dump_databases(h: &dyn Host, log: &dyn Sink) -> io::Result<Vec<String>> {
     Ok(keep)
 }
 
-/// `mysql_compose`: the compose files the settings enable.
+/// Runs `docker compose` with the compose files the settings enable.
 pub(crate) fn compose(h: &dyn Host, c: &Config, args: &[&str]) -> io::Result<()> {
     // The public file reads the port from the environment of compose; an env file beside it carries it.
     let env = format!("{HOME}/.env");
@@ -324,7 +323,7 @@ fn create_directories(c: &Ctx) -> io::Result<()> {
     Ok(())
 }
 
-/// `ensure_secret_file FILE BYTES MODE OWNER:GROUP`: generated once, never overwritten. `bytes` random bytes, as hex.
+/// A secret file, generated once and never overwritten: `bytes` random bytes, as hex, with `mode` and `owner`.
 pub fn ensure_secret(
     h: &dyn Host,
     log: &dyn Sink,
@@ -344,7 +343,7 @@ pub fn ensure_secret(
     Ok(())
 }
 
-/// `gen_hex`: `openssl rand -hex N`.
+/// `bytes` random bytes as hex, from `openssl rand -hex`.
 pub fn random_hex(h: &dyn Host, bytes: u32) -> io::Result<String> {
     let n = bytes.to_string();
     let v = h.must("openssl", &["rand", "-hex", &n])?.stdout;
@@ -412,16 +411,12 @@ fn create_secrets(c: &Ctx) -> io::Result<()> {
         ("root", client_cnf("root", &root_pw, ADMIN)),
         (
             "backup",
-            client_cnf(
-                "deployer_backup",
-                &read_secret(h, "backup_password")?,
-                ADMIN,
-            ),
+            client_cnf("dbhost_backup", &read_secret(h, "backup_password")?, ADMIN),
         ),
         (
             "restore",
             client_cnf(
-                "deployer_restore",
+                "dbhost_restore",
                 &read_secret(h, "restore_password")?,
                 ADMIN,
             ),
@@ -429,18 +424,14 @@ fn create_secrets(c: &Ctx) -> io::Result<()> {
         (
             "monitor",
             client_cnf(
-                "deployer_monitor",
+                "dbhost_monitor",
                 &read_secret(h, "monitor_password")?,
                 ADMIN,
             ),
         ),
         (
             "health",
-            client_cnf(
-                "deployer_health",
-                &read_secret(h, "health_password")?,
-                ADMIN,
-            ),
+            client_cnf("dbhost_health", &read_secret(h, "health_password")?, ADMIN),
         ),
     ];
     for (name, content) in files {
@@ -485,7 +476,6 @@ pub fn tools_dockerfile() -> String {
     .join("\n")
 }
 
-/// `ensure_mysql_tools [--rebuild]`.
 /// A tool of the MySQL tools image against the running server, through its socket: no network, the root
 /// credentials as a read-only file.
 pub fn tools_argv(tool: &[&str]) -> Vec<String> {
@@ -514,6 +504,7 @@ pub fn tools_argv(tool: &[&str]) -> Vec<String> {
     argv
 }
 
+/// Builds the MySQL tools image when it is missing, or again with `rebuild`.
 pub fn ensure_tools(h: &dyn Host, log: &dyn Sink, rebuild: bool) -> io::Result<()> {
     if !rebuild && h.succeeds("docker", &["image", "inspect", TOOLS_IMAGE]) {
         return Ok(());
@@ -609,7 +600,7 @@ fn write_config(c: &Ctx) -> io::Result<bool> {
     Ok(changed)
 }
 
-/// The figures the deployer prints after writing my.cnf.
+/// The figures printed after writing my.cnf.
 pub fn summary(mycnf: &str) -> String {
     const SHOWN: &[&str] = &[
         "innodb_buffer_pool_size",
@@ -708,7 +699,7 @@ fn start(c: &Ctx, mut changed: bool) -> io::Result<()> {
     docker::wait_healthy(h, c.log, CONTAINER, 600)
 }
 
-/// `render_template`: `@@NAME@@` from `values`; an unknown name is an error.
+/// Replaces each `@@NAME@@` of a template with its value from `values`; an unknown name is an error.
 pub fn render(template: &str, values: &[(&str, String)]) -> io::Result<String> {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
@@ -815,7 +806,7 @@ impl Passwords {
         })
     }
 
-    /// The hash that says whether a secret changed, over the files in the deployer's order (`cat *_password`).
+    /// The hash that says whether a secret changed, over the files in a fixed order (`cat *_password`).
     fn fingerprint(&self) -> String {
         let all = format!(
             "{}{}{}{}{}",
@@ -827,10 +818,10 @@ impl Passwords {
     /// Sets every password again.
     fn alter_sql(&self) -> String {
         [
-            ("deployer_backup", &self.backup),
-            ("deployer_restore", &self.restore),
-            ("deployer_monitor", &self.monitor),
-            ("deployer_health", &self.health),
+            ("dbhost_backup", &self.backup),
+            ("dbhost_restore", &self.restore),
+            ("dbhost_monitor", &self.monitor),
+            ("dbhost_health", &self.health),
             ("root", &self.root),
         ]
         .iter()
@@ -1080,7 +1071,7 @@ mod tests {
         assert!(local.contains("VALUES ('id-1', 'db-01', 'managed-mysql', 3306, 1);"));
         assert!(
             pw.alter_sql()
-                .contains("ALTER USER 'deployer_backup'@'127.0.0.1' IDENTIFIED BY 'bbbb")
+                .contains("ALTER USER 'dbhost_backup'@'127.0.0.1' IDENTIFIED BY 'bbbb")
         );
     }
 
@@ -1108,8 +1099,8 @@ mod tests {
     #[test]
     fn option_files_quote_the_password() {
         assert_eq!(
-            client_cnf("deployer_backup", "abc", ADMIN),
-            "[client]\nuser=deployer_backup\npassword=\"abc\"\nhost=127.0.0.1\nport=33062\nprotocol=TCP\nssl-mode=VERIFY_CA\nssl-ca=/etc/mysql/tls/ca.pem"
+            client_cnf("dbhost_backup", "abc", ADMIN),
+            "[client]\nuser=dbhost_backup\npassword=\"abc\"\nhost=127.0.0.1\nport=33062\nprotocol=TCP\nssl-mode=VERIFY_CA\nssl-ca=/etc/mysql/tls/ca.pem"
         );
     }
 

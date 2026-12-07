@@ -1,4 +1,4 @@
-//! The `postgresql.conf` of the managed PostgreSQL: `pg_conf` of database-deployer's `lib/postgresql.sh`, sized for
+//! The `postgresql.conf` of the managed PostgreSQL, sized for
 //! the server's RAM, CPUs and disk.
 
 use crate::config::{Config, HostFacts, clamp};

@@ -1,8 +1,8 @@
-//! Alerts: database-deployer's `send_alert` (`lib/common.sh`) and `bin/db-alert.sh`.
+//! Alerts: delivering a message to the webhook.
 //!
 //! The payload is built by `coolify_dbhost::alert`; here it is delivered. The URL and the payload reach curl as a
 //! config on standard input, never on the command line: both hold secrets or internal details. Without a webhook an
-//! alert is only logged, and counts as sent, as in the deployer.
+//! alert is only logged, and counts as sent.
 
 use std::io;
 
@@ -17,7 +17,7 @@ pub const COMPONENT: &str = "alert";
 /// The unit that `OnFailure=` starts for a failed unit.
 pub const ALERT_UNIT: &str = "coolify-dbhost-alert@";
 
-/// `alert_host`: `ALERT_HOST_LABEL`, else the server's full name, else its short one.
+/// The name of this host in alerts: `ALERT_HOST_LABEL`, else the server's full name, else its short one.
 pub fn host_label(h: &dyn Host, c: &Config) -> String {
     let label = c.get("ALERT_HOST_LABEL");
     if !label.is_empty() {
@@ -34,8 +34,8 @@ pub fn host_label(h: &dyn Host, c: &Config) -> String {
     String::new()
 }
 
-/// `send_alert SEVERITY TITLE BODY`: true when the receiver took it, or when no webhook is set (it is logged then);
-/// false when the URL is refused or the delivery failed.
+/// Sends an alert to the webhook: true when the receiver took it, or when no webhook is set (it is logged then); false
+/// when the URL is refused or the delivery failed.
 pub fn send(
     h: &dyn Host,
     log: &dyn Sink,
@@ -92,7 +92,7 @@ pub fn valid_unit(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-'))
 }
 
-/// `db-alert unit NAME`: a unit failed.
+/// `coolify-dbhost alert unit NAME`: a unit failed.
 pub fn unit_failed(h: &dyn Host, log: &dyn Sink, c: &Config, unit: &str) -> io::Result<bool> {
     if !valid_unit(unit) {
         return Err(io::Error::new(
@@ -124,7 +124,7 @@ pub fn unit_failed(h: &dyn Host, log: &dyn Sink, c: &Config, unit: &str) -> io::
     )
 }
 
-/// `db-alert test`: a message that says alerts work.
+/// `coolify-dbhost alert test`: a message that says alerts work.
 pub fn test(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     send(
         h,

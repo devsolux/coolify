@@ -16,7 +16,7 @@
 DELIMITER $$
 
 DROP PROCEDURE IF EXISTS managed.check_request$$
-CREATE DEFINER = 'deployer_accounts'@'localhost' PROCEDURE managed.check_request(
+CREATE DEFINER = 'dbhost_accounts'@'localhost' PROCEDURE managed.check_request(
   IN p_account VARCHAR(64) CHARACTER SET utf8mb4, IN p_database VARCHAR(64) CHARACTER SET utf8mb4, OUT p_project VARCHAR(24) CHARACTER SET utf8mb4)
   READS SQL DATA SQL SECURITY DEFINER
 BEGIN
@@ -53,7 +53,7 @@ BEGIN
 END$$
 
 DROP FUNCTION IF EXISTS managed.rights_list$$
-CREATE DEFINER = 'deployer_accounts'@'localhost' FUNCTION managed.rights_list(p_rights VARCHAR(8) CHARACTER SET utf8mb4) RETURNS VARCHAR(400) CHARACTER SET utf8mb4
+CREATE DEFINER = 'dbhost_accounts'@'localhost' FUNCTION managed.rights_list(p_rights VARCHAR(8) CHARACTER SET utf8mb4) RETURNS VARCHAR(400) CHARACTER SET utf8mb4
   DETERMINISTIC NO SQL SQL SECURITY DEFINER
 BEGIN
   RETURN CASE p_rights
@@ -64,7 +64,7 @@ BEGIN
 END$$
 
 DROP PROCEDURE IF EXISTS managed.create_account$$
-CREATE DEFINER = 'deployer_accounts'@'localhost' PROCEDURE managed.create_account(
+CREATE DEFINER = 'dbhost_accounts'@'localhost' PROCEDURE managed.create_account(
   IN p_account VARCHAR(64) CHARACTER SET utf8mb4, IN p_password VARCHAR(128) CHARACTER SET utf8mb4,
   IN p_database VARCHAR(64) CHARACTER SET utf8mb4, IN p_rights VARCHAR(8) CHARACTER SET utf8mb4)
   MODIFIES SQL DATA SQL SECURITY DEFINER
@@ -119,7 +119,7 @@ BEGIN
 END$$
 
 DROP PROCEDURE IF EXISTS managed.grant_rights$$
-CREATE DEFINER = 'deployer_accounts'@'localhost' PROCEDURE managed.grant_rights(
+CREATE DEFINER = 'dbhost_accounts'@'localhost' PROCEDURE managed.grant_rights(
   IN p_account VARCHAR(64) CHARACTER SET utf8mb4, IN p_database VARCHAR(64) CHARACTER SET utf8mb4, IN p_rights VARCHAR(8) CHARACTER SET utf8mb4)
   MODIFIES SQL DATA SQL SECURITY DEFINER
 BEGIN
@@ -140,7 +140,7 @@ BEGIN
 END$$
 
 DROP PROCEDURE IF EXISTS managed.revoke_rights$$
-CREATE DEFINER = 'deployer_accounts'@'localhost' PROCEDURE managed.revoke_rights(
+CREATE DEFINER = 'dbhost_accounts'@'localhost' PROCEDURE managed.revoke_rights(
   IN p_account VARCHAR(64) CHARACTER SET utf8mb4, IN p_database VARCHAR(64) CHARACTER SET utf8mb4)
   MODIFIES SQL DATA SQL SECURITY DEFINER
 BEGIN
@@ -157,7 +157,7 @@ BEGIN
 END$$
 
 DROP PROCEDURE IF EXISTS managed.drop_account$$
-CREATE DEFINER = 'deployer_accounts'@'localhost' PROCEDURE managed.drop_account(IN p_account VARCHAR(64) CHARACTER SET utf8mb4)
+CREATE DEFINER = 'dbhost_accounts'@'localhost' PROCEDURE managed.drop_account(IN p_account VARCHAR(64) CHARACTER SET utf8mb4)
   MODIFIES SQL DATA SQL SECURITY DEFINER
 BEGIN
   DECLARE v_project VARCHAR(24) CHARACTER SET utf8mb4;

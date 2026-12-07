@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The agent lab (ADR 0016): the agent's components and project tools against real Docker, a real MySQL 8.4,
-# PostgreSQL 18 and Redis 8, inside a Docker-in-Docker container. The scenarios are database-deployer's
-# tests/integration/lab.sh with the agent's names (compat/dbhost/name-map.toml), and contract.sh is the deployer's
-# tenant contract, unchanged. systemctl, ufw and journalctl are stubs, so the parts that need systemd, ufw or a reboot
-# are checked on a real server instead (deploy/zenyx-cloud-8/README.md). Alerts go to receiver.py, an https webhook
-# inside the lab.
+# PostgreSQL 18 and Redis 8, inside a Docker-in-Docker container: setup, projects, backups, restores, recovery onto a
+# second host, jobs through rpc, health checks and alerts, the maintenance window, and contract.sh, the tenant contract
+# of a MySQL project. systemctl, ufw and journalctl are stubs, so the parts that need systemd, ufw or a reboot are
+# checked on a real server instead (deploy/zenyx-cloud-8/README.md). Alerts go to receiver.py, an https webhook inside
+# the lab.
 #
 #   compat/dbhost/lab/lab.sh [--keep]
 #     --keep   leave the lab container running (docker exec -it NAME sh; the name is printed)

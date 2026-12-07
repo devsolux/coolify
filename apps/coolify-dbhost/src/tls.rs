@@ -1,8 +1,8 @@
-//! TLS for the engines: database-deployer's `ensure_ca` and `ensure_server_cert` (`lib/common.sh`).
+//! TLS for the engines: the host's root CA and a server certificate for each engine.
 //!
 //! One root CA per host, kept for ten years, so clients keep trusting it across server certificates; one server
-//! certificate per engine or Redis, for 825 days, naming the container and `PUBLIC_HOST`. `openssl` does the work, as
-//! in the deployer; the private keys never leave the host and never reach a log.
+//! certificate per engine or Redis, for 825 days, naming the container and `PUBLIC_HOST`. `openssl` does the
+//! work; the private keys never leave the host and never reach a log.
 
 use std::io;
 
@@ -45,7 +45,7 @@ fn install(h: &dyn Host, src: &str, dst: &str, mode: &str, owner: &str) -> io::R
     Ok(())
 }
 
-/// `ensure_ca`: the root CA, created once; its certificate is published for clients at `/data/client/ca.pem`.
+/// Creates the root CA once; its certificate is published for clients at `/data/client/ca.pem`.
 pub fn ensure_ca(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     h.must(
         "install",
@@ -107,8 +107,8 @@ pub fn subject_alt_names(name: &str, public_host: &str) -> String {
     san
 }
 
-/// `ensure_server_cert DIR NAME OWNER:GROUP`: `server-key.pem`, `server-cert.pem` and `ca.pem` in `dir`. A missing,
-/// expiring, foreign or outdated certificate is issued again. Returns whether it was.
+/// A server's certificate: `server-key.pem`, `server-cert.pem` and `ca.pem` in `dir`. A missing, expiring, foreign or
+/// outdated certificate is issued again. Returns whether it was.
 pub fn ensure_server_cert(
     h: &dyn Host,
     log: &dyn Sink,

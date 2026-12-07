@@ -1,5 +1,5 @@
-//! The databases of projects on the managed PostgreSQL: database-deployer's `lib/postgresql.sh` (the registry,
-//! `pg_create_project`, `pg_rotate_project`, `pg_list_json`, `pg_test_project`) and `bin/db-project.sh`.
+//! The databases of projects on the managed PostgreSQL: the registry, creating a project, a new password, the list and
+//! the self-test.
 //!
 //! The rules (names, extensions, SQL, `connection.env`) are in `coolify_dbhost::postgres`, so coolify-rs checks a new
 //! project with the same code. What runs here reads the registry, talks to the server and proves what a role may and
@@ -33,7 +33,7 @@ fn project_dir(name: &str) -> String {
     format!("{PG_PROJECTS}/{name}")
 }
 
-/// `pg_project_names`.
+/// The names of the registered PostgreSQL projects, sorted.
 pub fn names(h: &dyn Host) -> Vec<String> {
     let out = h
         .run(
@@ -66,12 +66,12 @@ pub fn names(h: &dyn Host) -> Vec<String> {
     names
 }
 
-/// `pg_project_exists`.
+/// Whether a PostgreSQL project of that name is registered.
 pub fn exists(h: &dyn Host, name: &str) -> bool {
     valid_project_name(name) && h.exists(&format!("{}/project.conf", project_dir(name)))
 }
 
-/// `load_pg_project`: the entry and its password.
+/// A project's registry entry and its password.
 pub fn load(h: &dyn Host, name: &str) -> io::Result<(PgProject, Secret)> {
     if !exists(h, name) {
         return Err(io::Error::new(
@@ -101,7 +101,7 @@ fn all_projects(h: &dyn Host) -> io::Result<Vec<PgProject>> {
         .collect()
 }
 
-/// `_pg_require_server`: on, and its container healthy.
+/// Fails unless PostgreSQL is on and its container healthy.
 pub fn require(h: &dyn Host, c: &Config) -> io::Result<()> {
     if !c.postgres_enabled() {
         return Err(io::Error::other(
@@ -121,7 +121,7 @@ fn fingerprint(username: &str, password: &str) -> String {
     hex::encode(Sha256::digest(applied_input(username, password).as_bytes()))
 }
 
-/// `apply_pg_project`: idempotent; the password is set only when it changed or the role is new.
+/// Brings a project to its declared state. Idempotent; the password is set only when it changed or the role is new.
 fn apply(
     h: &dyn Host,
     log: &dyn Sink,
@@ -188,7 +188,7 @@ fn settle(
     Ok(())
 }
 
-/// `pg_apply_all`: every project to its declared state.
+/// Brings every project to its declared state.
 pub fn apply_all(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     require(h, c)?;
     for name in names(h) {
@@ -198,14 +198,14 @@ pub fn apply_all(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     Ok(())
 }
 
-/// `apply_pg_project NAME`: one project to its declared state, as after a restore of its database.
+/// Brings one project to its declared state, as after a restore of its database.
 pub fn apply_one(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     require(h, c)?;
     let (p, password) = load(h, name)?;
     apply(h, log, c, &p, &password)
 }
 
-/// `pg_create_project NAME EXTENSIONS CONNECTIONS`.
+/// Creates a project as `wanted` declares it: its role and database, extensions and connection limit.
 pub fn create(h: &dyn Host, log: &dyn Sink, c: &Config, wanted: &PgProject) -> io::Result<()> {
     let name = &wanted.name;
     if exists(h, name) {
@@ -280,7 +280,7 @@ pub fn create(h: &dyn Host, log: &dyn Sink, c: &Config, wanted: &PgProject) -> i
     ))
 }
 
-/// `pg_rotate_project NAME`: a new password; open sessions continue, new ones need it.
+/// Gives a project a new password; open sessions continue, new ones need it.
 pub fn rotate(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     load(h, name)?;
     require(h, c)?;
@@ -305,10 +305,10 @@ fn droppable(database: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$' | b'-'))
 }
 
-/// `pg_drop_project NAME`: sessions, its databases, the project role and the roles it created; then the registry
-/// entry. A role that still owns a database cannot be dropped, so the copies go as well. Run again, it finishes an
-/// interrupted removal. The roles are those of [`project_roles_sql`]: the role and every role it created, never a
-/// role of another project, even one shared with it.
+/// Removes a project: its sessions, its databases, the project role and the roles it created; then the registry entry.
+/// A role that still owns a database cannot be dropped, so the copies go as well. Run again, it finishes an interrupted
+/// removal. The roles are those of [`project_roles_sql`]: the role and every role it created, never a role of another
+/// project, even one shared with it.
 pub fn remove(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (p, _) = load(h, name)?;
     require(h, c)?;
@@ -378,7 +378,7 @@ pub fn remove(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Resul
     ))
 }
 
-/// `pg_project_databases NAME`: the project's database and those its role created.
+/// The project's database and those its role created.
 pub fn databases(h: &dyn Host, name: &str) -> io::Result<Vec<String>> {
     let (p, _) = load(h, name)?;
     project_databases(h, &p, &all_projects(h)?)
@@ -394,7 +394,7 @@ fn database_size(h: &dyn Host, database: &str) -> Option<u64> {
     .and_then(|v| v.trim().parse().ok())
 }
 
-/// `pg_list_json`: one row per project.
+/// One row per project.
 pub fn rows(h: &dyn Host, c: &Config) -> io::Result<Vec<DatabaseRow>> {
     let state = docker::health(h, PG_CONTAINER);
     let sources: Vec<String> = c
@@ -430,7 +430,7 @@ pub fn rows(h: &dyn Host, c: &Config) -> io::Result<Vec<DatabaseRow>> {
         .collect())
 }
 
-/// `pg_project_databases NAME`: its own database first, then every other one its roles own.
+/// A project's own database first, then every other one its roles own.
 fn project_databases(h: &dyn Host, p: &PgProject, all: &[PgProject]) -> io::Result<Vec<String>> {
     let others: Vec<String> = all
         .iter()
@@ -446,7 +446,7 @@ fn project_databases(h: &dyn Host, p: &PgProject, all: &[PgProject]) -> io::Resu
     )
 }
 
-/// `all_json` for PostgreSQL: every database, with the project it belongs to.
+/// Every PostgreSQL database, with the project it belongs to.
 pub fn all(h: &dyn Host, c: &Config) -> io::Result<Vec<AnyDatabase>> {
     if !c.postgres_enabled() || docker::health(h, PG_CONTAINER) != "healthy" {
         return Ok(Vec::new());
@@ -468,7 +468,7 @@ pub fn all(h: &dyn Host, c: &Config) -> io::Result<Vec<AnyDatabase>> {
     Ok(pg_owners(&owned, &sizes))
 }
 
-/// `show NAME postgresql`: the connection settings. They hold the password.
+/// A project's connection settings. They hold the password.
 pub fn show(h: &dyn Host, name: &str) -> io::Result<Value> {
     let (p, _) = load(h, name)?;
     let env = h.read_file(&format!("{}/connection.env", project_dir(name)))?;
@@ -489,7 +489,7 @@ pub fn show(h: &dyn Host, name: &str) -> io::Result<Value> {
     }))
 }
 
-/// One run of `pg_test_project`: a client container on the `databases` network connects as an application would.
+/// One run of the self-test: a client container on the `databases` network connects as an application would.
 struct SelfTest<'a> {
     h: &'a dyn Host,
     log: &'a dyn Sink,
@@ -499,7 +499,7 @@ struct SelfTest<'a> {
 }
 
 impl SelfTest<'_> {
-    /// `_pgt USER PASSWORD DATABASE SSLMODE < SQL`: the password in an env file, never on a command line.
+    /// Runs `sql` as an account, as an application connects: the password in an env file, never on a command line.
     fn pgt(
         &self,
         user: &str,
@@ -551,7 +551,8 @@ impl SelfTest<'_> {
         }
     }
 
-    /// `_pgt_denied`: must fail with exactly that error. A network problem never looks like a passed check.
+    /// Checks that PostgreSQL denies `sql` to the account: it must fail with exactly that error. A network problem
+    /// never looks like a passed check.
     #[allow(clippy::too_many_arguments)]
     fn denied(
         &self,
@@ -806,7 +807,7 @@ fn last_line(text: &str) -> String {
     text.trim().lines().last().unwrap_or_default().to_owned()
 }
 
-/// `pg_test_project NAME`: proves what the project's role may and may not do. Whatever it creates is removed again,
+/// The self-test of a project: proves what the project's role may and may not do. Whatever it creates is removed again,
 /// also when a check fails.
 pub fn test(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (project, password) = load(h, name)?;

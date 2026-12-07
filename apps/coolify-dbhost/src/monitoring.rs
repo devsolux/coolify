@@ -1,4 +1,4 @@
-//! Component 06, monitoring: database-deployer's `scripts/06-monitoring.sh`.
+//! The monitoring component.
 //!
 //! The alerts (a test message whenever the receiver changes), a journal with limits, the health checks every 5 minutes
 //! and the weekly maintenance window. A failed backup, check or window starts `coolify-dbhost-alert@` for its unit.
@@ -77,7 +77,7 @@ fn timers() -> [String; 2] {
     ]
 }
 
-/// `main`.
+/// Sets up the monitoring: the alert receiver, the journal limits and the timers.
 pub fn run(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     alerts(h, log, c)?;
     journal(h, log)?;

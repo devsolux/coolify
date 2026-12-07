@@ -1,4 +1,4 @@
-//! `coolify-dbhost firewall`: the container port guard on the server (`bin/db-firewall.sh`). The rule set comes from
+//! `coolify-dbhost firewall`: the container port guard on the server. The rule set comes from
 //! [`coolify_dbhost::firewall`]; this applies it with `iptables-restore --noflush` and checks it.
 
 use std::io;
@@ -60,7 +60,7 @@ pub fn families(host: &dyn Host) -> Vec<Family> {
     out
 }
 
-/// `apply`: the guard for the present settings, first in `DOCKER-USER`.
+/// Applies the guard for the present settings, first in `DOCKER-USER`.
 pub fn apply(host: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     let custom = custom(host);
     for f in families(host) {
@@ -116,7 +116,7 @@ pub fn state(host: &dyn Host, c: &Config) -> Vec<GuardState> {
         .collect()
 }
 
-/// `status`: `true` when every family is guarded.
+/// Reports the guard of each family; `true` when every family is guarded.
 pub fn status(host: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     let mut all = true;
     for s in state(host, c) {
@@ -130,7 +130,7 @@ pub fn status(host: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     Ok(all)
 }
 
-/// `remove`: published ports become public.
+/// Removes the guard: published ports become public.
 pub fn remove(host: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     for f in families(host) {
         drop_jumps(host, f)?;
@@ -144,7 +144,7 @@ fn write_rules(host: &dyn Host, rules: &CustomRules) -> io::Result<()> {
     host.write_file(RULES_FILE, rules.render().as_bytes(), 0o600)
 }
 
-/// `allow PORT SOURCE...`, then `apply`.
+/// Opens a published port for these sources, then applies the guard.
 pub fn allow(
     host: &dyn Host,
     log: &dyn Sink,
@@ -160,7 +160,7 @@ pub fn allow(
     apply(host, log, c)
 }
 
-/// `deny PORT`, then `apply`.
+/// Closes a published port again, then applies the guard.
 pub fn deny(host: &dyn Host, log: &dyn Sink, c: &Config, port: &str) -> io::Result<()> {
     let mut rules = custom(host);
     rules
@@ -170,7 +170,7 @@ pub fn deny(host: &dyn Host, log: &dyn Sink, c: &Config, port: &str) -> io::Resu
     apply(host, log, c)
 }
 
-/// `list`: the published container ports and who may reach them.
+/// The published container ports and who may reach them.
 pub fn list(host: &dyn Host, c: &Config) -> Vec<Published> {
     let ps = host
         .run(

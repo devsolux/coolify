@@ -1,4 +1,4 @@
-//! The health checks: database-deployer's `bin/db-watchdog.sh`, every five minutes from a timer.
+//! The health checks, every five minutes from a timer.
 //!
 //! Each check raises an alert or resolves it. An alert goes out once a problem was found the number of times in a row
 //! that the check asks for, again after `ALERT_REMIND_HOURS` (or the check's own interval), and a recovery message
@@ -76,7 +76,7 @@ fn df_number(h: &dyn Host, field: &str, path: &str) -> Option<i64> {
     digits.parse().ok()
 }
 
-/// The words of a command's output joined by a space, as `paste -sd' '` does with its lines.
+/// The non-empty lines of a command's output, joined by a space.
 fn joined(h: &dyn Host, program: &str, args: &[&str]) -> String {
     h.run(program, args, None)
         .map(|o| {
@@ -89,8 +89,8 @@ fn joined(h: &dyn Host, program: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// The processes the kernel or systemd-oomd stopped, as the deployer's `grep -oE` finds them, sorted, without
-/// duplicates, at most five.
+/// The processes the kernel or systemd-oomd stopped, as the journal names them, sorted, without duplicates, at most
+/// five.
 pub fn killed_processes(journal: &str) -> Vec<String> {
     // "... Killed process PID (NAME)", or a signal and the rest of the line.
     const KILLED: [&str; 2] = [
@@ -209,7 +209,7 @@ pub fn open_problems(h: &dyn Host) -> Vec<(String, State)> {
         .collect()
 }
 
-/// How serious an open problem is when its file does not say: from its key, as the deployer's file keeps only the
+/// How serious an open problem is when its file does not say: from its key, as an older file keeps only the
 /// title.
 pub fn severity_of(key: &str) -> Severity {
     let critical = [
@@ -233,7 +233,7 @@ pub fn severity_of(key: &str) -> Severity {
     }
 }
 
-/// `db-watchdog status`.
+/// `coolify-dbhost watchdog status`: the open problems and when the checks ran last.
 pub fn status_text(h: &dyn Host) -> String {
     let open = open_problems(h);
     let mut out = format!("open problems: {}\n", open.len());
@@ -290,7 +290,8 @@ impl<'a> Watchdog<'a> {
         self.c.int("ALERT_REMIND_HOURS")
     }
 
-    /// `raise KEY SEVERITY TITLE BODY [CONSECUTIVE_FAILURES] [REMIND_HOURS]`.
+    /// Records a problem under `key` and logs it. The alert goes out once the problem was seen `need` times in a row,
+    /// and again every `remind_hours` (`ALERT_REMIND_HOURS` by default).
     pub fn raise(
         &self,
         key: &str,
@@ -331,8 +332,8 @@ impl<'a> Watchdog<'a> {
         self.h.write_file(&file, s.render().as_bytes(), 0o600)
     }
 
-    /// `resolve KEY`: a recovery message for an alert that went out, then the problem is closed. When the message does
-    /// not go out, the problem stays open and the next check tries again.
+    /// Closes a problem: a recovery message for an alert that went out, then the problem is closed. When the message
+    /// does not go out, the problem stays open and the next check tries again.
     pub fn resolve(&self, key: &str) -> io::Result<()> {
         let file = format!("{ALERTS_DIR}/{key}");
         if !self.h.exists(&file) {
@@ -714,7 +715,7 @@ impl<'a> Watchdog<'a> {
         }
     }
 
-    /// `pg_archive_health`: why the WAL archive has a gap or is about to get one, or nothing.
+    /// Why the WAL archive has a gap or is about to get one, or nothing.
     fn archive_health(&self) -> Option<String> {
         if !self.c.postgres_enabled() || !self.c.backups_enabled() {
             return None;
@@ -1156,7 +1157,7 @@ impl<'a> Watchdog<'a> {
         }
     }
 
-    /// `run`: every check, in the deployer's order. Answers the number of open problems.
+    /// Runs every check, in a fixed order. Answers the number of open problems.
     pub fn run(&self) -> io::Result<u32> {
         self.h.create_dir(ALERTS_DIR, 0o700)?;
         // A failing check must not hide the ones after it.

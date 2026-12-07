@@ -16,7 +16,7 @@ pub const JOBS_DIR: &str = "jobs";
 pub const JOB_UNIT_PREFIX: &str = "coolify-dbhost-job-";
 /// The host's settings: `KEY=VALUE` lines, mode 0600, written only by the agent.
 pub const HOST_ENV: &str = "/etc/coolify-dbhost/host.env";
-/// Taken by every setup component, as the deployer's modules take it.
+/// Taken by every setup component.
 pub const SETUP_LOCK: &str = "/run/lock/coolify-dbhost-setup.lock";
 /// Taken by everything that reads or changes the databases' data.
 pub const DATA_LOCK: &str = "/run/lock/coolify-dbhost-data.lock";

@@ -1,9 +1,7 @@
 //! The configuration of a database host: `/etc/coolify-dbhost/host.env`.
 //!
-//! A port of database-deployer's `lib/common.sh` (`load_env`, `apply_defaults`, `apply_sizing`, `validate_config`,
-//! `is_source`, `is_host_name`, `valid_project_name`), with the key names of `compat/dbhost/name-map.toml`:
-//! `STRATO_S3_*` is `BACKUP_S3_*`, and the console's keys do not exist. Values stay strings, as in the shell, so
-//! every rule and message is the deployer's.
+//! Reading the file (`HostEnv::parse`), its defaults and sizing (`Config::resolve`), and its rules (`validate`,
+//! `is_source`, `is_host_name`, `valid_project_name`). Values stay strings, as in the file.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -15,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// The file's name in messages.
 pub const FILE_NAME: &str = "host.env";
 
-/// One setting: its name, the default of `apply_defaults`, and whether it is a secret.
+/// One setting: its name, its default, and whether it is a secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
     pub name: &'static str,
@@ -40,7 +38,7 @@ const fn secret(name: &'static str) -> Key {
     }
 }
 
-/// Every setting, in the order of the deployer's `.env.example`, which is the order `host.env` is written in.
+/// Every setting, in the order `host.env` is written in.
 pub const KEYS: &[Key] = &[
     key("PUBLIC_HOST", ""),
     key("MANAGED_MYSQL_ENABLED", "true"),
@@ -115,7 +113,7 @@ pub fn find(name: &str) -> Option<&'static Key> {
     KEYS.iter().find(|k| k.name == name)
 }
 
-/// What sizing reads from the server: `host_ram_mb`, `host_cpus` and `host_disk_gb`.
+/// What sizing reads from the server: its memory, its CPUs and its disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostFacts {
     /// `MemTotal` in MB, as the kernel reports it (7923 on an 8 GB server).
@@ -125,13 +123,13 @@ pub struct HostFacts {
     pub disk_gb: i64,
 }
 
-/// `clamp VALUE MIN MAX` of `lib/common.sh`.
+/// `v`, but at least `min` and at most `max`.
 pub fn clamp(v: i64, min: i64, max: i64) -> i64 {
     let v = if v < min { min } else { v };
     if v > max { max } else { v }
 }
 
-/// A line of `host.env` that `load_env` refuses.
+/// A line of `host.env` that `HostEnv::parse` refuses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
     pub line: usize,
@@ -146,7 +144,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// The values a file sets, before defaults. Later lines override earlier ones, as in `load_env`.
+/// The values a file sets, before defaults. Later lines override earlier ones.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct HostEnv {
     values: BTreeMap<&'static str, String>,
@@ -174,13 +172,13 @@ fn is_space(c: char) -> bool {
 }
 
 impl HostEnv {
-    /// `load_env`: `KEY=VALUE` lines, comments and blank lines. Values may be quoted; nothing is expanded.
+    /// Parses `KEY=VALUE` lines, comments and blank lines. Values may be quoted; nothing is expanded.
     pub fn parse(text: &str) -> Result<HostEnv, ParseError> {
         let mut values = BTreeMap::new();
         let lines: Vec<&str> = text.split('\n').collect();
         for (i, raw) in lines.iter().enumerate() {
             let n = i + 1;
-            // `read` yields no last line for a file that ends with a newline.
+            // After a final newline there is no further line.
             if raw.is_empty() && n == lines.len() {
                 break;
             }
@@ -241,7 +239,7 @@ impl HostEnv {
     }
 }
 
-/// The console's `assignment`: quoted when a value holds a space, `#`, `*` or `?`.
+/// A `KEY=VALUE` line of `host.env`: quoted when a value holds a space, `#`, `*` or `?`.
 pub fn assignment(key: &str, value: &str) -> String {
     if value
         .chars()
@@ -253,7 +251,7 @@ pub fn assignment(key: &str, value: &str) -> String {
     }
 }
 
-/// The value part of `load_env`.
+/// The value part of a line: what its quotes hold, or else what comes before a comment, without the blanks around it.
 fn unquote(raw: &str) -> Result<String, &'static str> {
     let v = raw.trim_start_matches(is_space);
     if let Some(rest) = v.strip_prefix('\'') {
@@ -264,7 +262,7 @@ fn unquote(raw: &str) -> Result<String, &'static str> {
         let end = rest.find('"').ok_or("unterminated double quote")?;
         return Ok(rest[..end].to_owned());
     }
-    // `${val%%[[:space:]]#*}`: everything from the first blank that a `#` follows is a comment.
+    // Everything from the first blank that a `#` follows is a comment.
     let mut cut = v.len();
     let chars: Vec<(usize, char)> = v.char_indices().collect();
     for w in chars.windows(2) {
@@ -280,7 +278,7 @@ fn unquote(raw: &str) -> Result<String, &'static str> {
     Ok(v.trim_end_matches(is_space).to_owned())
 }
 
-/// The settings after `apply_defaults`: every key has a value, and `auto` sizes are numbers.
+/// The settings with their defaults: every key has a value, and `auto` sizes are numbers.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     values: BTreeMap<&'static str, String>,
@@ -302,8 +300,8 @@ impl fmt::Debug for Config {
 }
 
 impl Config {
-    /// `apply_defaults`, with `apply_sizing` for `facts`. A key that is missing or empty gets its default
-    /// (`${KEY:=default}`).
+    /// The settings of `env` with the defaults, and the sizing of `apply_sizing` for `facts`. A key that is missing or
+    /// empty gets its default.
     pub fn resolve(env: &HostEnv, facts: &HostFacts) -> Config {
         let mut values = BTreeMap::new();
         for k in KEYS {
@@ -330,7 +328,7 @@ impl Config {
         c
     }
 
-    /// `apply_sizing`: values on `auto` from the RAM and the engines that are on.
+    /// Sizes the values on `auto` from the RAM and the engines that are on.
     fn apply_sizing(&mut self, ram: i64) {
         let both = self.mysql_enabled() && self.postgres_enabled();
         if self.get("MYSQL_BUFFER_POOL_PERCENT") == "auto" {
@@ -397,7 +395,7 @@ impl Config {
         self.is_true("MANAGED_POSTGRES_ENABLED")
     }
 
-    /// `s3_configured`: bucket and both keys.
+    /// Whether S3 is configured: bucket and both keys.
     pub fn s3_configured(&self) -> bool {
         !self.get("BACKUP_S3_BUCKET").is_empty()
             && !self.get("BACKUP_S3_ACCESS_KEY_ID").is_empty()
@@ -416,7 +414,7 @@ impl Config {
         self.local_enabled() || self.s3_enabled()
     }
 
-    /// `backup_targets`.
+    /// Where backups go, as text: S3, this server, both, or off.
     pub fn backup_targets(&self) -> &'static str {
         match (self.local_enabled(), self.s3_enabled()) {
             (true, true) => "S3 and this server",
@@ -442,7 +440,7 @@ impl Config {
     }
 }
 
-/// One refusal of `validate_config`.
+/// One refusal of `validate`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Problem {
     /// The setting the message is about, for the form.
@@ -459,7 +457,8 @@ impl Problem {
     }
 }
 
-/// `_check KEY PATTERN EXPECTED`, in the deployer's order.
+/// The pattern checks, in a fixed order: the key, the pattern its value must match, and what the refusal says it
+/// expects.
 const CHECKS: &[(&str, &str, &str)] = &[
     (
         "BACKUP_SERVER_DAYS",
@@ -654,13 +653,13 @@ static IPV4: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9]{1,3}(\.[0-9]{1,3}){3
 static IPV6: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9a-fA-F:]+$"));
 static BITS: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9]{1,3}$"));
 
-/// `is_host_name`: a lower-case DNS name with at least two labels.
+/// Whether `v` is a lower-case DNS name with at least two labels.
 pub fn is_host_name(v: &str) -> bool {
     HOST_NAME.is_match(v)
 }
 
-/// `is_source`: an IPv4 or IPv6 address or network, at most a /8 (IPv4) or /16 (IPv6): never the whole internet,
-/// also not in two halves.
+/// Whether `v` is an IPv4 or IPv6 address or network, at most a /8 (IPv4) or /16 (IPv6): never the whole internet, also
+/// not in two halves.
 pub fn is_source(v: &str) -> bool {
     let (ip, bits) = match v.split_once('/') {
         Some((ip, bits)) => (ip, Some(bits)),
@@ -689,7 +688,7 @@ pub fn is_source(v: &str) -> bool {
     }
 }
 
-/// `validate_config`: every refusal, in the deployer's order. Empty means valid.
+/// Every refusal, in a fixed order. Empty means valid.
 pub fn validate(c: &Config) -> Vec<Problem> {
     let mut errors = Vec::new();
     for ((key, _, expected), pattern) in CHECKS.iter().zip(CHECK_PATTERNS.iter()) {
@@ -821,7 +820,7 @@ pub fn validate(c: &Config) -> Vec<Problem> {
     errors
 }
 
-/// `die "fix N configuration value(s) and run again"`.
+/// The line that ends the refusals: how many values to fix.
 pub fn summary(problems: &[Problem]) -> String {
     format!(
         "fix {} configuration value(s) and run again",
@@ -829,22 +828,23 @@ pub fn summary(problems: &[Problem]) -> String {
     )
 }
 
-/// `RESERVED_NAMES`: system schemas, roles and containers.
+/// The reserved names: system schemas, roles and containers.
 static RESERVED: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"^(mysql|sys|root|managed|admin|postgres|postgresql|redis|template0|template1|public|information-schema|performance-schema|pg-.*|deployer.*|console.*)$",
+        r"^(mysql|sys|root|managed|admin|postgres|postgresql|redis|template0|template1|public|information-schema|performance-schema|pg-.*|dbhost.*)$",
     )
 });
 static PROJECT_NAME: LazyLock<Regex> =
     LazyLock::new(|| re(r"^[a-z][a-z0-9]{1,15}(-[a-z0-9]{1,15}){0,2}$"));
 
-/// `valid_project_name`.
+/// Whether `name` is a project name: a lower-case letter first, then letters and digits, in up to three parts joined by
+/// `-`; at most 24 characters, and not a reserved name.
 pub fn valid_project_name(name: &str) -> bool {
     PROJECT_NAME.is_match(name) && name.len() <= 24 && !RESERVED.is_match(name)
 }
 
-/// What the configuration step and the settings page may set (the console's `SETTINGS`), with the
-/// components that run again when it changes. Every value also matches [`SAFE_TEXT`].
+/// What the configuration step and the settings page may set, with the components that run again when it changes. Every
+/// value also matches [`SAFE_TEXT`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Setting {
     pub key: &'static str,
@@ -852,7 +852,7 @@ pub struct Setting {
     pub modules: &'static [Module],
 }
 
-/// The setup components (`deploy.sh` modules 00 to 06).
+/// The setup components.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Module {
@@ -866,7 +866,7 @@ pub enum Module {
 }
 
 impl Module {
-    /// In the order `deploy.sh` runs them.
+    /// In the order a setup runs them.
     pub const ALL: [Module; 7] = [
         Module::Preflight,
         Module::Harden,
@@ -934,7 +934,7 @@ impl Module {
 
 const BACKUP_MODULES: &[Module] = &[Module::Backups, Module::Monitoring];
 
-/// The console's `SETTINGS`, renamed, without `CONSOLE_ALLOWED_SOURCES`.
+/// Every setting the configuration step and the settings page may set.
 pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "BACKUP_LOCAL_ENABLED",
@@ -1088,7 +1088,7 @@ pub fn safe_text(v: &str) -> bool {
     SAFE.is_match(v)
 }
 
-/// Whether `value` is allowed for the settings page's `key`: the console's `settings_set` checks.
+/// Whether `value` is allowed for the settings page's `key`: the checks of a `settings_set` request.
 pub fn setting_allowed(key: &str, value: &str) -> Result<(), String> {
     let Some(s) = setting(key) else {
         return Err(format!("invalid value for {key}"));
@@ -1109,7 +1109,7 @@ pub fn setting_allowed(key: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The components a set of changed keys runs again, in `deploy.sh`'s order.
+/// The components a set of changed keys runs again, in the order a setup runs them.
 pub fn modules_for<'a>(keys: impl IntoIterator<Item = &'a str>) -> Vec<Module> {
     let mut wanted = std::collections::BTreeSet::new();
     for k in keys {
@@ -1160,12 +1160,12 @@ mod tests {
         for s in SETTINGS {
             assert!(find(s.key).is_some(), "{}", s.key);
         }
-        assert!(find("STRATO_S3_BUCKET").is_none());
-        assert!(find("CONSOLE_ENABLED").is_none());
+        assert!(find("S3_BUCKET").is_none());
+        assert!(find("BACKUP_S3").is_none());
     }
 
     #[test]
-    fn parsing_follows_load_env() {
+    fn parsing_reads_key_value_lines() {
         let env = HostEnv::parse(
             "# comment\n\n  PUBLIC_HOST=db.example.com  # trailing comment\nBACKUP_EXCLUDE=\"*_cache tmp_*\"\nALERT_HOST_LABEL='db one' ignored\nSERVER_TIMEZONE=#nothing\nREDIS_IMAGE=valkey/valkey:8#notacomment\r\n",
         )
@@ -1178,21 +1178,21 @@ mod tests {
     }
 
     #[test]
-    fn parsing_refuses_what_load_env_refuses() {
+    fn parsing_refuses_malformed_lines() {
         let e = HostEnv::parse("PUBLIC_HOST=a\nlower=1\n").unwrap_err();
         assert_eq!(
             e.to_string(),
             "host.env:2: expected KEY=VALUE with an upper-case key"
         );
-        let e = HostEnv::parse("STRATO_S3_BUCKET=x\n").unwrap_err();
+        let e = HostEnv::parse("S3_BUCKET=x\n").unwrap_err();
         assert_eq!(
             e.to_string(),
-            "host.env:1: STRATO_S3_BUCKET is not a setting of coolify-dbhost"
+            "host.env:1: S3_BUCKET is not a setting of coolify-dbhost"
         );
-        let e = HostEnv::parse("CONSOLE_ENABLED=true\n").unwrap_err();
+        let e = HostEnv::parse("PUBLIC_HOST=a\nBACKUP_S3_BUCKETS=x\n").unwrap_err();
         assert_eq!(
             e.to_string(),
-            "host.env:1: CONSOLE_ENABLED is not a setting of coolify-dbhost"
+            "host.env:2: BACKUP_S3_BUCKETS is not a setting of coolify-dbhost"
         );
         let e = HostEnv::parse("PUBLIC_HOST='x\n").unwrap_err();
         assert_eq!(e.message, "unterminated single quote");
@@ -1434,8 +1434,8 @@ mod tests {
             "mysql",
             "postgres",
             "pg-x",
-            "deployer",
-            "console1",
+            "dbhost",
+            "dbhost2",
             "managed",
             "abcdefghijklmnopq",
             "abcdefghijklmno-abcdefghijklmno",
@@ -1445,7 +1445,7 @@ mod tests {
     }
 
     #[test]
-    fn rendering_quotes_like_the_console() {
+    fn rendering_quotes_values_that_need_it() {
         let mut env = HostEnv::default();
         env.set("BACKUP_ONCALENDAR", "*-*-* 02:00:00 UTC");
         env.set("PUBLIC_HOST", "db.example.com");

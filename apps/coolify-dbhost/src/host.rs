@@ -40,14 +40,14 @@ pub trait Host {
     fn open_file(&self, path: &str) -> io::Result<(u64, Box<dyn io::Read + '_>)>;
     /// Runs `program` with `args` and `stdin`, and waits for it.
     fn run(&self, program: &str, args: &[&str], stdin: Option<&[u8]>) -> io::Result<Output>;
-    /// `command -v name`: an executable of that name is on `PATH`.
+    /// Whether an executable of that name is on `PATH`.
     fn has_tool(&self, name: &str) -> bool;
     /// Replaces `path` atomically: a temporary file beside it, the mode, then a rename. Root owns it.
     fn write_file(&self, path: &str, contents: &[u8], mode: u32) -> io::Result<()>;
     fn exists(&self, path: &str) -> bool;
     /// Removes a file; one that does not exist is no error.
     fn remove_file(&self, path: &str) -> io::Result<()>;
-    /// `install -d -m MODE`: creates the directory and its parents, and sets the mode of the last one.
+    /// Creates the directory and its parents, and sets the mode of the last one.
     fn create_dir(&self, path: &str, mode: u32) -> io::Result<()>;
     fn set_mode(&self, path: &str, mode: u32) -> io::Result<()>;
     fn sleep(&self, d: Duration);
@@ -107,8 +107,8 @@ pub trait Host {
         self.run(program, args, None).is_ok_and(|o| o.ok())
     }
 
-    /// `write_if_changed`: writes `content` and one line break when the file differs, and keeps the mode either way.
-    /// Returns whether it changed.
+    /// Writes `content` and one line break when the file differs, and keeps the mode either way. Returns whether it
+    /// changed.
     fn write_if_changed(&self, path: &str, mode: u32, content: &str) -> io::Result<bool> {
         let wanted = format!("{}\n", content.trim_end_matches('\n'));
         if self.read_file(path).is_ok_and(|now| now == wanted) {

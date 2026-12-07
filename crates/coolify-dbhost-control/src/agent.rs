@@ -15,8 +15,7 @@ use crate::transport::{Output, Transport, TransportError};
 
 /// A read answers within this time.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// A read of the backups asks restic once per repository, and S3 is slower than the disk: database-deployer's
-/// console gave these reads two minutes.
+/// A read of the backups asks restic once per repository, and S3 is slower than the disk: two minutes.
 pub const BACKUP_READ_TIMEOUT: Duration = Duration::from_secs(120);
 /// A recovery's read loads restic on a new server and lists the backups in S3.
 pub const RECOVER_READ_TIMEOUT: Duration = Duration::from_secs(300);

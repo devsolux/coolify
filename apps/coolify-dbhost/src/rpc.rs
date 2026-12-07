@@ -550,6 +550,39 @@ mod tests {
     }
 
     #[test]
+    fn setup_and_recovery_only_resume_their_own_operation() {
+        for dir in [
+            crate::mysql::HOME,
+            crate::postgresql::HOME,
+            coolify_dbhost::redis::REDIS_HOME,
+        ] {
+            let host = cloud8();
+            host.file(dir, "");
+            assert_eq!(
+                crate::ops::check_enrollment(&host).unwrap_err().code,
+                ErrorCode::Refused
+            );
+            assert_eq!(
+                crate::recover::refusal(&host).unwrap().code,
+                ErrorCode::Refused
+            );
+            host.file(crate::ops::ENROLLING, "");
+            assert!(crate::ops::check_enrollment(&host).is_ok());
+            assert_eq!(
+                crate::recover::refusal(&host).unwrap().code,
+                ErrorCode::Conflict
+            );
+        }
+        let host = cloud8();
+        host.file(&crate::recover::marker(), "20261201T020000Z");
+        assert_eq!(
+            crate::ops::check_enrollment(&host).unwrap_err().code,
+            ErrorCode::Conflict
+        );
+        assert!(crate::recover::refusal(&host).is_none());
+    }
+
+    #[test]
     fn a_refused_write_starts_no_job() {
         let root = tempfile::tempdir().unwrap();
         let (host, runner) = (cloud8(), Recorder::default());

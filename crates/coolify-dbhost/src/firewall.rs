@@ -1,11 +1,11 @@
-//! The container port guard: database-deployer's `bin/db-firewall.sh`, without the console's ports.
+//! The container port guard.
 //!
 //! Docker publishes ports with DNAT in PREROUTING, so the packets never reach the INPUT chain that ufw filters. The
 //! guard is a chain, `DB-GUARD`, first in `DOCKER-USER`: it drops everything that does not come from a Docker bridge,
 //! loopback or a trusted interface, except the engines' public ports from their trusted sources and the custom rules
 //! of `coolify-dbhost firewall allow`. Ports are compared with the original destination port, before DNAT.
 //!
-//! Nothing is open to everyone: a database host has no console, so 80 and 443 stay closed.
+//! Nothing is open to everyone: a database host serves no web interface, so 80 and 443 stay closed.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, is_source};
 
-/// The chain, under its deployer name: the backups and the tenant contract know it.
+/// The chain. The backups and the tenant contract know it by this name.
 pub const CHAIN: &str = "DB-GUARD";
 /// The custom rules, one `port proto source` per line, mode 0600. Part of the backups.
 pub const RULES_FILE: &str = "/etc/coolify-dbhost/firewall.rules";
@@ -65,7 +65,7 @@ impl fmt::Display for Rule {
     }
 }
 
-/// `parse_port`: `26379`, `26379/tcp` or `10000/udp`.
+/// Parses a port: `26379`, `26379/tcp` or `10000/udp`.
 pub fn parse_port(s: &str) -> Result<(u16, Proto), String> {
     const USAGE: &str = "a port looks like 26379, 26379/tcp or 10000/udp";
     let (port, proto) = match s.split_once('/') {
@@ -84,12 +84,12 @@ pub fn parse_port(s: &str) -> Result<(u16, Proto), String> {
     }
 }
 
-/// The custom rules of `firewall.rules`: the lines `awk 'NF == 3 && $3 != "any"'` keeps, sorted and unique.
+/// The custom rules of `firewall.rules`: lines of a port, a protocol and a source other than `any`, sorted and unique.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CustomRules(BTreeSet<Rule>);
 
 impl CustomRules {
-    /// Reads the file. A line that is not a rule is skipped, as the deployer's awk skips it.
+    /// Reads the file. A line that is not a rule is skipped.
     pub fn parse(text: &str) -> CustomRules {
         let mut rules = BTreeSet::new();
         for line in text.lines() {
@@ -117,8 +117,7 @@ impl CustomRules {
         CustomRules(rules)
     }
 
-    /// The file's content: one rule per line, sorted, unique, ending with a line break (`sort -u`). Empty when
-    /// there is no rule.
+    /// The file's content: one rule per line, sorted, unique, ending with a line break. Empty when there is no rule.
     pub fn render(&self) -> String {
         self.0.iter().map(|r| format!("{r}\n")).collect()
     }
@@ -131,7 +130,7 @@ impl CustomRules {
         self.0.is_empty()
     }
 
-    /// `allow PORT SOURCE...`: the port's earlier sources are replaced by these. A database server never opens a
+    /// Opens a port to these sources: the port's earlier sources are replaced by these. A database server never opens a
     /// port to the whole internet: every rule names its sources.
     pub fn allow(&mut self, port: &str, sources: &[&str]) -> Result<(), String> {
         let (port, proto) = parse_port(port)?;
@@ -158,7 +157,7 @@ impl CustomRules {
         Ok(())
     }
 
-    /// `deny PORT`: every rule of the port goes.
+    /// Closes a port: every rule of the port goes.
     pub fn deny(&mut self, port: &str) -> Result<(), String> {
         let (port, proto) = parse_port(port)?;
         self.0.retain(|r| !(r.port == port && r.proto == proto));
@@ -166,7 +165,7 @@ impl CustomRules {
     }
 }
 
-/// `limited`: every port that is open to sources, the engines' first.
+/// Every port that is open to sources, the engines' first.
 pub fn limited(c: &Config, custom: &CustomRules) -> Vec<Rule> {
     let mut out = Vec::new();
     let engine = |out: &mut Vec<Rule>, enabled: bool, port: &str, sources: &str| {
@@ -200,8 +199,8 @@ pub fn limited(c: &Config, custom: &CustomRules) -> Vec<Rule> {
     out
 }
 
-/// `rules 4|6`: the input of `iptables-restore --noflush`. Declaring the existing chain flushes it, so the whole
-/// guard is replaced in one atomic commit.
+/// The guard of one family as the input of `iptables-restore --noflush`. Declaring the existing chain flushes it, so
+/// the whole guard is replaced in one atomic commit.
 pub fn rules(family: Family, c: &Config, custom: &CustomRules) -> String {
     let mut out = String::from("*filter\n");
     out.push_str(&format!(":{CHAIN} - [0:0]\n"));
@@ -244,7 +243,7 @@ pub fn jump() -> String {
     format!("-A DOCKER-USER -j {CHAIN}")
 }
 
-/// `status` for one family from `iptables -S DOCKER-USER` and `iptables -S DB-GUARD`.
+/// Whether the guard of one family is active, from `iptables -S DOCKER-USER` and `iptables -S DB-GUARD`.
 pub fn guard_active(docker_user: &str, chain: &str, expected_rules: usize) -> bool {
     let first = docker_user.lines().find(|l| l.starts_with("-A "));
     let appended: Vec<&str> = chain.lines().filter(|l| l.starts_with("-A ")).collect();
@@ -253,7 +252,7 @@ pub fn guard_active(docker_user: &str, chain: &str, expected_rules: usize) -> bo
         && appended.len() == expected_rules
 }
 
-/// `reach PORT PROTO`: who outside may reach a published port.
+/// Who outside may reach a published port.
 pub fn reach(port: u16, proto: Proto, c: &Config, custom: &CustomRules) -> Vec<String> {
     let mut sources: Vec<String> = limited(c, custom)
         .into_iter()
@@ -277,7 +276,7 @@ pub struct Published {
     pub sources: Vec<String>,
 }
 
-/// `list`: the published ports of the containers, and who may reach them. Sorted and unique, as `sort -u`.
+/// The published ports of the containers, and who may reach them. Sorted and unique.
 pub fn published(docker_ps: &str, c: &Config, custom: &CustomRules) -> Vec<Published> {
     let mut out = Vec::new();
     for line in docker_ps.lines() {
@@ -360,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn ports_parse_as_the_deployer_parses_them() {
+    fn ports_parse_with_or_without_a_protocol() {
         assert_eq!(parse_port("26379"), Ok((26379, Proto::Tcp)));
         assert_eq!(parse_port("26379/tcp"), Ok((26379, Proto::Tcp)));
         assert_eq!(parse_port("10000/udp"), Ok((10000, Proto::Udp)));

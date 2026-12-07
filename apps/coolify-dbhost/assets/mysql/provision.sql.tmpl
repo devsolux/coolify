@@ -7,34 +7,34 @@ CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '@@ROOT_PASSWORD@@';
 ALTER USER 'root'@'127.0.0.1' REQUIRE SSL;
 GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
 
-CREATE USER IF NOT EXISTS 'deployer_health'@'127.0.0.1' IDENTIFIED BY '@@HEALTH_PASSWORD@@';
-ALTER USER 'deployer_health'@'127.0.0.1' REQUIRE SSL WITH MAX_USER_CONNECTIONS 10;
-GRANT SERVICE_CONNECTION_ADMIN, SYSTEM_USER ON *.* TO 'deployer_health'@'127.0.0.1';
+CREATE USER IF NOT EXISTS 'dbhost_health'@'127.0.0.1' IDENTIFIED BY '@@HEALTH_PASSWORD@@';
+ALTER USER 'dbhost_health'@'127.0.0.1' REQUIRE SSL WITH MAX_USER_CONNECTIONS 10;
+GRANT SERVICE_CONNECTION_ADMIN, SYSTEM_USER ON *.* TO 'dbhost_health'@'127.0.0.1';
 
-CREATE USER IF NOT EXISTS 'deployer_backup'@'127.0.0.1' IDENTIFIED BY '@@BACKUP_PASSWORD@@';
-ALTER USER 'deployer_backup'@'127.0.0.1' REQUIRE SSL;
+CREATE USER IF NOT EXISTS 'dbhost_backup'@'127.0.0.1' IDENTIFIED BY '@@BACKUP_PASSWORD@@';
+ALTER USER 'dbhost_backup'@'127.0.0.1' REQUIRE SSL;
 -- BACKUP_ADMIN lets mysqldump take LOCK INSTANCE FOR BACKUP and read performance_schema.log_status instead of
 -- FLUSH TABLES WITH READ LOCK, so the nightly dump never stalls the writes of every project behind one long query.
 GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES, PROCESS, RELOAD, REPLICATION CLIENT, SHOW_ROUTINE, SERVICE_CONNECTION_ADMIN, SYSTEM_USER, BACKUP_ADMIN
-  ON *.* TO 'deployer_backup'@'127.0.0.1';
-GRANT SELECT ON performance_schema.log_status TO 'deployer_backup'@'127.0.0.1';
+  ON *.* TO 'dbhost_backup'@'127.0.0.1';
+GRANT SELECT ON performance_schema.log_status TO 'dbhost_backup'@'127.0.0.1';
 
-CREATE USER IF NOT EXISTS 'deployer_monitor'@'127.0.0.1' IDENTIFIED BY '@@MONITOR_PASSWORD@@';
-ALTER USER 'deployer_monitor'@'127.0.0.1' REQUIRE SSL WITH MAX_USER_CONNECTIONS 5;
-GRANT PROCESS, REPLICATION CLIENT, SERVICE_CONNECTION_ADMIN, SYSTEM_USER ON *.* TO 'deployer_monitor'@'127.0.0.1';
-GRANT SELECT ON performance_schema.* TO 'deployer_monitor'@'127.0.0.1';
+CREATE USER IF NOT EXISTS 'dbhost_monitor'@'127.0.0.1' IDENTIFIED BY '@@MONITOR_PASSWORD@@';
+ALTER USER 'dbhost_monitor'@'127.0.0.1' REQUIRE SSL WITH MAX_USER_CONNECTIONS 5;
+GRANT PROCESS, REPLICATION CLIENT, SERVICE_CONNECTION_ADMIN, SYSTEM_USER ON *.* TO 'dbhost_monitor'@'127.0.0.1';
+GRANT SELECT ON performance_schema.* TO 'dbhost_monitor'@'127.0.0.1';
 
 -- Restores. No rights on any database by itself; the restore tool grants and revokes the target database.
-CREATE USER IF NOT EXISTS 'deployer_restore'@'127.0.0.1' IDENTIFIED BY '@@RESTORE_PASSWORD@@';
-ALTER USER 'deployer_restore'@'127.0.0.1' REQUIRE SSL;
+CREATE USER IF NOT EXISTS 'dbhost_restore'@'127.0.0.1' IDENTIFIED BY '@@RESTORE_PASSWORD@@';
+ALTER USER 'dbhost_restore'@'127.0.0.1' REQUIRE SSL;
 GRANT SET_ANY_DEFINER, ALLOW_NONEXISTENT_DEFINER, SESSION_VARIABLES_ADMIN, BINLOG_ADMIN, SERVICE_CONNECTION_ADMIN, SYSTEM_USER
-  ON *.* TO 'deployer_restore'@'127.0.0.1';
+  ON *.* TO 'dbhost_restore'@'127.0.0.1';
 
 -- Definer of the account procedures. Locked: nobody can sign in with it. Its rights to grant are added per project.
-CREATE USER IF NOT EXISTS 'deployer_accounts'@'localhost' IDENTIFIED BY RANDOM PASSWORD ACCOUNT LOCK;
-ALTER USER 'deployer_accounts'@'localhost' ACCOUNT LOCK;
-GRANT CREATE USER ON *.* TO 'deployer_accounts'@'localhost';
-GRANT SELECT (User) ON mysql.user TO 'deployer_accounts'@'localhost';
+CREATE USER IF NOT EXISTS 'dbhost_accounts'@'localhost' IDENTIFIED BY RANDOM PASSWORD ACCOUNT LOCK;
+ALTER USER 'dbhost_accounts'@'localhost' ACCOUNT LOCK;
+GRANT CREATE USER ON *.* TO 'dbhost_accounts'@'localhost';
+GRANT SELECT (User) ON mysql.user TO 'dbhost_accounts'@'localhost';
 
 -- What a provider API tells about a cluster, readable for every project account with plain SQL.
 CREATE DATABASE IF NOT EXISTS managed CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS managed.accounts (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (project)
 );
-GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON managed.* TO 'deployer_accounts'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON managed.* TO 'dbhost_accounts'@'localhost';
 CREATE OR REPLACE DEFINER = 'root'@'127.0.0.1' SQL SECURITY DEFINER VIEW managed.cluster AS
   SELECT id, name, 'online' AS status, 'mysql' AS engine, SUBSTRING_INDEX(VERSION(), '.', 2) AS version,
          host, port, storage_size_mib

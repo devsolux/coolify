@@ -1,7 +1,7 @@
-//! `coolify-dbhost restore`: database-deployer's `bin/db-restore.sh`, and the export and import of `bin/db-project.sh`.
+//! `coolify-dbhost restore`, and the export and import of a project's database.
 //!
 //! Before anything is replaced, its present state is stored as a run `…-safety`, and a restore that fails puts it back;
-//! a whole PostgreSQL server is moved aside instead. A backup of the host loads into MySQL as `deployer_restore`, which
+//! a whole PostgreSQL server is moved aside instead. A backup of the host loads into MySQL as `dbhost_restore`, which
 //! holds rights on the target database only while the load runs. An imported file loads as the project's own account,
 //! so a damaged or hostile dump reaches nothing the project could not reach itself. PostgreSQL loads into a new database
 //! as the role of the project and takes the name only when everything succeeded. Redis is restored beside
@@ -14,8 +14,8 @@ use std::io;
 
 use chrono::Utc;
 use coolify_dbhost::backup::{
-    self as rules, Item, MANIFEST_FORMAT, MYSQL_DUMP_OPTIONS, Manifest, Repository, RunStatus,
-    is_plain_run, run_time,
+    self as rules, Item, MYSQL_DUMP_OPTIONS, Manifest, Repository, RunStatus, is_plain_run,
+    run_time,
 };
 use coolify_dbhost::config::Config;
 use coolify_dbhost::paths::{CA_HOST_PATH, NETWORK};
@@ -39,7 +39,7 @@ use crate::{mysql, pg_projects, pgbackrest, postgresql, projects, redis};
 
 pub const COMPONENT: &str = "restore";
 
-/// What `deployer_restore` loads the host's own backups and binary logs with: binary mode also turns off the client's
+/// What `dbhost_restore` loads the host's own backups and binary logs with: binary mode also turns off the client's
 /// shell escapes inside a dump. An imported file never loads with it.
 const IMPORT: [&str; 9] = [
     "exec",
@@ -128,7 +128,7 @@ impl Selected {
     }
 }
 
-/// Takes the rights of `deployer_restore` back, however the load ends.
+/// Takes the rights of `dbhost_restore` back, however the load ends.
 struct Grant<'a> {
     h: &'a dyn Host,
     on: String,
@@ -139,7 +139,7 @@ impl Drop for Grant<'_> {
         let _ = mysql::root(
             self.h,
             &format!(
-                "REVOKE ALL PRIVILEGES ON {}.* FROM 'deployer_restore'@'127.0.0.1'",
+                "REVOKE ALL PRIVILEGES ON {}.* FROM 'dbhost_restore'@'127.0.0.1'",
                 self.on
             ),
         );
@@ -206,9 +206,8 @@ enum Source<'s> {
     },
 }
 
-/// `dump_database ENGINE DATABASE`, as arguments of `docker`: a dump that loads into any database. MySQL without CREATE
-/// DATABASE and USE (compress it); PostgreSQL in the custom format, without owners and grants, which the target's
-/// project brings.
+/// The arguments of `docker` for a dump of a database that loads into any database. MySQL without CREATE DATABASE and
+/// USE (compress it); PostgreSQL in the custom format, without owners and grants, which the target's project brings.
 pub fn dump_argv(engine: Engine, db: &str) -> io::Result<Vec<String>> {
     let valid = match engine {
         Engine::Mysql => valid_mysql_database(db),
@@ -310,8 +309,8 @@ impl<'a> Restore<'a> {
     // ---------------------------------------------------------------------------------------------------------------
     // The backup
 
-    /// `select_run`: S3 first when backups go there, then this server. A run named in `run` must be in the repository
-    /// searched; a point in time without one starts from the newest complete backup before it.
+    /// Selects the backup of a restore: S3 first when backups go there, then this server. A run named in `run` must be
+    /// in the repository searched; a point in time without one starts from the newest complete backup before it.
     fn select(
         &self,
         from: Option<Repository>,
@@ -342,11 +341,6 @@ impl<'a> Restore<'a> {
                 continue;
             };
             let manifest = self.r.manifest(repo, &found)?;
-            if manifest.format != MANIFEST_FORMAT {
-                return Err(other(format!(
-                    "the manifest of {found} has an unsupported format"
-                )));
-            }
             self.log.info(&format!(
                 "backup {found} ({}, {}): {} items",
                 manifest.status.as_str(),
@@ -464,18 +458,18 @@ impl<'a> Restore<'a> {
         .unwrap_or_default()
     }
 
-    /// `grant_restore DATABASE`: the rights on this database only, and only until the returned guard goes.
+    /// Gives `dbhost_restore` the rights on this database only, and only until the returned guard goes.
     fn grant_restore(&self, db: &str) -> io::Result<Grant<'a>> {
         // Leftovers of an interrupted run.
         let stale = mysql::root_raw(
             self.h,
-            "SELECT Db FROM mysql.db WHERE User = 'deployer_restore'",
+            "SELECT Db FROM mysql.db WHERE User = 'dbhost_restore'",
         )?;
         for s in stale.lines().filter(|l| !l.is_empty()) {
             mysql::root(
                 self.h,
                 &format!(
-                    "REVOKE ALL PRIVILEGES ON {}.* FROM 'deployer_restore'@'127.0.0.1'",
+                    "REVOKE ALL PRIVILEGES ON {}.* FROM 'dbhost_restore'@'127.0.0.1'",
                     sql_ident(s)
                 ),
             )?;
@@ -483,7 +477,7 @@ impl<'a> Restore<'a> {
         let on = sql_ident(&grant_escape(&db.replace('\\', "\\\\")));
         mysql::root(
             self.h,
-            &format!("GRANT ALL PRIVILEGES ON {on}.* TO 'deployer_restore'@'127.0.0.1'"),
+            &format!("GRANT ALL PRIVILEGES ON {on}.* TO 'dbhost_restore'@'127.0.0.1'"),
         )?;
         Ok(Grant { h: self.h, on })
     }
@@ -494,7 +488,7 @@ impl<'a> Restore<'a> {
         v
     }
 
-    /// `check_full`: the dump is complete, and its sections are exactly the databases of its manifest.
+    /// Checks the full dump: it is complete, and its sections are exactly the databases of its manifest.
     fn check_full(&self, sel: &Selected) -> io::Result<()> {
         let full = sel.require("managed-mysql/full")?;
         let (databases, views) = crate::backup::full_dump_manifest(&full.meta);
@@ -513,7 +507,7 @@ impl<'a> Restore<'a> {
         self.log.ok("the dump is complete")
     }
 
-    /// `check_until`: a point in time after a regular backup and not in the future, and the tools to replay it.
+    /// Checks a point in time: after a regular backup and not in the future, and the tools to replay it.
     fn check_until(&self, sel: &Selected, until: &Until) -> io::Result<()> {
         let Some(epoch) = until.epoch() else {
             return Err(other(
@@ -540,8 +534,8 @@ impl<'a> Restore<'a> {
         mysql::ensure_tools(self.h, self.log, false)
     }
 
-    /// `replay_binlogs SOURCE TARGET`: the binary logs of this server from the dump's position to the point in time, only
-    /// the statements of SOURCE, renamed to TARGET.
+    /// Replays the binary logs of this server from the dump's position to the point in time, only the statements of
+    /// `src`, renamed to `target`.
     fn replay_binlogs(
         &self,
         sel: &Selected,
@@ -617,8 +611,8 @@ impl<'a> Restore<'a> {
         self.log.ok(&format!("replayed until {until} UTC"))
     }
 
-    /// `load_managed_database`: a new database with the options of the backup, its section of the dump, and the
-    /// binary logs up to the point in time.
+    /// Loads a MySQL database: a new database with the options of the backup, its section of the dump, and the binary
+    /// logs up to the point in time.
     fn load_mysql(
         &self,
         sel: &Selected,
@@ -651,7 +645,7 @@ impl<'a> Restore<'a> {
         Ok(())
     }
 
-    /// `undo_managed_database`: the safety copy of this restore loads again, after a failed load.
+    /// Loads the safety copy of this restore again, after a failed load.
     fn undo_mysql(&self) -> io::Result<()> {
         self.log
             .error("the load failed; restoring the previous state")?;
@@ -694,7 +688,7 @@ impl<'a> Restore<'a> {
         )
     }
 
-    /// `restore_managed_database DATABASE`: into its own name or a new one, optionally rolled forward.
+    /// Restores a MySQL database into its own name or a new one, optionally rolled forward.
     fn mysql_database(&self, spec: &Spec, db: &str) -> io::Result<()> {
         let log = self.log;
         self.require_mysql()?;
@@ -763,8 +757,8 @@ impl<'a> Restore<'a> {
         Ok(())
     }
 
-    /// `restore_managed_full`: every database of the backup; the others stay. Not written to the binary log, which would
-    /// otherwise double the disk usage for days.
+    /// Restores the whole MySQL server: every database of the backup; the others stay. Not written to the binary log,
+    /// which would otherwise double the disk usage for days.
     fn mysql_server(&self, spec: &Spec) -> io::Result<()> {
         let (h, log) = (self.h, self.log);
         self.require_mysql()?;
@@ -848,7 +842,7 @@ impl<'a> Restore<'a> {
         .is_empty())
     }
 
-    /// `pg_owner_project DATABASE`: the project whose database this is.
+    /// The project whose PostgreSQL database this is.
     fn pg_owner(&self, db: &str) -> io::Result<Option<String>> {
         for name in pg_projects::names(self.h) {
             let (p, _) = pg_projects::load(self.h, &name)?;
@@ -867,9 +861,9 @@ impl<'a> Restore<'a> {
         self.end_safety(&w, &format!("managed-postgresql/{db}"))
     }
 
-    /// `pg_restore_as DATABASE ROLE`: the dump loads as the project's role itself, over verified TLS, as an application
-    /// would sign in. Code of the tenant (functions in CHECK constraints, defaults, indexes) therefore never runs as the
-    /// superuser; every object belongs to the role.
+    /// Loads a dump as the project's role itself, over verified TLS, as an application would sign in. Code of the
+    /// tenant (functions in CHECK constraints, defaults, indexes) therefore never runs as the superuser; every object
+    /// belongs to the role.
     fn pg_restore_as(
         &self,
         db: &str,
@@ -979,8 +973,8 @@ impl<'a> Restore<'a> {
         }
     }
 
-    /// `pg_load DATABASE TARGET OPTIONS SOURCE`: the dump loads into a new database, which takes the name TARGET only
-    /// when everything succeeded; a failure leaves TARGET untouched.
+    /// Loads a dump into a new database, which takes the name `target` only when everything succeeded; a failure leaves
+    /// `target` untouched.
     fn pg_load(&self, db: &str, target: &str, options: &str, source: Source<'_>) -> io::Result<()> {
         let (h, log) = (self.h, self.log);
         let project = self.pg_owner(db)?.ok_or_else(|| {
@@ -989,7 +983,7 @@ impl<'a> Restore<'a> {
             ))
         })?;
         let (p, password) = pg_projects::load(h, &project)?;
-        let fresh = format!("dd_restore_{}", mysql::random_hex(h, 4)?);
+        let fresh = format!("dbhost_restore_{}", mysql::random_hex(h, 4)?);
         let options = if valid_pg_options(options) {
             options
         } else {
@@ -1059,7 +1053,7 @@ impl<'a> Restore<'a> {
         ))
     }
 
-    /// `pg_restore_roles`: the roles of the backup that do not exist any more, such as those a deleted project created.
+    /// Restores the roles of the backup that do not exist any more, such as those a deleted project created.
     fn pg_restore_roles(&self, sel: &Selected) -> io::Result<()> {
         let (h, log) = (self.h, self.log);
         if sel.item("managed-postgresql/globals").is_none() {
@@ -1133,7 +1127,7 @@ impl<'a> Restore<'a> {
         ))
     }
 
-    /// `restore_postgresql_database DATABASE`: from a daily dump, or to any second of the WAL archive.
+    /// Restores a PostgreSQL database from a daily dump, or to any second of the WAL archive.
     fn pg_database(&self, spec: &Spec, db: &str) -> io::Result<()> {
         self.require_pg()?;
         let target = spec.written().unwrap_or(db).to_owned();
@@ -1190,7 +1184,7 @@ impl<'a> Restore<'a> {
         self.pg_load(db, &target, &options, Source::Item(&sel, item))
     }
 
-    /// `restore_postgresql_server`: the whole server in place, to a point in time or the newest state, then a physical
+    /// Restores the whole PostgreSQL server in place, to a point in time or the newest state, then takes a physical
     /// backup on its new timeline.
     fn pg_server(&self, spec: &Spec) -> io::Result<()> {
         let (h, log, c) = (self.h, self.log, self.c);
@@ -1220,7 +1214,7 @@ impl<'a> Restore<'a> {
             .is_ok_and(|o| o.ok() && !o.stdout.trim().is_empty())
     }
 
-    /// `restore_redis NAME`: into a directory beside the data first, so a failure leaves the present data untouched.
+    /// Restores a Redis into a directory beside the data first, so a failure leaves the present data untouched.
     fn redis(&self, spec: &Spec, name: &str) -> io::Result<()> {
         let (h, log, c) = (self.h, self.log, self.c);
         let sel = self.select(spec.from, spec.run.as_deref(), None)?;
@@ -1303,7 +1297,7 @@ impl<'a> Restore<'a> {
     // ---------------------------------------------------------------------------------------------------------------
     // Everything
 
-    /// `restore_everything`: after a lost server, every database and every Redis of one backup. A part that fails does
+    /// Restores everything after a lost server: every database and every Redis of one backup. A part that fails does
     /// not stop the others.
     fn everything(&self, spec: &Spec) -> io::Result<()> {
         let (c, log) = (self.c, self.log);
@@ -1381,9 +1375,10 @@ impl<'a> Restore<'a> {
     // ---------------------------------------------------------------------------------------------------------------
     // Export and import
 
-    /// `export_database NAME`: a dump that loads into any database, written beside and renamed at the end, so a file of
-    /// this name is always complete. MySQL without CREATE DATABASE and USE, compressed; PostgreSQL in the custom format,
-    /// without owners and grants, which the target's project brings. Returns the file's name, size and checksum.
+    /// Exports a database: a dump that loads into any database, written beside and renamed at the end, so a file of
+    /// this name is always complete. MySQL without CREATE DATABASE and USE, compressed; PostgreSQL in the custom
+    /// format, without owners and grants, which the target's project brings. Returns the file's name, size and
+    /// checksum.
     pub fn export(&self, engine: Engine, db: &str, bytes: u64) -> io::Result<Value> {
         let h = self.h;
         let name = export_file(db, engine.as_str(), Utc::now());
@@ -1462,7 +1457,7 @@ impl<'a> Restore<'a> {
         }))
     }
 
-    /// `prepare_file`: gzip or not, and SQL or PostgreSQL's custom format, before anything changes.
+    /// Reads what an uploaded file is before anything changes: gzip or not, and SQL or PostgreSQL's custom format.
     fn prepare_file(&self, path: &str) -> io::Result<(bool, FileFormat)> {
         let h = self.h;
         if !h.exists(path) {
@@ -1517,8 +1512,8 @@ impl<'a> Restore<'a> {
         Ok((gzip, format))
     }
 
-    /// `db-project import`: the same safety copy and the same restricted loading as a restore, a file instead of a
-    /// backup. The file is removed however the import ends.
+    /// Imports a file into a project's database: the same safety copy and the same restricted loading as a restore, a
+    /// file instead of a backup. The file is removed however the import ends.
     pub fn import(&self, engine: Engine, db: &str, path: &str) -> io::Result<()> {
         let _upload = Upload {
             h: self.h,
@@ -1532,7 +1527,7 @@ impl<'a> Restore<'a> {
         }
     }
 
-    /// `mysql_database_project DATABASE`: the project whose database it is, its own or a tenant's.
+    /// The project whose MySQL database this is, its own or a tenant's.
     fn mysql_owner(&self, db: &str) -> io::Result<Option<String>> {
         for name in projects::mysql_names(self.h) {
             let (p, _) = projects::load(self.h, &name)?;
@@ -1543,7 +1538,7 @@ impl<'a> Restore<'a> {
         Ok(None)
     }
 
-    /// `import_managed_database DATABASE`.
+    /// Imports an SQL file into a MySQL database of a project, as the project's account.
     fn import_mysql(&self, db: &str, path: &str, gzip: bool, format: FileFormat) -> io::Result<()> {
         let (h, log) = (self.h, self.log);
         self.require_mysql()?;
@@ -1649,7 +1644,7 @@ impl<'a> Restore<'a> {
         Ok(())
     }
 
-    /// `import_postgresql_database DATABASE`: into a new database first, as the role of the project.
+    /// Imports a file into a PostgreSQL database: into a new database first, as the role of the project.
     fn import_pg(&self, db: &str, path: &str, gzip: bool, format: FileFormat) -> io::Result<()> {
         self.require_pg()?;
         if !valid_pg_database(db) {
@@ -1792,13 +1787,13 @@ CREATE TABLE leads (id int);\n\
         .unwrap();
         let statements = sql(&h);
         let grant = statements
-            .find("GRANT ALL PRIVILEGES ON `shop\\_copy`.* TO 'deployer_restore'@'127.0.0.1'")
+            .find("GRANT ALL PRIVILEGES ON `shop\\_copy`.* TO 'dbhost_restore'@'127.0.0.1'")
             .unwrap();
         let create = statements
             .find("CREATE DATABASE `shop_copy` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
             .unwrap();
         let revoke = statements
-            .find("REVOKE ALL PRIVILEGES ON `shop\\_copy`.* FROM 'deployer_restore'@'127.0.0.1'")
+            .find("REVOKE ALL PRIVILEGES ON `shop\\_copy`.* FROM 'dbhost_restore'@'127.0.0.1'")
             .unwrap();
         assert!(grant < create && create < revoke, "{statements}");
         let loaded = h
@@ -1883,7 +1878,7 @@ CREATE TABLE leads (id int);\n\
         let h = mysql_host();
         h.fail(
             "docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/restore.cnf",
-            "ERROR 1044 (42000): Access denied for user 'deployer_restore'@'127.0.0.1' to database 'crm'",
+            "ERROR 1044 (42000): Access denied for user 'dbhost_restore'@'127.0.0.1' to database 'crm'",
         );
         let c = config("BACKUP_LOCAL_ENABLED=true\nMANAGED_MYSQL_ENABLED=true\n");
         let log = Lines::default();
@@ -1978,18 +1973,18 @@ CREATE TABLE leads (id int);\n\
         };
         let safety = at("pg_dump --format=custom --compress=0 -d shop");
         let create = at(
-            "CREATE DATABASE \"dd_restore_a1b2c3d4\" TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER 'libc'",
+            "CREATE DATABASE \"dbhost_restore_a1b2c3d4\" TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER 'libc'",
         );
-        let owner = at("ALTER DATABASE \"dd_restore_a1b2c3d4\" OWNER TO \"shop\"");
+        let owner = at("ALTER DATABASE \"dbhost_restore_a1b2c3d4\" OWNER TO \"shop\"");
         let load = at(
             "--network databases --user 999:999 --cap-drop ALL --security-opt no-new-privileges",
         );
         let gone = at("DROP DATABASE \"shop\" WITH (FORCE)");
-        let rename = at("ALTER DATABASE \"dd_restore_a1b2c3d4\" RENAME TO \"shop\"");
+        let rename = at("ALTER DATABASE \"dbhost_restore_a1b2c3d4\" RENAME TO \"shop\"");
         assert!(safety < create && create < owner && owner < load && load < gone && gone < rename);
         assert!(calls[load].contains("--env-file /run/coolify-dbhost/env.Xy12"));
         assert!(calls[load].ends_with(
-            "restore host=managed-postgresql port=5432 user=shop dbname=dd_restore_a1b2c3d4 sslmode=verify-full sslrootcert=/ca.pem connect_timeout=10"
+            "restore host=managed-postgresql port=5432 user=shop dbname=dbhost_restore_a1b2c3d4 sslmode=verify-full sslrootcert=/ca.pem connect_timeout=10"
         ));
         assert!(
             calls[load - 1].contains(" dump --quiet p1 /managed-postgresql/shop"),
@@ -2154,12 +2149,12 @@ CREATE TABLE leads (id int);\n\
         Restore::new(&h, &c, &log)
             .import(Engine::Mysql, "shop_t_acme", path)
             .unwrap();
-        // The file loads as the project's account over verified TLS, never as deployer_restore or root.
+        // The file loads as the project's account over verified TLS, never as dbhost_restore or root.
         let account = "docker run --rm -i --log-driver none --network databases -v /data/client/ca.pem:/ca.pem:ro --env-file /run/coolify-dbhost/env.Ab12Cd34 mysql:8.4 mysql --host=managed-mysql --user=shop_admin --ssl-mode=VERIFY_IDENTITY --ssl-ca=/ca.pem --default-character-set=utf8mb4 --binary-mode --max-allowed-packet=1G --database=shop_t_acme";
         let loaded = h.stdin_of(account).unwrap();
         assert_eq!(loaded, "CREATE TABLE t (id int);\n");
         assert!(!h.ran("docker exec -i managed-mysql mysql --defaults-extra-file=/run/mysql-clients/restore.cnf"));
-        assert!(!sql(&h).contains("deployer_restore"));
+        assert!(!sql(&h).contains("dbhost_restore"));
         assert!(sql(&h).contains(
             "CREATE DATABASE `shop_t_acme` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
         ));

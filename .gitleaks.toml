@@ -29,7 +29,7 @@ commits = ['''88e6428ead73c0120f6e04556bccb41738f0f64a''']
 regexes = [
   '''hv41morfjv9x0av5kakzdmv8''',
   '''ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad''',
-  # The placeholder passwords of the database host golden renderings (compat/dbhost/regen-golden.sh and the tests that
+  # The placeholder passwords of the database host reference renderings (compat/dbhost/golden-render and the tests that
   # compare against them): hex digits counted up and down, not a secret.
   '''0123456789abcdef0123456789abcdef0123456789abcdef''',
   '''fedcba9876543210fedcba9876543210fedcba9876543210''',

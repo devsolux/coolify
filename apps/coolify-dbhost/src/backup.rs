@@ -1,4 +1,4 @@
-//! `coolify-dbhost backup`: database-deployer's `bin/db-backup.sh`, and the safety copy of `db-project delete`.
+//! `coolify-dbhost backup`: a backup run, and the safety copy before a project is deleted.
 //!
 //! A run backs up everything a new server cannot get from anywhere else: every database, every Redis, the keys and the
 //! configuration. `BACKUP_LOCAL_ENABLED` and `BACKUP_S3_ENABLED` decide where to; with both, a backup counts only when
@@ -27,6 +27,9 @@ use crate::restic::{Restic, State, StreamCheck, Writing, clip, last_line, pause,
 use crate::{docker, mysql, pg_projects, pgbackrest, postgresql, projects, redis};
 
 pub const COMPONENT: &str = "backup";
+
+/// Why a copy to S3 has nothing to do.
+const NOTHING_TO_COPY: &str = "there is no backup on this server to copy to S3";
 
 /// What `pg_dump` and `pg_dumpall` run as.
 const PG_EXEC: [&str; 4] = ["exec", "-u", "postgres", postgresql::CONTAINER];
@@ -163,7 +166,8 @@ impl<'a> Backup<'a> {
     // ---------------------------------------------------------------------------------------------------------------
     // A run
 
-    /// `run_backup`.
+    /// A backup run: the keys and configuration, MySQL, PostgreSQL and every Redis; then the copy to S3 and, after a
+    /// run without errors, the retention.
     pub fn run(&self) -> io::Result<()> {
         let (h, c, log, r) = (self.h, self.c, self.log, &self.r);
         if !c.backups_enabled() {
@@ -286,8 +290,8 @@ impl<'a> Backup<'a> {
         Ok(())
     }
 
-    /// `backup_files`: secrets, certificates, registries and configuration. The backup key is never part of a backup:
-    /// it opens them. The data of each Redis is an item of its own.
+    /// Backs up the secrets, certificates, registries and configuration. The backup key is never part of a backup: it
+    /// opens them. The data of each Redis is an item of its own.
     fn files(&self, w: &mut Writing) -> io::Result<()> {
         let paths: Vec<String> = file_paths()
             .into_iter()
@@ -304,7 +308,7 @@ impl<'a> Backup<'a> {
             .ok("keys, certificates, registries and configuration")
     }
 
-    /// `wait_for_quiet SECONDS`: until no transaction is older than 30 s.
+    /// Waits up to `limit` seconds until no transaction is older than 30 s; false when one still is.
     fn wait_for_quiet(&self, limit: u64) -> io::Result<bool> {
         let mut waited = 0;
         while waited < limit {
@@ -321,7 +325,7 @@ impl<'a> Backup<'a> {
         Ok(false)
     }
 
-    /// `managed_mysql_meta DATABASE...`: what a dump of these databases holds, in the order of its sections.
+    /// What a dump of these databases holds, in the order of its sections.
     pub(crate) fn mysql_meta(&self, databases: &[String]) -> io::Result<Map<String, Value>> {
         let mut options = Map::new();
         let mut views: u64 = 0;
@@ -355,8 +359,8 @@ impl<'a> Backup<'a> {
         })))
     }
 
-    /// `dump_accounts`: CREATE USER and GRANT of every account that projects created. System and project accounts
-    /// are left out: the MySQL component recreates them from the registry.
+    /// CREATE USER and GRANT of every account that projects created. System and project accounts are left out: the
+    /// MySQL component recreates them from the registry.
     fn dump_accounts(&self) -> io::Result<String> {
         let mut managed: Vec<String> = MYSQL_SYSTEM_ACCOUNTS
             .iter()
@@ -413,8 +417,8 @@ impl<'a> Backup<'a> {
         argv
     }
 
-    /// `backup_managed_mysql`: one transaction over all databases. The binary log position in its header is where a
-    /// recovery to a point in time starts.
+    /// Backs up the managed MySQL in one transaction over all databases. The binary log position in its header is where
+    /// a recovery to a point in time starts.
     fn managed_mysql(&self, w: &mut Writing) -> io::Result<()> {
         let (h, c, log) = (self.h, self.c, self.log);
         if !c.mysql_enabled() {
@@ -480,7 +484,7 @@ impl<'a> Backup<'a> {
         ))
     }
 
-    /// `pg_database_options DATABASE`: encoding and locale as a CREATE DATABASE clause.
+    /// A database's encoding and locale as a CREATE DATABASE clause.
     pub(crate) fn pg_options(&self, db: &str) -> io::Result<String> {
         if !pgbackrest::valid_database(db) {
             return Err(other(format!("'{db}' is not a database name")));
@@ -500,7 +504,7 @@ impl<'a> Backup<'a> {
         .map(|s| s.trim().to_owned())
     }
 
-    /// `pg_user_databases`.
+    /// The databases of the managed PostgreSQL that accept connections, without the templates and `postgres`.
     fn pg_databases(&self) -> io::Result<Vec<String>> {
         Ok(postgresql::query(
             self.h,
@@ -554,7 +558,7 @@ impl<'a> Backup<'a> {
         )
     }
 
-    /// `backup_managed_postgresql`: physically with its WAL archive (recovery to a point in time, the whole cluster)
+    /// Backs up the managed PostgreSQL physically with its WAL archive (recovery to a point in time, the whole cluster)
     /// and logically per database (one database, another major version, a copy beside the original).
     fn managed_postgresql(&self, w: &mut Writing) -> io::Result<()> {
         let (h, c, log) = (self.h, self.c, self.log);
@@ -595,7 +599,7 @@ impl<'a> Backup<'a> {
             .is_ok_and(|o| o.ok() && !o.stdout.trim().is_empty())
     }
 
-    /// `backup_redis`: each Redis writes a snapshot, then is frozen while its files are copied, so the copy is
+    /// Backs up every Redis: each writes a snapshot, then is frozen while its files are copied, so the copy is
     /// consistent. A timer lets it go after `PAUSE_LIMIT_SECONDS` in any case, even if this process dies.
     fn all_redis(&self, w: &mut Writing) -> io::Result<()> {
         let (h, c, log) = (self.h, self.c, self.log);
@@ -660,14 +664,23 @@ impl<'a> Backup<'a> {
         log.ok(&format!("{count} Redis with data"))
     }
 
-    /// `sync_s3`: a problem with S3 must not end the run, which still has to look after this server.
+    /// Copies this server's backups to S3. A problem with S3 must not end the run, which still has to look after this
+    /// server.
     fn sync_s3(&self) -> io::Result<bool> {
         let (c, log, r) = (self.c, self.log, &self.r);
         if !c.s3_enabled() || !c.local_enabled() {
             return Ok(true);
         }
         let started = Instant::now();
-        if let Err(e) = r.ensure_repository(Repository::S3) {
+        let Some(latest) = r.latest(Repository::Server)? else {
+            log.error(NOTHING_TO_COPY)?;
+            return Ok(false);
+        };
+        // The copy takes every snapshot of this host name: the S3 repository must hold no other server's backups.
+        if let Err(e) = r
+            .ensure_repository(Repository::S3)
+            .and_then(|()| r.check_owner(Repository::S3))
+        {
             log.error(&e.to_string())?;
             return Ok(false);
         }
@@ -690,7 +703,7 @@ impl<'a> Backup<'a> {
             ))?;
             return Ok(false);
         }
-        if r.latest(Repository::S3)? != r.latest(Repository::Server)? {
+        if r.latest(Repository::S3)?.as_deref() != Some(latest.as_str()) {
             log.error("the newest backup did not arrive in S3")?;
             return Ok(false);
         }
@@ -701,7 +714,8 @@ impl<'a> Backup<'a> {
         Ok(true)
     }
 
-    /// `retention`.
+    /// Removes the backups older than `BACKUP_SERVER_DAYS` on this server and `BACKUP_S3_DAYS` in S3; false when that
+    /// failed.
     fn retention(&self) -> io::Result<bool> {
         let (h, c, log, r) = (self.h, self.c, self.log, &self.r);
         if c.local_enabled() {
@@ -734,12 +748,24 @@ impl<'a> Backup<'a> {
         Ok(true)
     }
 
-    /// `db-backup sync`: copy to S3 only.
+    /// `coolify-dbhost backup sync`: copy to S3 only.
     pub fn sync(&self) -> io::Result<()> {
         if !(self.c.local_enabled() && self.c.s3_enabled()) {
             return Err(other(
                 "a copy needs BACKUP_LOCAL_ENABLED=true and BACKUP_S3_ENABLED=true",
             ));
+        }
+        // Checked before S3 is touched: a copy needs this server's own backups to copy.
+        let r = &self.r;
+        if !self
+            .h
+            .exists(&format!("{}/config", rules::local_dir(self.c)))
+        {
+            return Err(other(NOTHING_TO_COPY));
+        }
+        r.check_owner(Repository::Server)?;
+        if r.latest(Repository::Server)?.is_none() {
+            return Err(other(NOTHING_TO_COPY));
         }
         if self.sync_s3()? {
             Ok(())
@@ -759,7 +785,7 @@ impl<'a> Backup<'a> {
         )
     }
 
-    /// `list_json`: every repository in use, its state, and its runs, newest first.
+    /// Every repository in use, its state, and its runs, newest first.
     pub fn list(&self) -> io::Result<Value> {
         let mut out = Vec::new();
         for repo in self.repositories() {
@@ -780,7 +806,7 @@ impl<'a> Backup<'a> {
         Ok(Value::Array(out))
     }
 
-    /// `show_backup RUN`: its manifest and the repository it was found in. `None` is the latest.
+    /// The manifest of `run` and the repository it was found in. `None` is the latest.
     pub fn show(&self, run: Option<&str>) -> io::Result<Value> {
         let mut wanted = run.map(str::to_owned);
         for repo in self.repositories() {
@@ -802,8 +828,8 @@ impl<'a> Backup<'a> {
         Err(other("no backup found"))
     }
 
-    /// `pitr_json`: the windows of a recovery to a point in time. PostgreSQL: from the oldest physical backup to the
-    /// newest archived WAL, per repository. MySQL: from the oldest backup whose binary logs are still on this server.
+    /// The windows of a recovery to a point in time. PostgreSQL: from the oldest physical backup to the newest archived
+    /// WAL, per repository. MySQL: from the oldest backup whose binary logs are still on this server.
     pub fn pitr(&self) -> io::Result<Value> {
         let (h, c) = (self.h, self.c);
         let mut postgresql = json!({});
@@ -840,8 +866,8 @@ impl<'a> Backup<'a> {
     // ---------------------------------------------------------------------------------------------------------------
     // The check
 
-    /// `wait_command SECONDS COMMAND...`: the command must succeed three times in a row, because images restart their
-    /// server once.
+    /// Whether `docker` with these arguments succeeds three times in a row within `limit` seconds, because images
+    /// restart their server once.
     fn wait_command(&self, limit: u64, args: &[&str]) -> bool {
         let (mut waited, mut good) = (0, 0);
         while waited < limit {
@@ -859,7 +885,7 @@ impl<'a> Backup<'a> {
         false
     }
 
-    /// `test_restore REPOSITORY RUN ITEM`: into a container that exists only for the test, without a network.
+    /// Restores an item of a run as a test, into a container that exists only for the test, without a network.
     fn test_restore(&self, repo: Repository, run: &str, item: &Item) -> io::Result<()> {
         let (h, c, log, r) = (self.h, self.c, self.log, &self.r);
         let Some(id) = r.snapshot_of(repo, run, &item.item)? else {
@@ -1047,8 +1073,8 @@ impl<'a> Backup<'a> {
         ))
     }
 
-    /// `verify_backup [RUN]`: reads the repositories, test-restores one database of the run, checks the WAL archive
-    /// and recovers PostgreSQL to a point in time.
+    /// Checks the backups: reads the repositories, test-restores one database of the run, checks the WAL archive and
+    /// recovers PostgreSQL to a point in time.
     pub fn verify(&self, run: Option<&str>) -> io::Result<()> {
         let (h, c, log, r) = (self.h, self.c, self.log, &self.r);
         if !c.backups_enabled() {
@@ -1152,8 +1178,7 @@ impl<'a> Backup<'a> {
     // ---------------------------------------------------------------------------------------------------------------
     // The safety copy of a delete
 
-    /// `safety_copy NAME ENGINE [DATABASES...]`: what a delete removes is stored first, as a run `…-safety`. Returns
-    /// the run. Nothing is removed when it fails.
+    /// What a delete removes is stored first, as a run `…-safety`. Returns the run. Nothing is removed when it fails.
     pub fn safety_copy(
         &self,
         name: &str,
@@ -1217,8 +1242,8 @@ impl<'a> Backup<'a> {
     }
 }
 
-/// `db-project delete NAME ENGINE [--drop]`: a PostgreSQL project is its role and its database and a Redis its
-/// container, so both always go with their data; a MySQL project keeps its databases unless `drop`. Whatever is
+/// `coolify-dbhost project delete NAME ENGINE [--drop]`: a PostgreSQL project is its role and its database and a Redis
+/// its container, so both always go with their data; a MySQL project keeps its databases unless `drop`. Whatever is
 /// dropped is stored first as a safety copy. The caller confirmed it and holds the locks.
 pub fn delete(
     h: &dyn Host,
@@ -1320,6 +1345,67 @@ mod tests {
             .filter(|c| c.contains(part))
             .cloned()
             .collect()
+    }
+
+    #[test]
+    fn manual_s3_copy_requires_owned_repositories_and_a_local_backup() {
+        let c = config(
+            "BACKUP_LOCAL_ENABLED=true\nBACKUP_S3_ENABLED=true\nBACKUP_S3_BUCKET=db\nBACKUP_S3_ACCESS_KEY_ID=test\nBACKUP_S3_SECRET_ACCESS_KEY=test\n",
+        );
+        for (snapshots, message) in [
+            ("[]", "no backup on this server"),
+            (
+                r#"[{"id":"m","tags":["manifest","server:other"]}]"#,
+                "another server",
+            ),
+        ] {
+            let h = Fake::default();
+            h.file(SERVER_ID_FILE, "abc\n")
+                .file("/var/backups/coolify-dbhost/restic/config", "x")
+                .answer("mktemp", 0, "/run/coolify-dbhost/test-env\n")
+                .answer_inner(" snapshots --json", 0, snapshots);
+            let log = Lines::default();
+            let err = Backup::new(&h, &c, &log).sync().unwrap_err();
+            assert!(err.to_string().contains(message), "{err}");
+            assert!(calls(&h, " copy --quiet").is_empty());
+        }
+        // A server that never made a backup has no repository to read, and S3 is not touched.
+        let h = Fake::default();
+        h.file(SERVER_ID_FILE, "abc\n");
+        let log = Lines::default();
+        let err = Backup::new(&h, &c, &log).sync().unwrap_err();
+        assert!(
+            err.to_string().contains("no backup on this server"),
+            "{err}"
+        );
+        assert!(calls(&h, RESTIC).is_empty());
+    }
+
+    /// The copy at the end of a nightly run reports an S3 that belongs to another server, and the run goes on to look
+    /// after this server instead of ending there.
+    #[test]
+    fn a_foreign_s3_repository_fails_the_copy_without_ending_the_run() {
+        let c = config(
+            "BACKUP_LOCAL_ENABLED=true\nBACKUP_S3_ENABLED=true\nBACKUP_S3_BUCKET=db\nBACKUP_S3_ACCESS_KEY_ID=test\nBACKUP_S3_SECRET_ACCESS_KEY=test\n",
+        );
+        let h = Fake::default();
+        h.file(SERVER_ID_FILE, "abc\n")
+            .file("/var/backups/coolify-dbhost/restic/config", "x")
+            .answer("mktemp", 0, "/run/coolify-dbhost/test-env\n")
+            .answer_inner(
+                " snapshots --json",
+                0,
+                r#"[{"id":"m","time":"t","paths":["/manifest.json"],"tags":["run:20261201T020000Z","server:abc","manifest","complete"]}]"#,
+            )
+            .answer_inner(
+                "s3.region=eu-central-1 snapshots --json",
+                0,
+                r#"[{"id":"x","time":"t","paths":["/manifest.json"],"tags":["run:20261130T020000Z","server:other","manifest","complete"]}]"#,
+            );
+        let log = Lines::default();
+        assert!(!Backup::new(&h, &c, &log).sync_s3().unwrap());
+        assert!(log.text().contains("another server"), "{}", log.text());
+        assert!(calls(&h, " copy --quiet").is_empty());
     }
 
     #[test]

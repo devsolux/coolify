@@ -4,7 +4,8 @@ Status: accepted (2026-12-02)
 
 ## Context
 
-database-deployer turns one dedicated Ubuntu 24.04 server into a managed database host for many projects:
+Projects need managed databases that do not live beside their applications: one dedicated Ubuntu 24.04 server as a
+managed database host for many projects, with:
 
 - a shared MySQL 8.4 and a shared PostgreSQL 16 to 18 (with pgvector and pgBackRest), and one Redis per project;
 - TLS from a CA that lives on the server;
@@ -12,12 +13,8 @@ database-deployer turns one dedicated Ubuntu 24.04 server into a managed databas
 - encrypted backups with restic and pgBackRest, point-in-time recovery, and guided restores;
 - health checks with webhook alerts, and a weekly maintenance window.
 
-It is about 11,100 lines of Bash and Python. Operators drive it over SSH, or through a small web console whose
-actions run through a root runner that accepts a closed set of requests.
-
-coolify-rs takes this over as **database hosts**: the deployer's logic, ported unchanged, and operated from
-coolify-rs's web UI instead of the command line and the console. The port follows database-deployer at `a917bde`.
-Later deployer changes are tracked in `compat/dbhost/mapping.toml`.
+coolify-rs provides this as **database hosts**: set up, operated and restored from coolify-rs's web UI, with no shell
+on the server needed for everyday work.
 
 Coolify has no such feature, so none of this is a port of upstream. It must not change anything upstream does.
 
@@ -27,8 +24,8 @@ Coolify has no such feature, so none of this is a port of upstream. It must not 
 
 Plugins cannot run commands on servers, have no timers, and reach only public HTTPS hosts (ADR 0010 §3,
 ADR 0011 §6). A database host needs root on its server by nature. ADR 0011 §6 allows server commands only "as a
-closed, declarative set of operations, each reviewed like an API endpoint, not as a shell". The deployer's console
-runner is already that, and this ADR keeps that shape (section 5).
+closed, declarative set of operations, each reviewed like an API endpoint, not as a shell". The agent's requests have
+that shape (section 5).
 
 ### 2. Off by default; the guards outlive the switch
 
@@ -50,14 +47,14 @@ A database host is an existing Coolify server that:
 - has no Coolify resources and no Coolify proxy (proxy type none);
 - is not the server coolify-rs runs on.
 
-The port guard drops every published port it does not know, the deployer sizes memory for the whole machine, and the
+The port guard drops every published port it does not know, the agent sizes memory for the whole machine, and the
 maintenance window restarts containers. A Coolify resource on the same server would break, or break the host.
 
 ### 4. An agent on the host
 
 coolify-rs installs one static binary, `coolify-dbhost` (`apps/coolify-dbhost`), at
-`/usr/local/lib/coolify-dbhost/coolify-dbhost`. It holds the deployer's logic, written in Rust: the setup modules,
-the commands, the timers' work, and the closed request set of `console-runner.py`.
+`/usr/local/lib/coolify-dbhost/coolify-dbhost`. It holds all of a host's logic, in Rust: the setup components, the
+operator's commands, the timers' work, and the closed request set (section 5).
 
 The logic runs on the host because:
 
@@ -65,15 +62,15 @@ The logic runs on the host because:
 - the port guard must be in place at boot, before Docker publishes a port;
 - a restore can run for hours, and coolify-rs's own jobs are tokio tasks that a restart drops.
 
-The agent calls the tools the deployer calls (`docker`, `openssl`, `iptables`, `systemctl`, `systemd-run`, `ufw`,
-`curl`, `ss`, `journalctl`) with the same arguments, through an argument array and never through a shell.
+The agent calls the system's tools (`docker`, `openssl`, `iptables`, `systemctl`, `systemd-run`, `ufw`, `curl`, `ss`,
+`journalctl`) through an argument array, never through a shell.
 
 Rejected:
 
 - **Agentless scripts over SSH.** No guard at boot, no backups or alerts without coolify-rs, and a restart kills a
   running restore.
-- **Installing the deployer's scripts.** The logic would not live in this repository, and reviews would need two
-  languages.
+- **Shell scripts on the host.** Reviews would need two languages, and the scripts could not share the rules, the
+  renderers and the tests of the Rust crates.
 - **A plugin.** See section 1.
 
 ### 5. Transport: one fixed command
@@ -140,7 +137,7 @@ A write is checked, stored as `/var/lib/coolify-dbhost/jobs/<id>/request.json` (
 - The job id is the request id, so a retried request finds the job it already started instead of starting another.
 - The log is JSON lines (`ts`, `level`, `component`, `msg`, optional `progress`), with secrets redacted before
   anything is written. The job deletes `request.json` as soon as it has read it.
-- States: `queued`, `waiting` (for one of the deployer's locks), `running`, `succeeded`, `failed`.
+- States: `queued`, `waiting` (for one of the agent's locks), `running`, `succeeded`, `failed`.
 - Jobs are kept 14 days on the host and in coolify-rs.
 - coolify-rs keeps a record of each job (`jobs`) and a copy of its log (`job_lines`, numbered from 1), with the byte
   offset in the host's log it has copied up to. Following resumes from that offset, so a reconnect or a restart
@@ -163,20 +160,21 @@ Created at startup while the feature is on, like `coolify_rs_plugins`: tables `h
 `job_lines` and `audit`. It has no foreign key into Coolify's tables and never changes them, so Coolify can take the database back. It
 is defined once with `CREATE … IF NOT EXISTS`, with no upgrade chain.
 
-### 10. Names: contract unchanged, product names new
+### 10. Names are a contract
 
-Everything clients and data depend on keeps the deployer's name: the `/data` layout, container names, the `databases`
-network, the `DB-GUARD` chain, the `managed` schema and its procedures, the internal accounts, the keys of
-`connection.env`, manifest format 3, the restic tags and the pgBackRest stanza. Paths, units, images, labels and
-commands that carried the deployer's own name now carry `coolify-dbhost`, and the provider-specific `STRATO_S3_*` keys
-become `BACKUP_S3_*`. `compat/dbhost/name-map.toml` lists every rename.
+What clients and data depend on keeps its name from build to build: the `/data` layout, the container names
+(`managed-mysql`, `managed-postgresql`, `redis-<project>`), the `databases` network, the `DB-GUARD` chain, the
+`managed` schema and its procedures, the internal accounts (`dbhost_*`, and `dbhost` in each Redis), the keys of
+`connection.env`, manifest format 3, the restic tags and the pgBackRest stanza. Paths, units, images and labels carry
+`coolify-dbhost`, the S3 settings are `BACKUP_S3_*`, and the restic snapshots' host name is `coolify-dbhost`.
 
 ### 11. No legacy
 
 There is nothing older to stay compatible with:
 
-- servers set up by database-deployer are not adopted; their data moves with per-project export and import;
-- no deployer command names, no `.env.prod` fallback, no console keys;
+- a database host is always set up by coolify-rs on a fresh server; a server whose databases were set up another way
+  is not adopted;
+- one name for each command, setting and file, with no aliases and no fallback files;
 - no compatibility window between agent builds, and no upgrade chain for the schema;
 - restore reads manifest format 3 only.
 
@@ -209,5 +207,6 @@ is audited.
 - coolify-rs ships the agent for `x86_64` and `aarch64` Linux (musl) beside its own binary.
 - `docs/SECURITY_MODEL.md` gains the agent's trust boundary: the agent is root on the host, the host trusts
   coolify-rs's key, and coolify-rs treats every answer from the host as untrusted input.
-- The deployer's test suites become the reference: golden files from its generators, its validation rules as tables,
-  and its integration scenarios in a lab.
+- The agent is tested at three levels: the generated files against reference outputs, byte for byte
+  (`compat/dbhost/golden`, `compat/dbhost/golden-render`); the setting rules as tables; and the scenarios against
+  real Docker, MySQL, PostgreSQL and Redis in a lab (`compat/dbhost/lab`).

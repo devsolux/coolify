@@ -13,8 +13,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 # repository as the hardening adds it, and sshd.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg openssh-server \
-      git jq htop ncdu fail2ban ufw unattended-upgrades chrony openssl iptables iproute2 rsync logrotate python3 \
-      earlyoom bash-completion procps util-linux kmod gawk sed grep coreutils findutils \
+      htop ncdu fail2ban ufw unattended-upgrades chrony openssl iptables iproute2 logrotate earlyoom bash-completion \
+      procps util-linux kmod coreutils findutils \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL --retry 5 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \

@@ -1,4 +1,4 @@
-//! The memory and disk budget of a server: database-deployer's `scripts/capacity-plan.sh`. What MySQL and
+//! The memory and disk budget of a server. What MySQL and
 //! PostgreSQL take, and how many Redis fit beside them.
 
 use serde::{Deserialize, Serialize};
@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{Config, HostFacts};
 use crate::mycnf;
 
-/// System, Docker, SSH and the health checks, in MB. The deployer measured it with its console (about 200 MB); a
-/// database host runs Coolify's Sentinel instead, so the share stays.
+/// System, Docker, SSH, Coolify's Sentinel and the health checks, in MB.
 pub const SYSTEM_MB: i64 = 600;
 /// MySQL beside its buffer pool: connections and caches.
 pub const MYSQL_OVERHEAD_MB: i64 = 350;
@@ -16,7 +15,7 @@ pub const POSTGRES_OVERHEAD_MB: i64 = 150;
 pub const POSTGRES_BUDGET_CONNECTIONS: i64 = 50;
 pub const POSTGRES_MB_PER_CONNECTION: i64 = 8;
 
-/// The plan, with the fields of `capacity-plan.sh --json`.
+/// The plan, with the fields of `coolify-dbhost capacity --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plan {
     pub ram: i64,
@@ -33,7 +32,7 @@ pub struct Plan {
     pub redis_count: i64,
     pub disk_data: i64,
     pub disk_backups: i64,
-    /// Not in the deployer's JSON: what its text shows.
+    /// Not in the JSON: what the text shows.
     pub disk_system: i64,
     pub disk_free: i64,
     pub backup_server_days: i64,
@@ -41,8 +40,7 @@ pub struct Plan {
     pub postgres_enabled: bool,
 }
 
-/// The plan for a resolved configuration. An oversized MySQL buffer pool is refused, as `generate-mycnf.sh` refuses
-/// it.
+/// The plan for a resolved configuration. An oversized MySQL buffer pool is refused.
 pub fn plan(c: &Config, facts: &HostFacts) -> Result<Plan, mycnf::PoolTooLarge> {
     let ram = facts.ram_mb;
     let (mut mysql, mut pool, mut postgresql, mut shared) = (0, 0, 0, 0);
@@ -104,7 +102,7 @@ impl Plan {
         self.left >= self.redis_limit
     }
 
-    /// The text of `capacity-plan.sh`, for `coolify-dbhost capacity`.
+    /// The plan as text, for `coolify-dbhost capacity`.
     pub fn text(&self) -> String {
         let mut out = format!(
             "Server: {} MB RAM, {} vCPU, {} GB disk\n\nMemory\n",
@@ -160,7 +158,7 @@ impl Plan {
         out
     }
 
-    /// The deployer's warning when nothing is left for Redis.
+    /// The warning when nothing is left for Redis.
     pub fn warning(&self) -> Option<&'static str> {
         (!self.room_for_redis()).then_some(
             "no memory is left for Redis; lower MYSQL_BUFFER_POOL_PERCENT or POSTGRES_SHARED_BUFFERS_PERCENT",

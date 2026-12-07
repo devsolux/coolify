@@ -1,4 +1,4 @@
-//! Module 04 and the Redis of the projects: database-deployer's `scripts/04-redis.sh` and `lib/redis.sh`.
+//! The Redis component and the Redis of the projects.
 //!
 //! Each project has a Redis of its own, in its own container. The rules (the registry, `redis.conf`, the compose
 //! files, `connection.env`, the 60% rule) are in `coolify_dbhost::redis`; what runs here writes the files, starts the
@@ -30,7 +30,7 @@ fn image(c: &Config) -> &str {
     c.get("REDIS_IMAGE")
 }
 
-/// `redis_names`.
+/// The names of the projects with a Redis, sorted.
 pub fn names(h: &dyn Host) -> Vec<String> {
     let out = h
         .run(
@@ -63,7 +63,7 @@ pub fn names(h: &dyn Host) -> Vec<String> {
     names
 }
 
-/// `redis_exists`.
+/// Whether the project of that name has a Redis.
 pub fn exists(h: &dyn Host, name: &str) -> bool {
     valid_project_name(name) && h.exists(&format!("{}/project.conf", dir(name)))
 }
@@ -80,7 +80,7 @@ impl std::fmt::Debug for Passwords {
     }
 }
 
-/// `load_redis`.
+/// A Redis's registry entry and its passwords.
 pub fn load(h: &dyn Host, name: &str) -> io::Result<(RedisProject, Passwords)> {
     if !exists(h, name) {
         return Err(io::Error::new(
@@ -124,9 +124,9 @@ fn sha256(v: &str) -> String {
     hex::encode(Sha256::digest(v.as_bytes()))
 }
 
-/// `redis_admin COMMAND`: one command as the user `deployer`. The password goes through standard input.
+/// Runs one command as the user `dbhost`. The password goes through standard input.
 pub fn admin(h: &dyn Host, p: &RedisProject, pw: &Passwords, command: &str) -> io::Result<String> {
-    let input = format!("AUTH deployer {}\n{command}\n", pw.admin.0);
+    let input = format!("AUTH dbhost {}\n{command}\n", pw.admin.0);
     let out = h.run(
         "docker",
         &["exec", "-i", &p.container(), "redis-cli", "-p", "6379"],
@@ -181,9 +181,9 @@ fn compose(h: &dyn Host, p: &RedisProject, args: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
-/// `redis_apply NAME [--recreate]`: the project to its declared state. A changed configuration, port or image needs a
-/// new container; that happens with `recreate` or when there is none yet, otherwise in the maintenance window. Returns
-/// whether a change waits for it.
+/// Brings a Redis to its declared state. A changed configuration, port or image needs a new container; that happens
+/// with `recreate` or when there is none yet, otherwise in the maintenance window. Returns whether a change waits for
+/// it.
 pub fn apply(
     h: &dyn Host,
     log: &dyn Sink,
@@ -308,7 +308,7 @@ pub fn apply(
     Ok(pending)
 }
 
-/// `redis_create NAME MEMORY_MB CACHE`.
+/// Creates a project's Redis as `wanted` declares it: its memory limit, and whether it is a cache.
 pub fn create(h: &dyn Host, log: &dyn Sink, c: &Config, wanted: &RedisProject) -> io::Result<()> {
     let name = &wanted.name;
     if exists(h, name) {
@@ -352,8 +352,8 @@ pub fn create(h: &dyn Host, log: &dyn Sink, c: &Config, wanted: &RedisProject) -
     ))
 }
 
-/// `redis_resize NAME MB`: a new limit needs a new container; the data stays. A durable Redis that would not load its
-/// data again is refused, and a Redis that does not run with the new limit gets the previous one back.
+/// Gives a Redis a new memory limit. A new limit needs a new container; the data stays. A durable Redis that would not
+/// load its data again is refused, and a Redis that does not run with the new limit gets the previous one back.
 pub fn resize(
     h: &dyn Host,
     log: &dyn Sink,
@@ -391,7 +391,7 @@ pub fn resize(
     log.ok(&format!("{name}: Redis has a limit of {memory_mb} MB"))
 }
 
-/// `redis_rotate NAME`: signed-in connections stay; new ones need the new password.
+/// Gives a Redis a new password: signed-in connections stay; new ones need the new password.
 pub fn rotate(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     load(h, name)?;
     let fresh = mysql::random_hex(h, 24)?;
@@ -418,7 +418,7 @@ fn taken_ports(h: &dyn Host, c: &Config) -> Vec<u16> {
     taken
 }
 
-/// `redis_allow NAME PORT SOURCE...`: reachable from these addresses, with TLS, on a published port.
+/// Makes a Redis reachable from these addresses, with TLS, on a published port.
 pub fn allow(
     h: &dyn Host,
     log: &dyn Sink,
@@ -465,7 +465,7 @@ pub fn allow(
     ))
 }
 
-/// `redis_deny NAME`: reachable on this server only.
+/// Makes a Redis reachable on this server only.
 pub fn deny(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (mut p, _) = load(h, name)?;
     if let Some(port) = p.port.take() {
@@ -477,7 +477,7 @@ pub fn deny(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<
     log.ok(&format!("{name}: Redis is reachable on this server only"))
 }
 
-/// `redis_client CONTAINER PASSWORD PORT ARGS...`: as an application connects, in a container of its own.
+/// Runs `redis-cli` with these arguments as an application connects, in a container of its own.
 fn client(
     h: &dyn Host,
     c: &Config,
@@ -515,7 +515,7 @@ fn client(
     Ok(format!("{}{}", out.stdout, out.stderr).trim().to_owned())
 }
 
-/// `redis_test NAME`: proves what the application may and may not do.
+/// The self-test of a Redis: proves what the application may and may not do.
 pub fn test(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (p, pw) = load(h, name)?;
     let cn = p.container();
@@ -603,7 +603,7 @@ pub fn test(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<
     ))
 }
 
-/// `redis_save NAME`: writes the present content to disk, so its files are complete. Nothing to do for a cache.
+/// Writes the present content of a Redis to disk, so its files are complete. Nothing to do for a cache.
 pub fn save_now(h: &dyn Host, name: &str) -> io::Result<()> {
     let (p, pw) = load(h, name)?;
     if p.cache {
@@ -623,7 +623,7 @@ pub fn save_now(h: &dyn Host, name: &str) -> io::Result<()> {
     )))
 }
 
-/// `redis_drop NAME`: the container and every file; the caller made a safety copy first.
+/// Removes a Redis: the container and every file; the caller made a safety copy first.
 pub fn drop(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<()> {
     let (p, _) = load(h, name)?;
     if let Some(port) = p.port {
@@ -641,7 +641,7 @@ pub fn drop(h: &dyn Host, log: &dyn Sink, c: &Config, name: &str) -> io::Result<
     Ok(())
 }
 
-/// `redis_list_json`.
+/// One row per Redis.
 pub fn rows(h: &dyn Host) -> io::Result<Vec<DatabaseRow>> {
     let mut out = Vec::new();
     for name in names(h) {
@@ -672,7 +672,7 @@ pub fn rows(h: &dyn Host) -> io::Result<Vec<DatabaseRow>> {
     Ok(out)
 }
 
-/// `all_json` for Redis: each Redis with its project, and a container of this agent without a registry entry.
+/// Each Redis with its project, and a container of this agent without a registry entry.
 pub fn all(h: &dyn Host) -> io::Result<Vec<AnyDatabase>> {
     let mut out = Vec::new();
     for row in rows(h)? {
@@ -714,7 +714,7 @@ pub fn all(h: &dyn Host) -> io::Result<Vec<AnyDatabase>> {
     Ok(out)
 }
 
-/// `show NAME redis`: the connection settings. They hold the password.
+/// The connection settings of a Redis. They hold the password.
 pub fn show(h: &dyn Host, name: &str) -> io::Result<Value> {
     let (p, _) = load(h, name)?;
     let env = h.read_file(&format!("{}/connection.env", dir(name)))?;
@@ -749,7 +749,7 @@ pub fn used(h: &dyn Host, name: &str) -> Option<u64> {
         .flatten()
 }
 
-/// Module 04: every Redis of the projects to its declared state, then their tests.
+/// The Redis component: every Redis of the projects to its declared state, then their tests.
 pub fn run(h: &dyn Host, log: &dyn Sink, c: &Config, apply_now: bool) -> io::Result<bool> {
     if !h.exists(&format!(
         "/etc/systemd/system/{}",
@@ -851,7 +851,7 @@ mod tests {
         let stdin = h.stdin.lock().unwrap().clone();
         assert!(stdin.iter().any(
             |(c, s)| c.starts_with("docker exec -i redis-shop redis-cli")
-                && s.starts_with("AUTH deployer ")
+                && s.starts_with("AUTH dbhost ")
                 && s.contains("ACL SETUSER default resetpass #")
         ));
         assert!(

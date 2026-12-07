@@ -1,5 +1,5 @@
-//! pgBackRest: physical backups of the managed PostgreSQL, its WAL archive, and recovery to a point in time. The
-//! pgBackRest part of database-deployer's `lib/postgresql.sh`; the rules are in `coolify_dbhost::backup`.
+//! pgBackRest: physical backups of the managed PostgreSQL, its WAL archive, and recovery to a point in time. The rules
+//! are in `coolify_dbhost::backup`.
 //!
 //! pgBackRest runs in the server container, or in a one-off container of the same image when the server does not run.
 //! A recovery to a point in time for a check or an export runs in a scratch container that never archives WAL.
@@ -26,7 +26,7 @@ pub fn conf_path() -> String {
     format!("{HOME}/pgbackrest/pgbackrest.conf")
 }
 
-/// `pg_data_dir`: the data directory inside the container.
+/// The data directory inside the container.
 pub fn data_dir(c: &Config) -> String {
     format!("/var/lib/postgresql/{}/docker", c.get("POSTGRES_VERSION"))
 }
@@ -48,7 +48,7 @@ fn key(h: &dyn Host, c: &Config) -> io::Result<Option<String>> {
     Ok(Some(key.to_owned()))
 }
 
-/// `pg_pgbackrest_conf KEYFILE [PG1_PATH]`.
+/// The server's `pgbackrest.conf` for the backup targets, with `pg1_path` as the data directory.
 pub fn render_conf(h: &dyn Host, c: &Config, pg1_path: &str) -> io::Result<String> {
     let key = key(h, c)?;
     Ok(rules::pgbackrest_conf(
@@ -75,8 +75,8 @@ fn healthy(h: &dyn Host) -> bool {
     docker::health(h, CONTAINER) == "healthy"
 }
 
-/// `_pg_oneoff NETWORK COMMAND ARGS...`: as user postgres in a container of the server image with the data directory,
-/// the pgBackRest configuration and the repository, for when the server itself does not run.
+/// Runs pgBackRest as user postgres in a container of the server image with the data directory, the pgBackRest
+/// configuration and the repository, for when the server itself does not run.
 fn oneoff(h: &dyn Host, c: &Config, network: &str, args: &[&str]) -> io::Result<Output> {
     oneoff_with(h, c, network, "pgbackrest", args)
 }
@@ -120,7 +120,8 @@ fn oneoff_with(
     h.run("docker", &argv, None)
 }
 
-/// `pgbr ARGS...`: `pgbackrest --stanza=main`, in the server container or, when it does not run, in a one-off one.
+/// Runs `pgbackrest --stanza=main` with these arguments, in the server container or, when it does not run, in a one-off
+/// one.
 pub fn pgbr(h: &dyn Host, c: &Config, args: &[&str]) -> io::Result<Output> {
     let stanza = format!("--stanza={STANZA}");
     let mut full = vec![stanza.as_str()];
@@ -162,7 +163,7 @@ pub fn archive_command(c: &Config) -> String {
     }
 }
 
-/// `pg_configure_archiving`: `postgresql.conf` and `pgbackrest.conf` for the backup targets, a reload, the stanza in
+/// Sets up the WAL archive: `postgresql.conf` and `pgbackrest.conf` for the backup targets, a reload, the stanza in
 /// every new repository, and `pgbackrest check` as the proof that WAL arrives. Idempotent. A repository of another
 /// cluster is never overwritten.
 pub fn configure_archiving(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
@@ -225,8 +226,8 @@ pub fn configure_archiving(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Resu
     ))
 }
 
-/// `pg_backup_physical`: in every repository a full backup on `POSTGRES_FULL_BACKUP_WEEKDAY` or when it holds none
-/// yet, a differential one otherwise. False when one failed.
+/// The physical backup: in every repository a full backup on `POSTGRES_FULL_BACKUP_WEEKDAY` or when it holds none yet,
+/// a differential one otherwise. False when one failed.
 pub fn backup_physical(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<bool> {
     if !c.backups_enabled() {
         return Ok(true);
@@ -279,8 +280,8 @@ fn repo_ls(h: &dyn Host, c: &Config, repo: u8, path: &str) -> Option<Value> {
     serde_json::from_str(out.stdout.trim()).ok()
 }
 
-/// `_pg_archive_end REPO`: the upload of the newest WAL segment, less a second; none when the archive is empty. Needs
-/// no running server (disaster recovery).
+/// The end of a repository's WAL archive: the upload of the newest WAL segment, less a second; none when the archive is
+/// empty. Needs no running server (disaster recovery).
 fn archive_end(h: &dyn Host, c: &Config, repo: u8) -> Option<String> {
     let base = format!("archive/{STANZA}");
     let id = rules::archive_id(&repo_ls(h, c, repo, &base)?)?;
@@ -288,7 +289,7 @@ fn archive_end(h: &dyn Host, c: &Config, repo: u8) -> Option<String> {
     rules::segment_end(&repo_ls(h, c, repo, &format!("{base}/{id}/{dir}"))?)
 }
 
-/// `pg_pitr_window`: the window of each repository that holds a backup, UTC.
+/// The window of a recovery to a point in time of each repository that holds a backup, UTC.
 pub fn window(h: &dyn Host, c: &Config) -> Vec<Window> {
     let repos = rules::pgbackrest_repos(c);
     if repos.is_empty() {
@@ -326,7 +327,7 @@ pub fn window(h: &dyn Host, c: &Config) -> Vec<Window> {
     rules::pg_window(&info, &repos, &wal, &at, &ends)
 }
 
-/// `_pg_repo [server|s3|""]`: the repository number; none chooses S3 when it is on, else this server.
+/// The repository number of `server` or `s3`; none chooses S3 when it is on, else this server.
 pub fn repo_number(c: &Config, name: Option<&str>) -> io::Result<u8> {
     let name = name.unwrap_or(if c.s3_enabled() { "s3" } else { "server" });
     match name {
@@ -348,7 +349,7 @@ fn repo_name(repo: u8) -> &'static str {
     if repo == 1 { "server" } else { "s3" }
 }
 
-/// `_pg_seal_archive`: a commit, a WAL switch, and a wait until the archiver reports that segment archived, so a
+/// Seals the WAL archive: a commit, a WAL switch, and a wait until the archiver reports that segment archived, so a
 /// recovery to any earlier time finds a commit after its target. Returns the seal time, if any.
 pub fn seal_archive(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<Option<String>> {
     if !c.backups_enabled() || !healthy(h) {
@@ -381,7 +382,7 @@ pub fn seal_archive(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<Opti
     Ok(Some(sealed))
 }
 
-/// `_pg_check_window REPO TARGET`.
+/// Checks that `target` is inside the recovery window of the repository, and before the seal time.
 pub fn check_window(
     h: &dyn Host,
     c: &Config,
@@ -487,8 +488,8 @@ impl Drop for Scratch<'_> {
     }
 }
 
-/// `pg_pitr_dump DATABASE TIME [server|s3]`: `pg_dump -Fc` of the database as it was at that UTC time, streamed into
-/// `consumer`. Returns the outputs of the scratch container and of the consumer.
+/// A dump (`pg_dump -Fc`) of the database as it was at the UTC time `target`, from `repo` or the preferred repository,
+/// streamed into `consumer`. Returns the outputs of the scratch container and of the consumer.
 pub fn pitr_dump(
     h: &dyn Host,
     log: &dyn Sink,
@@ -583,8 +584,8 @@ pub fn pitr_dump(
     h.pipe(("docker", &argv), consumer)
 }
 
-/// `test_pitr`: a real recovery of one database to ten minutes ago, in a scratch container. Soon after the first
-/// backup the window is shorter, and a database younger than the target is left out.
+/// Tests a recovery to a point in time: a real recovery of one database to ten minutes ago, in a scratch container.
+/// Soon after the first backup the window is shorter, and a database younger than the target is left out.
 pub fn test_pitr(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     let preferred = rules::preferred(c);
     let from = window(h, c)
@@ -670,12 +671,13 @@ pub fn test_pitr(h: &dyn Host, log: &dyn Sink, c: &Config) -> io::Result<()> {
     ))
 }
 
-/// `_pg_after_archive REPO TARGET`: the archive ends before `target`, so its end is the state at that time.
+/// Whether the archive ends before `target`, so its end is the state at that time.
 fn after_archive(h: &dyn Host, c: &Config, repo: u8, target: &str) -> bool {
     archive_end(h, c, repo).is_some_and(|end| end.as_str() < target)
 }
 
-/// `_pg_wait_promoted SECONDS`: the server recovers and leaves recovery; a crash or a restart ends the wait at once.
+/// Waits up to `limit` seconds until the server recovers and leaves recovery; a crash or a restart ends the wait at
+/// once.
 fn wait_promoted(h: &dyn Host, log: &dyn Sink, limit: u64) -> io::Result<bool> {
     let inspect = |f: &str| {
         h.run(
@@ -740,7 +742,8 @@ struct Aside<'a> {
 }
 
 impl Aside<'_> {
-    /// `_rollback`.
+    /// Undoes a failed recovery, once: the failed data directory goes, and the previous one comes back and starts
+    /// again; without a previous one, an empty data directory remains.
     fn rollback(&mut self) {
         if self.done {
             return;
@@ -788,9 +791,9 @@ impl Drop for Aside<'_> {
     }
 }
 
-/// `pg_pitr_cluster TIME|latest [server|s3]`: the whole server to that UTC time, in place. The previous data directory
-/// stays as `data.before-STAMP` (returned) for an instant undo; a failure puts it back. Without a server and data
-/// (a new server) this is the disaster recovery.
+/// Recovers the whole server to the UTC time `target`, or to the latest, in place. The previous data directory stays as
+/// `data.before-STAMP` (returned) for an instant undo; a failure puts it back. Without a server and data (a new server)
+/// this is the disaster recovery.
 ///
 /// The server continues on a new timeline. A later recovery to a time between the target of this one and the moment
 /// it ran may pick a backup of the abandoned branch; PostgreSQL then stops with "not a child of this server's
@@ -948,7 +951,7 @@ pub fn pitr_cluster(
     Ok(None)
 }
 
-/// `shuf -n 1`.
+/// One of the items, picked at random; `None` when there are none.
 pub fn pick<'a>(h: &dyn Host, items: &[&'a str]) -> Option<&'a str> {
     if items.is_empty() {
         return None;
@@ -1085,7 +1088,7 @@ mod tests {
     }
 
     #[test]
-    fn repositories_are_chosen_as_the_deployer_does() {
+    fn repositories_follow_the_backup_targets() {
         let both = config("BACKUP_LOCAL_ENABLED=true\nBACKUP_S3_ENABLED=true\n");
         assert_eq!(repo_number(&both, None).unwrap(), 2);
         assert_eq!(repo_number(&both, Some("server")).unwrap(), 1);

@@ -1,4 +1,4 @@
-//! The `my.cnf` of the managed MySQL: database-deployer's `scripts/generate-mycnf.sh`, sized for the server's RAM
+//! The `my.cnf` of the managed MySQL, sized for the server's RAM
 //! and CPUs and the expected number of databases.
 
 use crate::config::{Config, HostFacts, clamp};
@@ -29,7 +29,7 @@ pub struct Sizing {
     pub primary_key: &'static str,
 }
 
-/// `die "the buffer pool (… MB) exceeds 80% of the host RAM (… MB)"`.
+/// A refusal: the buffer pool exceeds 80% of the host RAM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolTooLarge {
     pub pool: i64,
@@ -48,7 +48,7 @@ impl std::fmt::Display for PoolTooLarge {
 
 impl std::error::Error for PoolTooLarge {}
 
-/// The sizing of `generate-mycnf.sh` for a resolved configuration.
+/// The MySQL sizing for a resolved configuration.
 pub fn sizing(c: &Config, facts: &HostFacts) -> Result<Sizing, PoolTooLarge> {
     let ram = facts.ram_mb;
     let cpus = facts.cpus;

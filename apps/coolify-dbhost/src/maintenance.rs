@@ -1,4 +1,4 @@
-//! The maintenance window: database-deployer's `bin/db-maintenance.sh`, weekly from a timer at `MAINTENANCE_ONCALENDAR`.
+//! The maintenance window, weekly from a timer at `MAINTENANCE_ONCALENDAR`.
 //!
 //! In order: the server certificates, MySQL (integrity, logs, patch release, restart), PostgreSQL (the WAL archive,
 //! patch release, restart), every Redis (patch release, restart), the root CA, and the cleanup of what can be made
@@ -78,7 +78,7 @@ pub struct Options {
     pub force_restart: bool,
 }
 
-/// `db-maintenance [--skip-check] [--restart] [--certificates] [--cleanup-only]`.
+/// The options of `coolify-dbhost maintenance [--skip-check] [--restart] [--certificates] [--cleanup-only]`.
 pub fn parse_args(args: &[&str]) -> Result<Options, String> {
     let mut o = Options {
         mode: Mode::Window,
@@ -178,7 +178,8 @@ impl<'a> Maintenance<'a> {
         !self.problems.borrow().is_empty()
     }
 
-    /// `backup_is_fresh`: without backups there is nothing to wait for.
+    /// Whether the last successful backup is younger than `WATCHDOG_BACKUP_MAX_AGE_HOURS`. Without backups there is
+    /// nothing to wait for.
     fn backup_is_fresh(&self) -> bool {
         if !self.c.backups_enabled() {
             return true;
@@ -187,7 +188,7 @@ impl<'a> Maintenance<'a> {
         last > 0 && self.now - last < self.c.int("WATCHDOG_BACKUP_MAX_AGE_HOURS") * 3600
     }
 
-    /// `restart_reason FLAG`: why a server should restart now, or nothing.
+    /// Why a server should restart now, from its restart flag and `MAINTENANCE_RESTART`, or nothing.
     fn restart_reason(&self, flag: &str) -> io::Result<Option<&'static str>> {
         let policy = self.c.get("MAINTENANCE_RESTART");
         Ok(if self.o.force_restart {
@@ -207,7 +208,7 @@ impl<'a> Maintenance<'a> {
         })
     }
 
-    /// `may_restart NAME`: the guards every restart shares.
+    /// Whether a server may restart: the guards every restart shares.
     fn may_restart(&self, name: &str) -> bool {
         if self.has_problems() {
             self.problem(format!(
@@ -225,7 +226,7 @@ impl<'a> Maintenance<'a> {
         true
     }
 
-    /// `pull_image IMAGE`: five tries.
+    /// Pulls an image, with five tries; false when it failed.
     fn pull(&self, image: &str) -> bool {
         docker::pull(self.h, self.log, image).is_ok()
     }
@@ -370,7 +371,7 @@ impl<'a> Maintenance<'a> {
         Ok(())
     }
 
-    /// `wait_for_quiet SECONDS`: until no transaction is older than 30 s.
+    /// Waits up to `limit` seconds until no transaction is older than 30 s; false when one still is.
     fn wait_for_quiet(&self, limit: u64) -> io::Result<bool> {
         let mut waited = 0;
         while waited < limit {
@@ -807,7 +808,7 @@ impl<'a> Maintenance<'a> {
                 ],
             );
         }
-        // The task logs are kept for two weeks, as the console kept its jobs.
+        // The task logs are kept for two weeks.
         let jobs = format!("{STATE_DIR}/{}", coolify_dbhost::paths::JOBS_DIR);
         if self.h.exists(&jobs) {
             let days = format!("+{JOB_DAYS}");

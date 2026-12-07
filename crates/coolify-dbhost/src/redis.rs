@@ -1,12 +1,11 @@
-//! Redis of the projects: database-deployer's `lib/redis.sh` and `compose/redis`, without I/O. Each project has a
-//! Redis of its own, in its own container.
+//! Redis of the projects, without I/O. Each project has a Redis of its own, in its own container.
 //!
 //! A project is the directory `/data/redis/NAME`:
 //!
 //! - `project.conf`: `MEMORY_MB`, `CACHE` (`true` or `false`), `PORT` (the published TLS port, or empty) and `SOURCES`
 //!   (who may use it);
 //! - `password`: of the application, generated once (the user `default`, so a plain AUTH password works);
-//! - `admin_password`: of the user `deployer`, for backups, the health of the data and password changes;
+//! - `admin_password`: of the user `dbhost`, for backups, the health of the data and password changes;
 //! - `conf/redis.conf`: generated, with only the SHA-256 of both passwords;
 //! - `tls/`, `data/`, `compose.yaml`, and `compose.public.yaml` while a port is open.
 //!
@@ -31,17 +30,17 @@ pub const MAX_MEMORY_MB: u32 = 999_999;
 /// A durable Redis must load all of its data again after a new limit: at most this share of the limit may be in use.
 pub const RESIZE_PERCENT: u64 = 60;
 
-/// `redis_container NAME`.
+/// The name of a project's Redis container.
 pub fn container(project: &str) -> String {
     format!("redis-{project}")
 }
 
-/// `redis_dir NAME`.
+/// The directory of a project's Redis.
 pub fn dir(project: &str) -> String {
     format!("{REDIS_HOME}/{project}")
 }
 
-/// The Redis of a project, as `load_redis` reads it.
+/// The Redis of a project, as its registry entry holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RedisProject {
     pub name: String,
@@ -76,7 +75,7 @@ impl RedisProject {
         })
     }
 
-    /// `load_redis`: `project.conf` of project `name`.
+    /// Reads the `project.conf` of project `name`.
     pub fn parse(name: &str, conf: &str) -> Result<Self, String> {
         let value = |key: &str| {
             conf.lines()
@@ -122,7 +121,7 @@ impl RedisProject {
         })
     }
 
-    /// `save_redis_registry`.
+    /// The registry entry, `project.conf`.
     pub fn render(&self) -> String {
         format!(
             "MEMORY_MB={}\nCACHE={}\nPORT={}\nSOURCES={}",
@@ -142,7 +141,7 @@ impl RedisProject {
         self.memory_mb * 70 / 100
     }
 
-    /// `redis_conf`: with the SHA-256 of the application's and the agent's passwords.
+    /// The `redis.conf`, with the SHA-256 of the application's and the agent's passwords.
     pub fn conf(&self, password_sha256: &str, admin_sha256: &str) -> String {
         let mut out = format!(
             "# Written by coolify-dbhost for project {name}. Changes are overwritten.\n\
@@ -167,7 +166,7 @@ impl RedisProject {
              \n\
              # The application: every command except the administrative ones. The agent: everything.\n\
              user default on #{password_sha256} ~* &* +@all -@admin +config|get\n\
-             user deployer on #{admin_sha256} ~* &* +@all\n",
+             user dbhost on #{admin_sha256} ~* &* +@all\n",
             name = self.name,
             max = self.maxmemory_mb(),
         );
@@ -179,7 +178,7 @@ impl RedisProject {
         out
     }
 
-    /// `compose.yaml` (`compose/redis/compose.yaml.tmpl`).
+    /// The project's `compose.yaml`.
     pub fn compose(&self, image: &str) -> String {
         let c = self.container();
         let name = &self.name;
@@ -260,7 +259,7 @@ networks:
         })
     }
 
-    /// `write_redis_connection`: `connection.env`, without the final line break.
+    /// The project's `connection.env`, without the final line break.
     pub fn connection_env(&self, password: &str, public_host: &str) -> String {
         let c = self.container();
         let kind = if self.cache {
@@ -298,8 +297,8 @@ networks:
     }
 }
 
-/// `redis_resize`'s rule for a durable Redis: the data must fit in 60% of the new limit, so it loads again with room
-/// beside it. The smallest limit that would do is in the message.
+/// The rule for a new memory limit of a durable Redis: the data must fit in 60% of the new limit, so it loads again
+/// with room beside it. The smallest limit that would do is in the message.
 pub fn fits(used_mb: u64, new_limit_mb: u32) -> Result<(), String> {
     if used_mb * 100 <= u64::from(new_limit_mb) * RESIZE_PERCENT {
         Ok(())
@@ -339,7 +338,7 @@ pub fn room(left_mb: i64, limits: &[u64], new_mb: u32) -> Room {
     }
 }
 
-/// `redis_next_port`: the first port from `base` that no other project, no engine and no listener uses.
+/// The first port from `base` that no other project, no engine and no listener uses.
 pub fn next_port(base: u16, taken: &[u16], busy: &dyn Fn(u16) -> bool) -> Result<u16, String> {
     let mut port = base;
     while taken.contains(&port) || busy(port) {
@@ -351,7 +350,7 @@ pub fn next_port(base: u16, taken: &[u16], busy: &dyn Fn(u16) -> bool) -> Result
     Ok(port)
 }
 
-/// `used_memory` of `INFO memory`, in whole MB rounded up as the deployer counts it.
+/// `used_memory` of `INFO memory`, in whole MB, rounded up.
 pub fn used_mb(info: &str) -> Option<u64> {
     used_bytes(info).map(|b| b / 1_048_576 + 1)
 }
@@ -399,7 +398,7 @@ mod tests {
         let r = RedisProject::new("shop", 256, false).unwrap();
         let conf = r.conf("aa", "bb");
         assert!(conf.contains("\nmaxmemory 179mb\n"));
-        assert!(conf.contains("\nuser default on #aa ~* &* +@all -@admin +config|get\nuser deployer on #bb ~* &* +@all\n"));
+        assert!(conf.contains("\nuser default on #aa ~* &* +@all -@admin +config|get\nuser dbhost on #bb ~* &* +@all\n"));
         assert!(conf.ends_with("appendonly yes\nappendfsync everysec\nauto-aof-rewrite-percentage 100\nauto-aof-rewrite-min-size 64mb\nsave 3600 1 300 100\n"));
         let cache = RedisProject::new("crm", 128, true)
             .unwrap()
@@ -418,7 +417,6 @@ mod tests {
             "      - /data/redis/shop/conf/redis.conf:/usr/local/etc/redis/redis.conf:ro\n"
         ));
         assert!(c.contains("      - coolify-dbhost.project=shop\n"));
-        assert!(!c.contains("database-deployer"));
         assert_eq!(r.compose_public(), None);
         r.port = Some(26380);
         assert!(

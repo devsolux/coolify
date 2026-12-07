@@ -193,7 +193,7 @@ impl Job<'_> {
         self.lock(self.setup_lock, lock::MAX_WAIT)
     }
 
-    /// The lock of everything that reads or changes the databases' data, with database-deployer's waits: an hour
+    /// The lock of everything that reads or changes the databases' data, with fixed waits: an hour
     /// for a backup, its check and the copy to S3, ten minutes for a delete, a minute to free space.
     fn data_lock(&self, wait: std::time::Duration) -> io::Result<lock::Held> {
         self.lock(self.data_lock, wait)
@@ -242,12 +242,10 @@ impl Job<'_> {
             }
             Action::Enroll => {
                 let _held = self.setup_lock()?;
-                if ops::enrolled(self.host) {
-                    return Err(io::Error::other(
-                        "this server is already a database host; a host removed from coolify-rs is not added again",
-                    ));
-                }
+                ops::check_enrollment(self.host).map_err(invalid)?;
                 let p = self.proposal(Mode::Enroll)?;
+                self.host.create_dir(paths::STATE_DIR, 0o700)?;
+                self.host.write_file(ops::ENROLLING, b"", 0o600)?;
                 settings::write(self.host, &p.env)?;
                 self.log.ok(&format!("wrote {}", paths::HOST_ENV))?;
                 let modules: Vec<Module> = Module::ALL
@@ -257,12 +255,12 @@ impl Job<'_> {
                 if !self.run_modules(&modules, &p.config)? {
                     return Ok(false);
                 }
-                self.host.create_dir(paths::STATE_DIR, 0o700)?;
                 self.host.write_file(
                     &ops::enrolled_marker(),
                     Utc::now().to_rfc3339().as_bytes(),
                     0o600,
                 )?;
+                self.host.remove_file(ops::ENROLLING)?;
                 self.log.step("Result")?;
                 self.log.ok("the database host is set up")?;
                 Ok(true)

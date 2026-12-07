@@ -1819,7 +1819,7 @@ async fn restores_exports_and_imports_go_through_the_admins() {
         r.json()["errors"]["run"][0],
         "That backup holds no MySQL database crm."
     );
-    // A request names a backup and where it is, or a point in time, as console-runner.py asks.
+    // A restore from coolify-rs names a backup and where it is, or a point in time: the defaults are the server's only.
     for (body, message) in [
         (
             json!({"item": "redis/shop"}),

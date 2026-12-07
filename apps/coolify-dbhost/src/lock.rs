@@ -1,5 +1,5 @@
-//! The deployer's locks (`flock` on `/run/lock/coolify-dbhost-{setup,data}.lock`). A job that finds a lock taken waits
-//! for it, in the state `waiting`, instead of failing as a second `deploy.sh` would.
+//! The setup and data locks (`flock` on `/run/lock/coolify-dbhost-{setup,data}.lock`). A job that finds a lock taken
+//! waits for it, in the state `waiting`, instead of failing.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;

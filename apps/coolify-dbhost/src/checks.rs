@@ -1,5 +1,4 @@
-//! The second half of module 00: the configuration, the ports, DNS, the clock and the S3 bucket
-//! (`prepare_env`, `check_ports`, `check_dns`, `check_time` and `check_s3` of `scripts/00-preflight-check.sh`).
+//! The second half of the server check: the configuration, the ports, DNS, the clock and the S3 bucket.
 //!
 //! Nothing here changes the server. The S3 test writes one object and deletes it again. No outside service is asked
 //! for this server's address: that would tell a third party which address is being set up as a database server.
@@ -28,7 +27,7 @@ fn add(out: &mut Vec<Finding>, step: &'static str, level: Level, msg: impl Into<
     });
 }
 
-/// `prepare_env`: the configuration, and what it leaves out.
+/// Checks the configuration, and reports what it leaves out.
 pub fn configuration(host: &dyn Host, c: &Config) -> Vec<Finding> {
     let mut out = Vec::new();
     let problems = validate(c);
@@ -91,7 +90,7 @@ pub fn configuration(host: &dyn Host, c: &Config) -> Vec<Finding> {
     out
 }
 
-/// `port_owner`: the processes listening on a port, from `ss`.
+/// The processes listening on a port, from `ss`.
 fn port_owner(host: &dyn Host, proto: &str, port: &str) -> String {
     let flag = if proto == "udp" { "-ulnpH" } else { "-tlnpH" };
     let out = host
@@ -111,7 +110,7 @@ fn port_owner(host: &dyn Host, proto: &str, port: &str) -> String {
     owners.join(",")
 }
 
-/// `check_ports`: the engines' public ports are free, or already published by their container.
+/// Checks that the engines' public ports are free, or already published by their container.
 pub fn ports(host: &dyn Host, c: &Config) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut wanted = Vec::new();
@@ -220,7 +219,7 @@ fn dns_addresses(host: &dyn Host, name: &str) -> Vec<String> {
     found
 }
 
-/// `check_dns`: `PUBLIC_HOST` points at this server.
+/// Checks that `PUBLIC_HOST` points at this server.
 pub fn dns(host: &dyn Host, c: &Config) -> Vec<Finding> {
     let mut out = Vec::new();
     let name = c.get("PUBLIC_HOST");
@@ -274,7 +273,7 @@ pub fn dns(host: &dyn Host, c: &Config) -> Vec<Finding> {
     out
 }
 
-/// `check_time`: S3 rejects signatures that differ by more than 15 minutes.
+/// Checks the clock: S3 rejects signatures that differ by more than 15 minutes.
 pub fn clock(host: &dyn Host, c: &Config, now: DateTime<Utc>) -> Vec<Finding> {
     let mut out = Vec::new();
     if !c.s3_enabled() {
@@ -397,7 +396,7 @@ fn hex(host: &dyn Host, bytes: u32) -> io::Result<String> {
     Ok(out.stdout.trim().to_owned())
 }
 
-/// `check_s3`: list, write, read back and delete one object.
+/// Checks the S3 bucket: list, write, read back and delete one object.
 pub fn s3(host: &dyn Host, c: &Config) -> io::Result<Vec<Finding>> {
     let mut out = Vec::new();
     if !c.s3_enabled() {
@@ -514,7 +513,7 @@ fn s3_steps(s3: &S3, out: &mut Vec<Finding>) -> io::Result<()> {
     Ok(())
 }
 
-/// Every configuration check, in the deployer's order.
+/// Every configuration check, in a fixed order.
 pub fn all(host: &dyn Host, c: &Config) -> io::Result<Vec<Finding>> {
     let mut out = configuration(host, c);
     out.extend(ports(host, c));

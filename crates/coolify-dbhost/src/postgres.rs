@@ -1,4 +1,4 @@
-//! PostgreSQL projects: database-deployer's registry and rules of `lib/postgresql.sh`, without I/O.
+//! PostgreSQL projects: the registry and its rules, without I/O.
 //!
 //! A project is the directory `/data/managed-postgresql/projects/NAME`:
 //!
@@ -39,7 +39,7 @@ pub const PG_EXTENSIONS: &[&str] = &[
 /// The largest connection limit a project may have, before the server's `max_connections` limits it further.
 pub const MAX_CONNECTIONS: u32 = 99_999;
 
-/// `PG_NAME_RE` (`^[a-z][a-z0-9_]{1,40}$`): a database or role name of a project.
+/// Whether `v` is a database or role name of a project: `^[a-z][a-z0-9_]{1,40}$`.
 pub fn valid_pg_name(v: &str) -> bool {
     let b = v.as_bytes();
     (2..=41).contains(&b.len())
@@ -48,7 +48,7 @@ pub fn valid_pg_name(v: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
-/// `_pg_extensions CSV`: validated against the allow-list, sorted, without duplicates.
+/// A project's extensions, validated against the allow-list, sorted, without duplicates.
 pub fn extensions(list: &[String]) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for e in list.iter().map(|e| e.trim()).filter(|e| !e.is_empty()) {
@@ -65,7 +65,7 @@ pub fn extensions(list: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// A PostgreSQL project, as `load_pg_project` reads it.
+/// A PostgreSQL project, as its registry entry holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PgProject {
     pub name: String,
@@ -77,7 +77,7 @@ pub struct PgProject {
 }
 
 impl PgProject {
-    /// The names `pg_create_project` gives a new project.
+    /// A new project, with the names its database and role get.
     pub fn new(name: &str, exts: &[String], connections: Option<u32>) -> Result<Self, String> {
         if !valid_project_name(name) {
             return Err("a project name has 2 to 24 lower-case letters, digits and dashes and is not reserved".into());
@@ -97,7 +97,7 @@ impl PgProject {
         })
     }
 
-    /// `load_pg_project`: `project.conf` of project `name`. A value the deployer would refuse means a damaged entry.
+    /// Reads the `project.conf` of project `name`. A value the rules refuse means a damaged entry.
     pub fn parse(name: &str, conf: &str) -> Result<Self, String> {
         let value = |key: &str| {
             conf.lines()
@@ -159,8 +159,8 @@ impl PgProject {
         )
     }
 
-    /// `_pg_project_sql`: what brings the project to its declared state. With `set_password` the password is set
-    /// again. The statement with the password must not reach the server log, not even as a slow or failed one.
+    /// What brings the project to its declared state. With `set_password` the password is set again. The statement with
+    /// the password must not reach the server log, not even as a slow or failed one.
     pub fn sql(&self, password: &str, set_password: bool) -> String {
         let limit = self
             .connections
@@ -211,7 +211,7 @@ impl PgProject {
         )
     }
 
-    /// `_pg_write_connection`: `connection.env`, without the final line break that `write_if_changed` adds.
+    /// The project's `connection.env`, without the final line break that `write_if_changed` adds.
     pub fn connection_env(&self, password: &str, c: &Config) -> String {
         let (u, d) = (&self.username, &self.database);
         let ca = CA_CONTAINER_PATH;
@@ -245,17 +245,16 @@ impl PgProject {
     }
 }
 
-/// `_pg_created_roles_cte`: the roles `user` created, directly or through roles it created. PostgreSQL 16 grants every
-/// new role to its creator WITH ADMIN OPTION, with the bootstrap superuser as grantor; a role another project merely
-/// shared is not one of them.
+/// A CTE of the roles `user` created, directly or through roles it created. PostgreSQL 16 grants every new role to its
+/// creator WITH ADMIN OPTION, with the bootstrap superuser as grantor; a role another project merely shared is not one
+/// of them.
 pub fn created_roles_cte(user: &str) -> String {
     format!(
         "WITH RECURSIVE created(oid) AS (SELECT oid FROM pg_roles WHERE rolname = '{user}' UNION SELECT m.roleid FROM pg_auth_members m JOIN created c ON m.member = c.oid WHERE m.admin_option AND m.grantor = 10) SELECT r.rolname FROM pg_roles r JOIN created USING (oid) WHERE NOT r.rolsuper AND r.oid >= 16384 AND r.rolname !~ '^pg_'"
     )
 }
 
-/// `_pg_project_roles_sql`: the roles of a project, its own and those it created, without the roles of other
-/// projects (`others`).
+/// The roles of a project, its own and those it created, without the roles of other projects (`others`).
 pub fn project_roles_sql(user: &str, others: &[String]) -> String {
     let others: String = others.iter().map(|o| format!(",'{o}'")).collect();
     format!(
@@ -264,7 +263,7 @@ pub fn project_roles_sql(user: &str, others: &[String]) -> String {
     )
 }
 
-/// `pg_project_databases`: its own database first, then every other one its roles own.
+/// A project's own database first, then every other one its roles own.
 pub fn project_databases_sql(p: &PgProject, others: &[String]) -> String {
     format!(
         "SELECT datname FROM pg_database WHERE datname = '{d}' OR datdba IN (SELECT oid FROM pg_roles WHERE rolname IN ({roles})) ORDER BY datname <> '{d}', datname",
@@ -273,8 +272,8 @@ pub fn project_databases_sql(p: &PgProject, others: &[String]) -> String {
     )
 }
 
-/// `all_json` for PostgreSQL: each database with the project it belongs to. `owned` holds, per project, its own
-/// database and every database its roles own.
+/// Each PostgreSQL database with the project it belongs to. `owned` holds, per project, its own database and every
+/// database its roles own.
 pub fn pg_owners(owned: &[(PgProject, Vec<String>)], sizes: &[(String, u64)]) -> Vec<AnyDatabase> {
     sizes
         .iter()

@@ -1,23 +1,12 @@
-//! Module 00, the platform part: `check_os`, `check_resources` and `check_commands` of the deployer's
-//! `scripts/00-preflight-check.sh`, with the same thresholds and messages.
+//! The platform part of the server check: the operating system, the resources and the commands.
 //!
 //! The agent gathers the [`Facts`]; [`evaluate`] decides. The checks of the configuration, ports, DNS, the
 //! clock and the S3 bucket need a configuration, and come with it.
 
 use crate::jobs::Level;
 
-/// The tools `check_commands` requires.
-pub const TOOLS: &[&str] = &[
-    "curl",
-    "openssl",
-    "awk",
-    "sed",
-    "grep",
-    "ss",
-    "getent",
-    "systemctl",
-    "flock",
-];
+/// The tools the server check requires.
+pub const TOOLS: &[&str] = &["curl", "openssl", "ss", "getent", "systemctl", "flock"];
 
 /// Virtualisations that share the host's kernel: no sysctl, swap or iptables of their own.
 const SHARED_KERNEL: &[&str] = &["openvz", "lxc", "lxc-libvirt", "docker", "podman"];
@@ -50,7 +39,7 @@ pub struct Facts {
 /// One result line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
-    /// The `log_step` it belongs to.
+    /// The step it belongs to.
     pub step: &'static str,
     /// `Ok`, `Warn` or `Error`.
     pub level: Level,
@@ -61,7 +50,7 @@ pub const STEP_OS: &str = "Operating system";
 pub const STEP_RESOURCES: &str = "System resources";
 pub const STEP_TOOLS: &str = "Required tools";
 
-/// The findings, in the deployer's order.
+/// The findings, in a fixed order.
 pub fn evaluate(f: &Facts) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut push = |step, level, msg: String| out.push(Finding { step, level, msg });
@@ -172,7 +161,7 @@ pub fn count(findings: &[Finding]) -> (usize, usize) {
     (failures, warnings)
 }
 
-/// The closing line: the deployer's `die` after the platform checks, or what the next step is.
+/// The closing line: why the server cannot be used, or what the next step is.
 pub fn result(findings: &[Finding]) -> (Level, String) {
     match count(findings) {
         (0, warnings) => (
@@ -188,8 +177,7 @@ pub fn result(findings: &[Finding]) -> (Level, String) {
     }
 }
 
-/// A value of `/etc/os-release`, as `. /etc/os-release && printf '%s' "$KEY"` reads it: the last assignment
-/// wins, and one level of single or double quotes is removed.
+/// A value of `/etc/os-release`: the last assignment wins, and one level of single or double quotes is removed.
 pub fn os_release_value(text: &str, key: &str) -> String {
     let mut value = String::new();
     for line in text.lines() {
@@ -212,7 +200,7 @@ pub fn os_release_value(text: &str, key: &str) -> String {
     value
 }
 
-/// `MemTotal` of `/proc/meminfo` in MB, as `awk '{ printf "%d", $2 / 1024 }'` computes it.
+/// `MemTotal` of `/proc/meminfo` in whole MB, rounded down.
 pub fn meminfo_mb(text: &str) -> Option<u64> {
     text.lines()
         .find_map(|l| l.strip_prefix("MemTotal:"))
@@ -221,7 +209,7 @@ pub fn meminfo_mb(text: &str) -> Option<u64> {
         .map(|kb| kb / 1024)
 }
 
-/// The number of `df -BG --output=<field> /`: the last line, digits only (`tail -n 1 | tr -dc '0-9'`).
+/// The number of `df -BG --output=<field> /`: the digits of its last line.
 pub fn df_gb(output: &str) -> Option<u64> {
     let digits: String = output
         .lines()
@@ -280,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn failures_and_warnings_use_the_deployers_words() {
+    fn failures_and_warnings_say_what_to_do() {
         let f = Facts {
             os_id: "debian".into(),
             os_version: "12".into(),
@@ -319,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn thresholds_are_the_deployers() {
+    fn thresholds_are_fixed() {
         let mut f = cloud8();
         (f.ram_mb, f.cpus, f.disk_gb, f.free_gb) = (3700, 2, 39, 10);
         assert_eq!(count(&evaluate(&f)), (0, 0));

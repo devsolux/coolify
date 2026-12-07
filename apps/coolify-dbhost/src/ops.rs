@@ -44,6 +44,44 @@ pub fn enrolled(host: &dyn Host) -> bool {
     host.exists(&enrolled_marker())
 }
 
+/// Created under the setup lock after checking the data directories. A failed setup may then resume.
+pub const ENROLLING: &str = "/var/lib/coolify-dbhost/enroll-in-progress";
+
+pub fn check_enrollment(host: &dyn Host) -> Result<(), AgentError> {
+    if enrolled(host) {
+        return Err(AgentError::new(
+            ErrorCode::Conflict,
+            "This server is already a database host. A host removed from coolify-rs is not added again: recover its backups onto a new server instead.",
+        ));
+    }
+    if crate::recover::in_progress(host) {
+        return Err(AgentError::new(
+            ErrorCode::Conflict,
+            "A database host recovery is in progress on this server.",
+        ));
+    }
+    if !host.exists(ENROLLING) {
+        check_data_directories(host)?;
+    }
+    Ok(())
+}
+
+pub fn check_data_directories(host: &dyn Host) -> Result<(), AgentError> {
+    for dir in [
+        mysql::HOME,
+        postgresql::HOME,
+        coolify_dbhost::redis::REDIS_HOME,
+    ] {
+        if host.exists(dir) {
+            return Err(AgentError::new(
+                ErrorCode::Refused,
+                format!("The database directory {dir} already exists. Use a fresh server."),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn failed(e: impl std::fmt::Display) -> AgentError {
     AgentError::failed(e.to_string())
 }
@@ -171,6 +209,9 @@ pub fn check_settings(
     client: Option<IpAddr>,
 ) -> Result<Value, AgentError> {
     let mode = mode(r)?;
+    if mode == Mode::Enroll {
+        check_enrollment(host)?;
+    }
     Ok(match proposal(host, r, mode, client) {
         Ok((p, facts)) => json!({
             "ok": true,
@@ -781,12 +822,7 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
             Ok(())
         }
         Action::Enroll => {
-            if enrolled(host) {
-                return Err(AgentError::new(
-                    ErrorCode::Conflict,
-                    "This server is already a database host. A host removed from coolify-rs is not added again: recover its backups onto a new server instead.",
-                ));
-            }
+            check_enrollment(host)?;
             proposal(host, r, Mode::Enroll, client)
                 .map(|_| ())
                 .map_err(|e| e.map_or_else(|e| e, |p| first_problem(&p)))
@@ -889,7 +925,7 @@ pub fn precheck(host: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<
         Action::Restore => {
             needs_host(host)?;
             let spec = restore_args(host, r)?;
-            // A request names its backup and where it is, as console-runner.py asks; the command line does not.
+            // A request names its backup and where it is; the command line does not.
             spec.check_request()
                 .map_err(|e| AgentError::invalid(e.field, e.message))?;
             let expected = spec.confirmation();

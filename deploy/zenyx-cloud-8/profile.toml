@@ -1,11 +1,10 @@
-# Reference server profile: Zenyx Cloud 8.
+# Reference server profile: Zenyx Cloud 8, a fresh server that coolify-rs makes a database host (README.md).
 #
-# [server] and [recommended] are facts and decisions. Everything under [expected] is generated: do not edit it by hand.
-# It was produced by database-deployer's own generators at the revision in [source], in an Ubuntu 24.04 container with
-# no network, from a copy without .env, with every value on auto and both engines on. A later revision means running
-# them again (compat/dbhost/regen-golden.sh); crates/coolify-dbhost/tests/profiles.rs checks them.
-#
-# Names follow coolify-rs (compat/dbhost/name-map.toml): BACKUP_S3_* instead of STRATO_S3_*.
+# [server] holds facts and [recommended] decisions, which "Make Database Host" pre-selects. [expected] is the sizing
+# coolify-dbhost gives this server with every sizing setting on auto and both engines on, and
+# crates/coolify-dbhost/tests/profiles.rs holds the capacity plan and the rendered my.cnf and postgresql.conf to it.
+# Change it only in the commit that changes the sizing (deploy/README.md). Sizing uses what the server reports: MemTotal
+# and the size of / (df -BG).
 
 schema = 1
 
@@ -19,12 +18,6 @@ disk_gb = 150
 os = "Ubuntu 24.04 LTS"
 virtualization = "kvm"
 
-[source]
-project = "database-deployer"
-revision = "a917bde"
-environment = { DD_TOTAL_RAM_MB = "7923", DD_CPU_COUNT = "4", DD_DISK_GB = "150" }
-generators = ["scripts/capacity-plan.sh", "scripts/generate-mycnf.sh", "scripts/generate-pgconf.sh"]
-
 # Decisions for this server, pre-selected in "Make Database Host". Not generated.
 [recommended]
 mysql = true
@@ -36,7 +29,7 @@ backup_oncalendar = "*-*-* 02:00:00 UTC"
 maintenance_oncalendar = "Sun *-*-* 03:30:00 UTC"
 server_timezone = "UTC"
 
-# The deployer's acceptance rule (tests/run-static-checks.sh): a Cloud 8 leaves room for at least four Redis.
+# The reference configuration must leave capacity for at least four Redis instances.
 [acceptance]
 min_left_for_redis_mb = 1000                      # strictly more than this
 min_redis_count = 4

@@ -1,8 +1,7 @@
-//! Module 01, the server hardening: database-deployer's `scripts/01-server-hardening.sh`.
+//! The server hardening.
 //!
-//! Hardens Ubuntu 24.04, installs Docker Engine and closes the Docker/ufw bypass. The steps and their order are
-//! the deployer's; the files carry coolify-dbhost's names (`compat/dbhost/name-map.toml`). Two things are new: the
-//! lockout guard around ufw and sshd, and journald, which the deployer sets in its monitoring module.
+//! Hardens Ubuntu 24.04, installs Docker Engine and closes the Docker/ufw bypass. A lockout guard around the ufw and
+//! sshd changes puts the old settings back when coolify-rs cannot connect afterwards.
 
 use std::io;
 use std::net::IpAddr;
@@ -23,8 +22,6 @@ pub const COMPONENT: &str = "hardening";
 pub const PACKAGES: &[&str] = &[
     "ca-certificates",
     "curl",
-    "git",
-    "jq",
     "htop",
     "ncdu",
     "fail2ban",
@@ -35,9 +32,7 @@ pub const PACKAGES: &[&str] = &[
     "gnupg",
     "iptables",
     "iproute2",
-    "rsync",
     "logrotate",
-    "python3",
     "earlyoom",
     "bash-completion",
 ];
@@ -292,7 +287,7 @@ fn prepare_docker_repository(c: &Ctx) -> io::Result<()> {
     Ok(())
 }
 
-/// `publish_runtime`: the agent's directories. The settings file is written by enrollment and the settings page.
+/// Creates the agent's directories. The settings file is written by enrollment and the settings page.
 fn publish_runtime(c: &Ctx) -> io::Result<()> {
     let h = c.host;
     h.create_dir(ETC_DIR, 0o750)?;
@@ -793,7 +788,7 @@ fn setup_thp(c: &Ctx) -> io::Result<()> {
     c.log.ok(&format!("transparent huge pages: {state}"))
 }
 
-/// Merges `b` into `a` as jq's `*` does: objects recursively, anything else replaced.
+/// Merges `b` into `a`: objects recursively, anything else replaced.
 fn merge(a: &mut Value, b: &Value) {
     match (a, b) {
         (Value::Object(a), Value::Object(b)) => {
@@ -810,7 +805,7 @@ fn merge(a: &mut Value, b: &Value) {
     }
 }
 
-/// Sorts the keys of every object, as `jq -S`.
+/// Sorts the keys of every object.
 fn sorted(v: &Value) -> Value {
     match v {
         Value::Object(m) => {
@@ -1264,7 +1259,7 @@ mod tests {
     }
 
     #[test]
-    fn hardens_a_fresh_server_in_the_deployers_order() {
+    fn hardens_a_fresh_server_in_order() {
         let h = server();
         let (r, log) = harden(&h, "", None);
         assert!(r.unwrap(), "{}", log.text());
@@ -1320,13 +1315,6 @@ mod tests {
                 .is_some()
         );
         assert_eq!(h.dirs.lock().unwrap().get("/data"), Some(&0o711));
-        // Nothing the agent writes carries a deployer name.
-        for (path, (content, _)) in h.files.lock().unwrap().iter() {
-            assert!(
-                !path.contains("database-deployer") && !content.contains("database-deployer"),
-                "{path}"
-            );
-        }
     }
 
     #[test]

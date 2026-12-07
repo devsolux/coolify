@@ -1,5 +1,5 @@
-//! Containers: database-deployer's `container_exists`, `container_health`, `wait_healthy`, `ensure_network` and
-//! `pull_image` (`lib/common.sh`), and a way to hand a password to `docker run` without a command line.
+//! Containers: whether one exists, its health, waiting for it, the shared network and image pulls, and a way to hand a
+//! password to `docker run` without a command line.
 
 use std::io;
 use std::time::Duration;
@@ -9,12 +9,12 @@ use coolify_dbhost::paths::NETWORK;
 use crate::host::Host;
 use crate::log::Sink;
 
-/// `container_exists`.
+/// Whether the container exists.
 pub fn exists(h: &dyn Host, name: &str) -> bool {
     h.succeeds("docker", &["container", "inspect", name])
 }
 
-/// `container_health`: healthy, unhealthy, starting, none (no health check), stopped or missing.
+/// The container's health: healthy, unhealthy, starting, none (no health check), stopped or missing.
 pub fn health(h: &dyn Host, name: &str) -> String {
     match h.run(
         "docker",
@@ -32,7 +32,8 @@ pub fn health(h: &dyn Host, name: &str) -> String {
     }
 }
 
-/// `wait_healthy CONTAINER TIMEOUT`: healthy, or running without a health check.
+/// Waits until the container is healthy, or running without a health check. After `timeout_s` seconds it logs the
+/// container's last lines and fails.
 pub fn wait_healthy(h: &dyn Host, log: &dyn Sink, name: &str, timeout_s: u64) -> io::Result<()> {
     let mut waited = 0;
     let mut state = String::new();
@@ -56,7 +57,7 @@ pub fn wait_healthy(h: &dyn Host, log: &dyn Sink, name: &str, timeout_s: u64) ->
     )))
 }
 
-/// `ensure_network`: the attachable `databases` network, dual stack when the host allows it.
+/// Creates the attachable `databases` network unless it exists, dual stack when the host allows it.
 pub fn ensure_network(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     if h.succeeds("docker", &["network", "inspect", NETWORK]) {
         return Ok(());
@@ -73,7 +74,7 @@ pub fn ensure_network(h: &dyn Host, log: &dyn Sink) -> io::Result<()> {
     Ok(())
 }
 
-/// `pull_image`: five tries, because public registries rate limit.
+/// Pulls an image, with five tries, because public registries rate limit.
 pub fn pull(h: &dyn Host, log: &dyn Sink, image: &str) -> io::Result<()> {
     let mut attempt = 1;
     loop {
@@ -91,8 +92,8 @@ pub fn pull(h: &dyn Host, log: &dyn Sink, image: &str) -> io::Result<()> {
     }
 }
 
-/// A file for `docker run --env-file` that holds secrets, mode 0600 on the host's tmpfs, removed when dropped. The
-/// deployer passes them through a process substitution; a command line would show them to every user.
+/// A file for `docker run --env-file` that holds secrets, mode 0600 on the host's tmpfs, removed when dropped. A command
+/// line would show them to every user.
 pub struct EnvFile<'a> {
     host: &'a dyn Host,
     path: String,

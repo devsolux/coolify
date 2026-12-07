@@ -212,7 +212,7 @@ fn preflight() -> io::Result<ExitCode> {
     coolify_dbhost_agent::preflight::run(&System, &log, config.as_ref()).map(exit)
 }
 
-/// An operator's run, at the terminal: the lockout guard is off, as it is for database-deployer's `deploy.sh`.
+/// An operator's run, at the terminal: the lockout guard is off, as the operator is already connected.
 fn deploy(module: &str, apply_now: bool) -> io::Result<ExitCode> {
     let module = coolify_dbhost::config::Module::parse(module)
         .filter(|m| coolify_dbhost_agent::ops::available(*m))
@@ -504,7 +504,7 @@ fn confirm_exact(expected: &str, yes: bool) -> io::Result<()> {
     }
 }
 
-/// `resolve_database NAME [ENGINE]`: the engine and database of a name, as `list --all` shows them.
+/// The engine and database of a name, as `project list --all` shows them.
 fn resolve_database(
     config: &coolify_dbhost::config::Config,
     name: &str,
@@ -538,7 +538,8 @@ fn engine_flag(value: Option<&&str>) -> io::Result<coolify_dbhost::projects::Eng
     }
 }
 
-/// `db-project export`.
+/// `coolify-dbhost project export NAME [--engine E] [--to FILE|-]`: a dump of one database, into the exports directory
+/// by default.
 fn export(
     config: &coolify_dbhost::config::Config,
     name: &str,
@@ -643,7 +644,8 @@ fn export(
     }
 }
 
-/// `db-project import`: the dump is copied into the imports directory first, which the import empties again.
+/// `coolify-dbhost project import NAME FILE|-`: the dump is copied into the imports directory first, which the import
+/// empties again.
 fn import(
     config: &coolify_dbhost::config::Config,
     name: &str,
@@ -749,7 +751,6 @@ fn import(
         .map(|()| ExitCode::SUCCESS)
 }
 
-/// `db-restore ITEM [options]`: the same spec and checks as a restore from coolify-rs.
 /// `recover`: what coolify-rs's recovery runs, with the settings and the key the operator put in place.
 fn recover(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost::backup::Repository;
@@ -826,6 +827,7 @@ fn recover(args: &[&str]) -> io::Result<ExitCode> {
     .map(exit)
 }
 
+/// `coolify-dbhost restore`: the same spec and checks as a restore from coolify-rs.
 fn restore(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost::protocol::{Action, Request};
     use serde_json::Value;
@@ -903,7 +905,7 @@ fn print_json(v: &serde_json::Value) -> io::Result<()> {
     )
 }
 
-/// database-deployer's `db-backup`. Each change takes the data lock, with the deployer's waits.
+/// `coolify-dbhost backup`. Each change takes the data lock, with its waits.
 fn backup(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost_agent::backup::{Backup, COMPONENT};
     use coolify_dbhost_agent::lock;
@@ -952,7 +954,7 @@ fn backup(args: &[&str]) -> io::Result<ExitCode> {
                     )?;
                     continue;
                 }
-                // Oldest first, as the deployer lists them.
+                // Oldest first.
                 for run in repo["runs"].as_array().into_iter().flatten().rev() {
                     writeln!(
                         out,
@@ -1052,7 +1054,7 @@ fn backup(args: &[&str]) -> io::Result<ExitCode> {
     }
 }
 
-/// `db-watchdog`: one run at a time; a run that finds another one running leaves it alone, as `flock -n` did.
+/// `coolify-dbhost watchdog`: one run at a time; a run that finds another one running leaves it alone.
 fn watchdog(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost_agent::watchdog::{self as wd, COMPONENT, LOCK, Watchdog};
     match args {
@@ -1083,7 +1085,8 @@ fn watchdog(args: &[&str]) -> io::Result<ExitCode> {
     }
 }
 
-/// `db-maintenance`: the window holds the setup and data locks; a cleanup runs once at a time and skips a second one.
+/// `coolify-dbhost maintenance`: the window holds the setup and data locks; a cleanup runs once at a time and skips a
+/// second one.
 fn maintenance(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost_agent::lock;
     use coolify_dbhost_agent::maintenance::{
@@ -1126,7 +1129,7 @@ fn maintenance(args: &[&str]) -> io::Result<ExitCode> {
         .map(|()| ExitCode::SUCCESS)
 }
 
-/// `db-alert`.
+/// `coolify-dbhost alert`: a test message, or the alert for a failed unit.
 fn alert(args: &[&str]) -> io::Result<ExitCode> {
     use coolify_dbhost_agent::alert::{COMPONENT, test, unit_failed};
     let config = config()?;
@@ -1143,8 +1146,7 @@ fn alert(args: &[&str]) -> io::Result<ExitCode> {
     }
 }
 
-/// The host at a glance, as `deploy.sh status` shows it. It changes nothing; a part that fails says so and the rest
-/// still shows.
+/// The host at a glance. It changes nothing; a part that fails says so and the rest still shows.
 fn status() -> io::Result<ExitCode> {
     use coolify_dbhost_agent::status as st;
     let section = |title: &str| println!("\n==> {title}");

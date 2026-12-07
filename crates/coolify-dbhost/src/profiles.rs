@@ -38,9 +38,15 @@ pub const PROFILES: &[Profile] = &[Profile {
 /// The profile of a server with these facts: the same CPUs, and memory and disk within a few percent, as
 /// providers' images differ slightly in what the kernel reports.
 pub fn matching(facts: &HostFacts) -> Option<&'static Profile> {
-    let near = |have: i64, want: i64, percent: i64| (have - want).abs() * 100 <= want * percent;
+    let near = |have: i64, want: i64, percent: u64| {
+        have.abs_diff(want) <= want.unsigned_abs() * percent / 100
+    };
     PROFILES.iter().find(|p| {
-        facts.cpus == p.cpus && near(facts.ram_mb, p.ram_mb, 3) && near(facts.disk_gb, p.disk_gb, 5)
+        // df -BG reports GiB. Providers may sell the same nominal disk size in decimal GB.
+        let decimal_disk_gib = ((p.disk_gb * 1_000_000_000) + (1 << 30) - 1) / (1 << 30);
+        facts.cpus == p.cpus
+            && near(facts.ram_mb, p.ram_mb, 3)
+            && (near(facts.disk_gb, p.disk_gb, 5) || near(facts.disk_gb, decimal_disk_gib, 5))
     })
 }
 
@@ -101,6 +107,22 @@ mod tests {
                 ..cloud8
             })
             .is_some()
+        );
+        assert_eq!(
+            matching(&HostFacts {
+                disk_gb: 138,
+                ..cloud8
+            })
+            .unwrap()
+            .id,
+            "zenyx-cloud-8"
+        );
+        assert!(
+            matching(&HostFacts {
+                disk_gb: i64::MIN,
+                ..cloud8
+            })
+            .is_none()
         );
         assert!(matching(&HostFacts { cpus: 2, ..cloud8 }).is_none());
         assert!(

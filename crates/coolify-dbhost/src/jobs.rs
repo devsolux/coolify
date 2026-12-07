@@ -63,7 +63,7 @@ pub struct JobRef {
     pub state: JobState,
 }
 
-/// How far a job is, where the deployer knows the count (modules, backup parts, databases).
+/// How far a job is, where the count is known (modules, backup parts, databases).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
     pub done: u32,
@@ -118,7 +118,7 @@ impl JobStatus {
     }
 }
 
-/// The level of a log line: the deployer's `log_step`, `log_ok`, `log_info`, `log_warn` and `log_error`.
+/// The level of a log line: step, ok, info, warn or error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
@@ -152,7 +152,7 @@ impl Level {
         })
     }
 
-    /// The word the deployer's `_log` prints; a step has none.
+    /// The word a line prints; a step has none.
     pub fn label(self) -> &'static str {
         match self {
             Level::Step => "==>",
@@ -169,7 +169,7 @@ impl Level {
 pub struct LogEntry {
     pub ts: DateTime<Utc>,
     pub level: Level,
-    /// The deployer's `DD_COMPONENT`: `preflight`, `mysql`, `backup`, ...
+    /// The component a line comes from: `preflight`, `mysql`, `backup`, ...
     pub component: String,
     pub msg: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

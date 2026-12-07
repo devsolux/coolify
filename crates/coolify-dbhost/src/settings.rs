@@ -333,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_secret_and_the_deployers_cross_checks() {
+    fn removing_a_secret_and_the_cross_checks() {
         let base = HostEnv::parse(
             "BACKUP_S3_ENABLED=true\nBACKUP_S3_BUCKET=example-backups\nBACKUP_S3_ACCESS_KEY_ID=ID\nBACKUP_S3_SECRET_ACCESS_KEY=secret\n",
         )

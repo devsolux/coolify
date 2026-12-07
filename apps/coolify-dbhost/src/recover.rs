@@ -1,4 +1,4 @@
-//! Recovery onto a new server: database-deployer's `deploy.sh recover`.
+//! Recovery onto a new server: `coolify-dbhost recover`.
 //!
 //! The server is new: it holds no MySQL or PostgreSQL data. coolify-rs sends the S3 settings and the backup key once;
 //! the key is written to the server and never logged. The server check and the hardening run first with those
@@ -52,18 +52,6 @@ pub fn in_progress(h: &dyn Host) -> bool {
     h.exists(&marker())
 }
 
-/// A server without MySQL or PostgreSQL data, or one whose recovery was interrupted.
-pub fn fresh(h: &dyn Host) -> bool {
-    if in_progress(h) {
-        return true;
-    }
-    let pg = format!("{}/data", postgresql::HOME);
-    let pg_has_files = h
-        .run("ls", &["-A", &pg], None)
-        .is_ok_and(|o| o.ok() && !o.stdout.trim().is_empty());
-    !(h.exists(&format!("{}/data/mysql", mysql::HOME)) || pg_has_files)
-}
-
 /// Why this server cannot be recovered onto, if it cannot.
 pub fn refusal(h: &dyn Host) -> Option<AgentError> {
     if ops::enrolled(h) && !in_progress(h) {
@@ -72,13 +60,16 @@ pub fn refusal(h: &dyn Host) -> Option<AgentError> {
             "This server is already a database host. Recover onto a new server.",
         ));
     }
-    if !fresh(h) {
+    if h.exists(ops::ENROLLING) {
         return Some(AgentError::new(
-            ErrorCode::Refused,
-            "This server holds MySQL or PostgreSQL data. Recover onto a new server.",
+            ErrorCode::Conflict,
+            "Database host setup is in progress on this server.",
         ));
     }
-    None
+    if in_progress(h) {
+        return None;
+    }
+    ops::check_data_directories(h).err()
 }
 
 /// A backup key as the user pasted it: one line, as it is in `backup.key`. Never logged.
@@ -458,8 +449,8 @@ fn restorable(paths: &[String]) -> Result<Vec<String>, String> {
         .collect()
 }
 
-/// `restore files`: the keys, certificates, registries and configuration of the backup `run`, onto a server that has
-/// none of its own yet. The backup key is never part of a backup.
+/// Restores the keys, certificates, registries and configuration of the backup `run`, onto a server that has none of
+/// its own yet. The backup key is never part of a backup.
 pub fn restore_files(
     h: &dyn Host,
     log: &dyn Sink,
@@ -604,8 +595,9 @@ fn write_marker(h: &dyn Host, run: &str, files: bool) -> io::Result<()> {
 }
 
 impl Recovery<'_> {
-    /// `deploy recover [RUN]`. False when a component reported a problem or not everything came back; the marker stays
-    /// then, and the recovery can run again.
+    /// The recovery of a lost database host from its backups, for `coolify-dbhost recover` and the `recover` request.
+    /// False when a component reported a problem or not everything came back; the marker stays then, and the recovery
+    /// can run again.
     pub fn run(&self, module: &RunModule) -> io::Result<bool> {
         let (h, log) = (self.h, self.log);
         if let Some(e) = refusal(h) {

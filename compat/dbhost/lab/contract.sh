@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The contract between xSolux and the managed MySQL of this server: every statement that xSolux runs for a paying tenant,
 # as xSolux runs it, with a throwaway tenant that is removed again. It proves what xSolux relies on and nothing else, so a
-# change of database-deployer that would break xSolux fails here first.
+# change of the agent that would break xSolux fails here first.
 #
-#   examples/xsolux/contract.sh [PROJECT]     as root on the database server; PROJECT defaults to xsolux
+#   compat/dbhost/lab/contract.sh [PROJECT]     as root on the database server; PROJECT defaults to xsolux
 #
-# The project needs tenant databases: db-project create xsolux mysql --tenants xsolux_t_
-# xSolux signs in with the project account (DB_USERNAME of db-project show xsolux mysql) where DigitalOcean has doadmin,
-# and gives every tenant a database PREFIX<32 hex> and a user xt_<29 hex> with data rights only.
+# The project needs tenant databases: coolify-dbhost project create xsolux mysql --prefix xsolux_t_
+# xSolux signs in with the project account (DB_USERNAME of coolify-dbhost project show xsolux mysql) where DigitalOcean
+# has doadmin, and gives every tenant a database PREFIX<32 hex> and a user xt_<29 hex> with data rights only.
 set -euo pipefail
 
 PROJECT=${1:-xsolux}
@@ -23,11 +23,11 @@ ok() { printf 'ok    %s\n' "$*"; }
 value() { sed -n "s/^${1}=//p" "$CONF"; }
 
 ((EUID == 0)) || fail "run as root on the database server"
-[[ -r $CONF ]] || fail "project ${PROJECT} has no MySQL: db-project create ${PROJECT} mysql --tenants ${PROJECT}_t_"
+[[ -r $CONF ]] || fail "no MySQL project ${PROJECT}: coolify-dbhost project create ${PROJECT} mysql --prefix ${PROJECT}_t_"
 ADMIN=$(value DB_USERNAME)
 ADMIN_PASSWORD=$(value DB_PASSWORD)
 PREFIX=$(value TENANT_DATABASE_PREFIX)
-[[ -n $PREFIX ]] || fail "project ${PROJECT} has no tenant databases: create it with --tenants ${PROJECT}_t_"
+[[ -n $PREFIX ]] || fail "project ${PROJECT} has no tenant databases: create it with --prefix ${PROJECT}_t_"
 
 HEX=$(openssl rand -hex 16)
 DB="${PREFIX}${HEX}"
@@ -100,8 +100,9 @@ ok "health: $(tr '\t\n' '  ' <<<"$health")"
 docker run --rm --network databases -v "${CA}:/ca.pem:ro" -v "${WORK}:/work" --env-file <(printf 'MYSQL_PWD=%s\n' "$ADMIN_PASSWORD") "$IMAGE" \
   sh -c 'mysqldump -h managed-mysql -u "$1" --ssl-mode=VERIFY_IDENTITY --ssl-ca=/ca.pem --single-transaction --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 "$2" >/work/dump.sql 2>/work/err' \
   dump "$ADMIN" "$DB" </dev/null || fail "mysqldump: $(tail -n 1 "${WORK}/err")"
-if grep -v '\[Warning\]' "${WORK}/err" | grep -q .; then fail "mysqldump: $(grep -v '\[Warning\]' "${WORK}/err" | head -n 1)"; fi
-grep -q 'INSERT INTO `items`' "${WORK}/dump.sql" || fail "the dump holds no rows"
+DUMP_ERRORS=$(grep -v '\[Warning\]' "${WORK}/err" || true)
+[[ -z $DUMP_ERRORS ]] || fail "mysqldump: ${DUMP_ERRORS%%$'\n'*}"
+grep -qF "INSERT INTO \`items\`" "${WORK}/dump.sql" || fail "the dump holds no rows"
 ok "mysqldump --single-transaction --no-tablespaces, without errors"
 
 # The owner's restore: a new database beside it, the tenant user's grant on it, the dump loaded as the project account.
