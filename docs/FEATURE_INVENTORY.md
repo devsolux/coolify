@@ -186,6 +186,18 @@ No upstream counterpart: ADR 0016, [DATABASE_HOSTS.md](DATABASE_HOSTS.md). Behin
 | Removal: coolify-rs stops managing the host and its databases keep running; the timers and the agent stay unless chosen; the agent stays while a container publishes a port beyond the server; Forget Host drops only coolify-rs's records | implemented; the agent lab passed on 2026-12-03 (the refusal with a published port, then a removal with stopped timers, the databases still answering) | `apps/coolify-dbhost` `remove` tests; `a_removal_forgets_the_host_and_deletes_the_agent_only_when_asked`; `a_removal_keeps_the_timers_and_the_agent_by_default`; `a_host_is_forgotten_without_its_server` |
 | Pages: Recover Database Host (six steps), Update Agent on the Overview, Remove Database Host and Forget Host on Settings | implemented | the endpoints above; pages checked in a local instance with the agent's answers stubbed; `npm run check` |
 
+## Default limits for services (coolify-rs's own)
+
+No upstream counterpart: ADR 0019. Behind `COOLIFY_RS_SERVICE_LIMITS=on`; with it off, a start sends Coolify's bytes.
+
+| Part | Status | Evidence |
+|---|---|---|
+| Limits written in a Compose file reach the server as upstream writes them | implemented (upstream behaviour) | `service_parser.rs` cases `resource-limits` and `openwa-with-postgresql-and-redis`, recorded from `v4.7.10` |
+| Settings from the environment; an invalid value stops startup and names the variable | implemented | `the_switch_is_off_unless_on_and_bad_values_name_their_variable` |
+| Caps for containers that declare no memory, process or (opt-in) CPU limit, in `deploy.resources.limits` when the container has that section; the stored file, API and pages unchanged | implemented | `services::limits` tests; `on_the_file_gets_the_caps_and_the_log_says_so`; `off_the_file_is_the_stored_one_and_the_log_is_unchanged`; `compose_accepts_the_capped_files` (`docker compose config`); `live_the_capped_file_reaches_the_test_host` |
+| Capacity line: the memory the server's running applications, databases and service containers claim, a warning above 90% | implemented | `server_claims.rs` (`coolify-db`); `the_capacity_line_warns_above_ninety_percent`; `on_a_full_server_and_a_template_for_another_architecture_warn` |
+| Architecture warning for templates marked `amd_only` or `arm_only` | implemented | `architecture_warnings_only_for_a_known_mismatch`; `on_a_full_server_and_a_template_for_another_architecture_warn` |
+
 ## Deploy stream
 
 - `GET /projects/{uuid}/{environment}` with its resources.

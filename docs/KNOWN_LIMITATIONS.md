@@ -234,6 +234,14 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **File downloads through S3.** The instance setting cannot be switched to an S3 storage other than the stored one,
   and the file browser always streams files from the server.
 - **Database imports.** The cleanup upstream runs after a transport failure is not ported.
+- **Default limits for services** are coolify-rs's own (ADR 0019) and off unless `COOLIFY_RS_SERVICE_LIMITS=on`. With
+  them on, the `docker-compose.yml` written to a service's server gives every container that declares no memory or
+  process limit a cap (75% of the server's memory, 4096 processes, and a CPU cap only when
+  `COOLIFY_RS_SERVICE_CPU_CAP` is set), inside `deploy.resources.limits` when the container has that section. The start
+  log gets a line for each capped container, a line with the memory the server's running resources claim (a warning
+  above 90%), and a warning when a template marked for x86-64 or ARM64 starts on a server of the other architecture.
+  The stored Compose file, the API and the pages keep Coolify's bytes, so the file on the server then differs from the
+  one the Compose editor shows. Coolify writes the stored file and prints none of these lines.
 
 ## Integrations
 

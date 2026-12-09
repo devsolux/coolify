@@ -76,6 +76,8 @@ struct Inner {
     version: std::sync::OnceLock<String>,
     /// `WithoutOverlapping` locks of scheduled jobs: expiry and owner by key.
     overlap_locks: Mutex<HashMap<String, (std::time::Instant, String)>>,
+    /// ADR 0019's limits for services; unset while `COOLIFY_RS_SERVICE_LIMITS` is off.
+    service_limits: std::sync::OnceLock<services::limits::Settings>,
 }
 
 impl Jobs {
@@ -89,6 +91,7 @@ impl Jobs {
             db_ops: Mutex::new(HashSet::new()),
             version: std::sync::OnceLock::new(),
             overlap_locks: Mutex::new(HashMap::new()),
+            service_limits: std::sync::OnceLock::new(),
         }));
         jobs.listen_for_host_key_mismatches();
         jobs
@@ -134,6 +137,16 @@ impl Jobs {
             .get()
             .cloned()
             .unwrap_or_else(|| coolify_domain::version::COOLIFY_VERSION.into())
+    }
+
+    /// Turns on ADR 0019's limits for services, once at startup.
+    pub fn set_service_limits(&self, settings: services::limits::Settings) {
+        let _ = self.0.service_limits.set(settings);
+    }
+
+    /// ADR 0019's settings; `None` while `COOLIFY_RS_SERVICE_LIMITS` is off.
+    pub fn service_limits(&self) -> Option<services::limits::Settings> {
+        self.0.service_limits.get().copied()
     }
 
     pub fn encrypter(&self) -> Option<&Encrypter> {

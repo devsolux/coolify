@@ -23,6 +23,7 @@ use crate::databases::env::{self as vars, Owner};
 use crate::server::ServerInfo;
 use coolify_compat::yaml::PhpValue;
 
+pub mod limits;
 pub mod status;
 pub mod storage;
 pub mod templates;
@@ -261,17 +262,19 @@ impl Jobs {
         service_parser::update_compose(self, service_id, kind, name, Jobs::now()).await
     }
 
-    /// `Service::saveComposeConfigs()`.
+    /// `Service::saveComposeConfigs()`. With ADR 0019's limits on, the Compose file written gets
+    /// the default caps, and the notes are the lines for the start log; otherwise they are empty and
+    /// the file is the stored one.
     pub async fn save_compose_configs(
         &self,
         s: &ServiceRow,
         target: &Target,
-    ) -> Result<(), String> {
+    ) -> Result<limits::Notes, String> {
         let Some(compose) = s
             .str("docker_compose")
             .filter(|c| php::truthy(&PhpValue::Str((*c).to_owned())))
         else {
-            return Ok(());
+            return Ok(limits::Notes::default());
         };
         let enc = self
             .0
@@ -293,6 +296,13 @@ impl Jobs {
         }
         let server_id = s.server_id();
         let mut variables = vars::load_for(&self.0.db, enc, &owner(s), server_id).await?;
+        let (capped, notes) = match self.service_limits() {
+            None => (None, limits::Notes::default()),
+            Some(settings) => {
+                let values = variable_values(&variables);
+                self.limit_service(s, compose, &settings, &values).await
+            }
+        };
         // v4.7.9 (cabf01cc2): so that Docker Compose can resolve ${COOLIFY_RESOURCE_UUID} in the
         // compose file.
         if !variables.iter().any(|v| v.key == "COOLIFY_RESOURCE_UUID") {
@@ -331,8 +341,12 @@ impl Jobs {
             .run(target, &[mkdir.as_str()], opts())
             .await
             .map_err(|e| e.message)?;
-        self.write_remote_file(target, &format!("{dir}/docker-compose.yml"), compose)
-            .await?;
+        self.write_remote_file(
+            target,
+            &format!("{dir}/docker-compose.yml"),
+            capped.as_deref().unwrap_or(compose),
+        )
+        .await?;
         self.write_remote_file(target, &tmp, &lines.join("\n"))
             .await?;
         let mv = format!("mv {tmp} {dir}/{ENV_FILE}");
@@ -340,7 +354,120 @@ impl Jobs {
             .run(target, &[mv.as_str()], opts())
             .await
             .map_err(|e| e.message)?;
-        Ok(())
+        Ok(notes)
+    }
+
+    /// ADR 0019 for one start: the Compose file with the default caps (`None` when nothing was
+    /// added), and the notes of the caps, the server's capacity and the template's architecture.
+    /// Swarm destinations are left alone.
+    async fn limit_service(
+        &self,
+        s: &ServiceRow,
+        compose: &str,
+        settings: &limits::Settings,
+        values: &std::collections::HashMap<String, String>,
+    ) -> (Option<String>, limits::Notes) {
+        if s.str("destination_type")
+            .is_some_and(|t| t.ends_with("SwarmDocker"))
+        {
+            return (None, limits::Notes::default());
+        }
+        let Some(server_id) = s.server_id() else {
+            return (None, limits::Notes::default());
+        };
+        let row = servers::find_by_id(&self.0.db, server_id)
+            .await
+            .ok()
+            .flatten();
+        let facts = limits::ServerFacts::from_metadata(
+            row.as_ref().and_then(|r| r.record.get("server_metadata")),
+        );
+        let capped = limits::cap(compose, &facts, settings);
+        let mut notes = capped.notes;
+        notes.extend(
+            self.capacity_notes(s, server_id, compose, values, &facts)
+                .await,
+        );
+        if let Some(kind) = s.str("service_type").filter(|t| !t.trim().is_empty()) {
+            let all = templates::get_service_templates();
+            let template = all.get(&templates::resolve_service_template_key(kind));
+            if let Some(w) = limits::arch_warning(template, facts.arch.as_deref()) {
+                notes.warnings.push(w);
+            }
+        }
+        (capped.compose, notes)
+    }
+
+    /// ADR 0019 §3: what this service and the server's other running resources claim. The other
+    /// services' variables are read only when one of their values needs them.
+    async fn capacity_notes(
+        &self,
+        s: &ServiceRow,
+        server_id: i64,
+        compose: &str,
+        values: &std::collections::HashMap<String, String>,
+        facts: &limits::ServerFacts,
+    ) -> limits::Notes {
+        if facts.memory_bytes.is_none() {
+            return limits::Notes::default();
+        }
+        let mut claims =
+            limits::compose_claims(s.name(), compose, None, &|k: &str| values.get(k).cloned());
+        let db = &self.0.db;
+        let (columns, services) = match (
+            coolify_db::server_claims::column_claims(db, server_id).await,
+            coolify_db::server_claims::service_claims(db, server_id, s.id).await,
+        ) {
+            (Ok(c), Ok(s)) => (c, s),
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::warn!(server_id, error = %e, "could not read the resources of the server");
+                return limits::Notes::default();
+            }
+        };
+        claims.extend(columns.into_iter().map(|c| {
+            limits::column_claim(
+                format!("{} {}", c.kind, c.name),
+                &c.limits_memory_reservation,
+                &c.limits_memory,
+                &c.limits_cpus,
+            )
+        }));
+        for other in services {
+            let Some(other_compose) = other.docker_compose.as_deref() else {
+                continue;
+            };
+            let values = if limits::needs_variables(other_compose) {
+                self.stored_variable_values(other.id, server_id).await
+            } else {
+                std::collections::HashMap::new()
+            };
+            claims.extend(limits::compose_claims(
+                &other.name,
+                other_compose,
+                Some(&other.running),
+                &|k: &str| values.get(k).cloned(),
+            ));
+        }
+        limits::capacity(&claims, facts)
+    }
+
+    /// The stored variables of another service, without asking a secret manager; empty when they
+    /// cannot be read.
+    async fn stored_variable_values(
+        &self,
+        service_id: i64,
+        server_id: i64,
+    ) -> std::collections::HashMap<String, String> {
+        let (Some(enc), Ok(Some(other))) = (
+            self.0.encrypter.as_ref(),
+            svc::find_by_id(&self.0.db, service_id).await,
+        ) else {
+            return std::collections::HashMap::new();
+        };
+        vars::load_raw_for(&self.0.db, enc, &owner(&other), Some(server_id))
+            .await
+            .map(|v| variable_values(&v))
+            .unwrap_or_default()
     }
 
     /// `instant_remote_write_file($server, $path, $content)`.
@@ -568,7 +695,7 @@ impl Jobs {
         }
         // Compose recreates the containers, so a status check can find them stopped for a moment.
         self.expect_service_parts_stop(s.id).await;
-        self.save_compose_configs(&s, &target).await?;
+        let notes = self.save_compose_configs(&s, &target).await?;
         self.save_configuration_hash(&s).await;
         let now = Jobs::now();
         for app in svc::subs(&self.0.db, SubKind::Application, s.id)
@@ -592,6 +719,7 @@ impl Jobs {
         );
         commands.extend(storage::ensure_content_files(self, &s, &target, &subs).await);
         commands.extend(warning_commands(&parsed.warnings));
+        commands.extend(notes.commands());
         let compose = format!(
             "{}docker compose --project-directory {dir} -f {dir}/docker-compose.yml --project-name {}",
             docker_config_prefix(&server),
@@ -1107,7 +1235,7 @@ impl Jobs {
         let target = server.target(self).await?;
         self.run_parse_effects(service_id, effects).await;
         self.queue_file_storage_sync(service_id);
-        self.save_compose_configs(&s, &target).await?;
+        let notes = self.save_compose_configs(&s, &target).await?;
         self.save_configuration_hash(&s).await;
         let dir = workdir(&s.uuid);
         let compose_file = format!("{dir}/docker-compose.yml");
@@ -1128,6 +1256,7 @@ impl Jobs {
             commands.extend(storage::ensure_content_files(self, &s, &target, &[sub]).await);
         }
         commands.extend(warning_commands(&parsed.warnings));
+        commands.extend(notes.commands());
         let prefix = docker_config_prefix(&server);
         if pull_latest {
             commands.push("echo Pulling image for service.".into());
@@ -1403,6 +1532,14 @@ pub(crate) fn container_ids_script(uuid: &str) -> String {
 }
 
 /// `$service->composeEnvironmentFileLine($variable)`.
+/// The values of a service's variables for Compose's interpolation, by key.
+fn variable_values(variables: &[vars::Var]) -> std::collections::HashMap<String, String> {
+    variables
+        .iter()
+        .filter_map(|v| Some((v.key.clone(), v.resolved.clone()?)))
+        .collect()
+}
+
 fn env_file_line(v: &vars::Var) -> String {
     let Some(value) = v.resolved.as_deref() else {
         return format!("{}=", v.key);

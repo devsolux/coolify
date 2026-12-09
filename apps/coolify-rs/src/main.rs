@@ -99,6 +99,9 @@ struct Config {
     secure_cookies: bool,
     session_idle: Duration,
     remote: RemoteConfig,
+    /// Default limits and capacity warnings for services (ADR 0019); `None` while
+    /// `COOLIFY_RS_SERVICE_LIMITS` is off.
+    service_limits: Option<coolify_jobs::services::limits::Settings>,
 }
 
 fn env(key: &str) -> Option<String> {
@@ -221,6 +224,8 @@ impl Config {
                     * 60,
             ),
             remote: remote_config()?,
+            service_limits: coolify_jobs::services::limits::Settings::from_env(env)
+                .map_err(anyhow::Error::msg)?,
         })
     }
 }
@@ -684,6 +689,14 @@ async fn run() -> Result<()> {
             };
             let plugins = start_plugins(&db).await;
             let dbhosts = start_database_hosts(&db, remote.as_ref()).await;
+            if let Some(s) = &cfg.service_limits {
+                tracing::info!(
+                    memory_cap_percent = s.memory_cap_percent,
+                    pids_cap = s.pids_cap,
+                    cpu_cap_percent = ?s.cpu_cap_percent,
+                    "default limits for services are on (COOLIFY_RS_SERVICE_LIMITS, ADR 0019)"
+                );
+            }
             let state = AppState::with_options(
                 db,
                 coolify_domain::version::COOLIFY_VERSION.to_owned(),
@@ -698,6 +711,7 @@ async fn run() -> Result<()> {
                     allow_unverified_plugins: env("COOLIFY_RS_ALLOW_UNVERIFIED_PLUGINS")
                         .is_some_and(|v| v == "true"),
                     dbhosts,
+                    service_limits: cfg.service_limits,
                     failed_api_request_limit: None,
                     data_dir: coolify_jobs::kernel::data_dir(),
                 },

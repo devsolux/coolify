@@ -47,6 +47,7 @@ pub mod scheduled_jobs;
 pub mod scheduled_tasks;
 pub mod schema;
 pub mod secret_managers;
+pub mod server_claims;
 pub mod server_ops;
 pub mod servers;
 pub mod service_parts;

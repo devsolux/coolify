@@ -14,7 +14,7 @@ upstream is the product.** Treat every visible difference as a bug unless it is 
 
 Before changing anything substantial, read `docs/PROJECT_STATE.md` (where things stand) and
 `docs/MIGRATION_STRATEGY.md` (how features are ported). Verify their claims against the code and tests.
-Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0018; 0017 is proposed).
+Architectural decisions are in `docs/decisions/` (ADRs 0001 to 0019; 0017 is proposed).
 
 ## Layout
 

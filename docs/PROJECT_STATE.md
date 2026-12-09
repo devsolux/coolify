@@ -23,7 +23,9 @@ Verify these claims against the repository before relying on them.
 - Contracts: [API_COMPATIBILITY.md](API_COMPATIBILITY.md), [DATABASE_COMPATIBILITY.md](DATABASE_COMPATIBILITY.md),
   [SECURITY_MODEL.md](SECURITY_MODEL.md).
 - Upstream versions and captured artifacts: [UPSTREAM_BASELINE.md](UPSTREAM_BASELINE.md).
-- Architectural decisions: ADRs 0001–0018 in [decisions/](decisions/) (0017 is proposed).
+- Architectural decisions: ADRs 0001–0019 in [decisions/](decisions/) (0017 is proposed).
+- Default limits and capacity warnings for services (coolify-rs's own, off unless `COOLIFY_RS_SERVICE_LIMITS=on`):
+  ADR 0019, the settings in [INSTALL.md](INSTALL.md#default-limits-for-services).
 - Database hosts (coolify-rs's own, behind a flag until the check on a real server):
   [DATABASE_HOSTS.md](DATABASE_HOSTS.md); the server runbooks are in [deploy/](../deploy/README.md).
 - The container image and the Docker Compose install: [INSTALL.md](INSTALL.md#what-runs-on-the-server), and the

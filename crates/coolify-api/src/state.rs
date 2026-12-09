@@ -56,6 +56,9 @@ pub struct Options {
     pub plugins: Option<coolify_plugins::Host>,
     pub allow_unverified_plugins: bool,
     pub dbhosts: Option<coolify_dbhost_control::DbHosts>,
+    /// Default limits and capacity warnings for services (ADR 0019); `None` unless
+    /// `COOLIFY_RS_SERVICE_LIMITS=on`.
+    pub service_limits: Option<coolify_jobs::services::limits::Settings>,
     /// `config('api.failed_request_rate_limit')`; `None` reads `API_FAILED_REQUEST_RATE_LIMIT`
     /// (default 30). 0 turns the throttle of failed API requests off.
     pub failed_api_request_limit: Option<i64>,
@@ -75,6 +78,7 @@ impl Default for Options {
             plugins: None,
             allow_unverified_plugins: false,
             dbhosts: None,
+            service_limits: None,
             failed_api_request_limit: None,
             data_dir: coolify_jobs::kernel::data_dir(),
         }
@@ -102,6 +106,9 @@ impl AppState {
         let jobs = o.remote.map(|r| {
             let jobs = coolify_jobs::Jobs::new(db.clone(), r, o.encrypter.clone());
             jobs.set_version(version.clone());
+            if let Some(settings) = o.service_limits {
+                jobs.set_service_limits(settings);
+            }
             jobs
         });
         if let (Some(hosts), Some(jobs)) = (&o.dbhosts, &jobs) {

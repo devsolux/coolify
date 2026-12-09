@@ -104,6 +104,23 @@ To check a value:
 docker exec coolify printenv COOLIFY_RS_DATABASE_HOSTS
 ```
 
+### Default limits for services
+
+Coolify starts one-click and Docker Compose services without memory or process limits unless their Compose file sets
+them, so one leaking container can take the whole server down. coolify-rs can add a cap to every container that sets
+none (ADR 0019). It is off by default; turn it on in `.env`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `COOLIFY_RS_SERVICE_LIMITS` | `off` | `on` turns on the caps and the start log's capacity and architecture lines |
+| `COOLIFY_RS_SERVICE_MEMORY_CAP` | `75` | Memory cap of one container, in percent of the server's memory (1 to 100) |
+| `COOLIFY_RS_SERVICE_PIDS_CAP` | `4096` | Process cap of one container |
+| `COOLIFY_RS_SERVICE_CPU_CAP` | unset | CPU cap of one container, in percent of the server's CPUs (1 to 100); unset means no CPU cap |
+
+A value a service's Compose file sets always wins. The caps apply at each service's next start. The server's size
+comes from its details: after resizing a server, refresh them on its page. An invalid value stops coolify-rs at
+startup with a message that names the variable.
+
 ## Upgrade
 
 Use the Upgrade button in the dashboard, turn on automatic updates in Settings, or run on the server:
