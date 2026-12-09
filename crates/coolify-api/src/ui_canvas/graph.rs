@@ -385,7 +385,8 @@ fn service_logo(r: &Resource, base: &str) -> Value {
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| name.rsplit_once('-').map_or(name, |x| x.0));
     let key = templates::resolve_service_template_key(kind);
-    let logo = templates::get_service_templates()
+    let all = templates::get_service_templates();
+    let logo = all
         .get(&key)
         .and_then(|t| t.get("logo"))
         .and_then(Value::as_str);

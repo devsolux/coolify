@@ -203,7 +203,8 @@ pub(crate) fn resource_logo(s: &ServiceRow) -> Value {
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| name.rsplit_once('-').map_or(name, |x| x.0));
     let key = templates::resolve_service_template_key(kind);
-    let logo = templates::get_service_templates()
+    let all = templates::get_service_templates();
+    let logo = all
         .get(&key)
         .and_then(|t| t.get("logo"))
         .and_then(Value::as_str);
@@ -1153,7 +1154,7 @@ fn headline(v: &str) -> String {
 pub async fn service_templates(State(_state): State<AppState>) -> ApiResult {
     let mut services = Vec::new();
     let mut categories: Vec<String> = Vec::new();
-    for (key, t) in templates::get_service_templates() {
+    for (key, t) in templates::get_service_templates().iter() {
         let text = |k: &str| t.get(k).and_then(Value::as_str);
         let (logo, cdn, default) = logo_urls(text("logo"));
         for category in text("category")

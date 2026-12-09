@@ -1136,7 +1136,7 @@ async fn deploy_shell(Extension(ctx): Extension<AuthCtx>) -> ApiResult {
         .collect();
     names.sort_by_key(|(_, n)| n.to_lowercase());
     let mut logos = Map::new();
-    for (key, template) in templates {
+    for (key, template) in templates.iter() {
         let logo = template.get("logo").and_then(Value::as_str);
         if let Some(l) = logo.filter(|l| !l.is_empty() && !l.ends_with("default.webp")) {
             let (src, cdn, _) = crate::ui_services::logo_urls(Some(l));

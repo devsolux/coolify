@@ -10,7 +10,7 @@
 //! not bring the older version back; every other template follows upstream.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use base64::Engine as _;
 use serde_json::Value;
@@ -18,14 +18,17 @@ use serde_json::Value;
 const EMBEDDED: &str = include_str!("../../../../templates/service-templates-latest.json");
 const FILE_NAME: &str = "service-templates-latest.json";
 
+/// The templates, by key.
+pub type Templates = BTreeMap<String, Value>;
+
 /// The templates this build ships.
-static BUILTIN: LazyLock<BTreeMap<String, Value>> = LazyLock::new(|| parse(EMBEDDED));
+static BUILTIN: LazyLock<Arc<Templates>> = LazyLock::new(|| Arc::new(parse(EMBEDDED)));
 
 /// `NEEDS_TO_CONNECT_TO_PREDEFINED_NETWORK`.
 pub const NEEDS_TO_CONNECT_TO_PREDEFINED_NETWORK: [&str; 3] =
     ["pgadmin", "databasus", "redis-insight"];
 
-fn parse(text: &str) -> BTreeMap<String, Value> {
+fn parse(text: &str) -> Templates {
     serde_json::from_str(text).unwrap_or_default()
 }
 
@@ -36,22 +39,23 @@ fn templates_path() -> std::path::PathBuf {
         .join(FILE_NAME)
 }
 
-/// The current bundle. A bundle lives as long as the process, so readers keep `&'static` references;
-/// one is only added when `PullTemplatesFromCDN` brings a different file.
-static TEMPLATES: LazyLock<RwLock<&'static BTreeMap<String, Value>>> = LazyLock::new(|| {
+/// The current bundle. Readers hold an `Arc` of it, so a bundle that `PullTemplatesFromCDN`
+/// replaces is freed once the last reader is done with it. Without a stored file the bundle is the
+/// built-in one itself, not a copy.
+static TEMPLATES: LazyLock<RwLock<Arc<Templates>>> = LazyLock::new(|| {
     let parsed = std::fs::read_to_string(templates_path())
         .map(|text| parse(&text))
         .unwrap_or_default();
     let bundle = if parsed.is_empty() {
-        BUILTIN.clone()
+        Arc::clone(&BUILTIN)
     } else {
-        with_newer_builtin(parsed, &BUILTIN)
+        Arc::new(with_newer_builtin(parsed, &BUILTIN))
     };
-    RwLock::new(Box::leak(Box::new(bundle)))
+    RwLock::new(bundle)
 });
 
-fn current() -> &'static BTreeMap<String, Value> {
-    *TEMPLATES.read().unwrap_or_else(|p| p.into_inner())
+fn current() -> Arc<Templates> {
+    Arc::clone(&TEMPLATES.read().unwrap_or_else(|p| p.into_inner()))
 }
 
 /// `store_service_templates_bundle($json)`: a 200 response can still be an empty body or an error
@@ -67,11 +71,17 @@ pub fn store_bundle(json: &str) -> bool {
         let _ = std::fs::create_dir_all(parent);
     }
     let written = std::fs::write(&path, json).is_ok();
-    let mut slot = TEMPLATES.write().unwrap_or_else(|p| p.into_inner());
-    if **slot != parsed {
-        *slot = Box::leak(Box::new(parsed));
-    }
+    replace_bundle(&TEMPLATES, parsed);
     written
+}
+
+/// Makes `bundle` the current one unless it is equal to it. The bundle it replaces is dropped
+/// with the last reader's `Arc`.
+fn replace_bundle(slot: &RwLock<Arc<Templates>>, bundle: Templates) {
+    let mut slot = slot.write().unwrap_or_else(|p| p.into_inner());
+    if **slot != bundle {
+        *slot = Arc::new(bundle);
+    }
 }
 
 /// `template_last_updated_at` of a template entry.
@@ -81,10 +91,7 @@ fn updated_at(entry: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
 
 /// The bundle with each template replaced by the built-in one when that is newer. A template only
 /// one side has is left as the bundle has it (upstream may have removed or renamed it).
-fn with_newer_builtin(
-    mut bundle: BTreeMap<String, Value>,
-    builtin: &BTreeMap<String, Value>,
-) -> BTreeMap<String, Value> {
+fn with_newer_builtin(mut bundle: Templates, builtin: &Templates) -> Templates {
     for (key, ours) in builtin {
         if let Some(theirs) = bundle.get_mut(key)
             && let (Some(ours_at), Some(theirs_at)) = (updated_at(ours), updated_at(theirs))
@@ -97,7 +104,7 @@ fn with_newer_builtin(
 }
 
 /// `get_service_templates()`: sorted by key (`sortKeys()`).
-pub fn get_service_templates() -> &'static BTreeMap<String, Value> {
+pub fn get_service_templates() -> Arc<Templates> {
     current()
 }
 
@@ -114,8 +121,11 @@ pub fn resolve_service_template_key(kind: &str) -> String {
     kind.to_owned()
 }
 
-fn field<'a>(kind: &str, name: &str) -> Option<&'a str> {
-    current().get(kind)?.get(name)?.as_str()
+/// The decoded text of a base64 field of a template; none when the field is missing or empty.
+fn decoded_field(kind: &str, name: &str) -> Option<String> {
+    let templates = current();
+    let encoded = templates.get(kind)?.get(name)?.as_str()?;
+    (!encoded.is_empty()).then(|| decode(encoded))
 }
 
 fn decode(encoded: &str) -> String {
@@ -127,16 +137,15 @@ fn decode(encoded: &str) -> String {
 
 /// `base64_decode(data_get($services, "$type.compose"))`.
 pub fn template_compose(kind: &str) -> Option<String> {
-    field(kind, "compose").filter(|c| !c.is_empty()).map(decode)
+    decoded_field(kind, "compose")
 }
 
 /// `str(base64_decode(data_get($services, "$type.envs")))->split('/\r\n|\r|\n/')->filter(...)`.
 pub fn template_envs(kind: &str) -> Vec<String> {
-    let Some(envs) = field(kind, "envs").filter(|e| !e.is_empty()) else {
+    let Some(envs) = decoded_field(kind, "envs") else {
         return Vec::new();
     };
-    decode(envs)
-        .replace("\r\n", "\n")
+    envs.replace("\r\n", "\n")
         .replace('\r', "\n")
         .split('\n')
         .filter(|v| !v.is_empty() && *v != "0")
@@ -148,7 +157,8 @@ pub fn template_envs(kind: &str) -> Vec<String> {
 pub fn required_port(service_type: Option<&str>) -> Option<i64> {
     let kind = service_type.filter(|t| !t.trim().is_empty())?;
     let kind = resolve_service_template_key(kind);
-    let port = current().get(&kind)?.get("port")?;
+    let templates = current();
+    let port = templates.get(&kind)?.get("port")?;
     match port {
         Value::Number(n) => n.as_i64().filter(|p| *p != 0),
         Value::String(s) => {
@@ -215,6 +225,26 @@ mod tests {
             with_newer_builtin(downloaded, &builtin)["a"]["compose"],
             "theirs"
         );
+    }
+
+    #[test]
+    fn a_replaced_bundle_is_freed_once_its_last_reader_is_done() {
+        let first: Templates = [("a".to_owned(), entry("1", "2026-01-01T00:00:00+00:00"))].into();
+        let slot = RwLock::new(Arc::new(first.clone()));
+        let reader = Arc::clone(&slot.read().unwrap());
+        let watch = Arc::downgrade(&reader);
+
+        // An equal bundle keeps the current one.
+        replace_bundle(&slot, first);
+        assert!(Arc::ptr_eq(&slot.read().unwrap(), &reader));
+
+        let second: Templates = [("a".to_owned(), entry("2", "2026-02-01T00:00:00+00:00"))].into();
+        replace_bundle(&slot, second);
+        assert_eq!(slot.read().unwrap()["a"]["compose"], "2");
+        // A reader still holding the old bundle keeps it alive, and nothing else does.
+        assert_eq!(reader["a"]["compose"], "1");
+        drop(reader);
+        assert!(watch.upgrade().is_none());
     }
 
     #[test]
