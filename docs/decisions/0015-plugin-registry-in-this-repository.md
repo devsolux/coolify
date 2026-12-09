@@ -1,6 +1,6 @@
 # ADR 0015: The plugin registry lives in this repository
 
-Status: accepted (2026-12-02)
+Status: accepted (2026-12-02), amended (2026-12-09)
 
 ## Context
 
@@ -45,9 +45,9 @@ permissions. The first-party plugins are already built from this repository (`pl
    come from `https://github.com/devsolux/coolify` (`review::FIRST_PARTY_SOURCE`). Every other
    publisher must own its source repository, as ADR 0010 says. A GitHub account named `coolify-rs`
    therefore publishes nothing as first party.
-4. **Keys.** The production key `coolify-rs-registry-2026` stays compiled in (`signing::PRODUCTION_KEYS`).
+4. **Keys.** The production key `coolify-rs-registry-2026-12` stays compiled in (`signing::PRODUCTION_KEYS`).
    Its secret half is the `REGISTRY_SIGNING_KEY` secret of this repository's `registry-signing`
-   environment.
+   environment. Its first key, `coolify-rs-registry-2026`, was replaced in 1.0.1 (see the amendment).
 
 ## Consequences
 
@@ -61,3 +61,16 @@ permissions. The first-party plugins are already built from this repository (`pl
   a maintainer runs `make registry-review`. The workflow repeats every check before it signs.
 - The registry is empty until the first versions are built, published and recorded with their real
   `sha256`. Until then the catalogue lists nothing.
+
+## Amendment (2026-12-09): the first key was replaced
+
+The secret half of `coolify-rs-registry-2026`, the key 1.0.0 trusts, was lost before it was stored in the
+`registry-signing` environment, so no index was ever signed with it, and the first `make registry-publish` stopped
+at its signing step. A coolify-rs trusts only its compiled-in keys, so the only way out was a release: 1.0.1 trusts
+`coolify-rs-registry-2026-12` (valid until 2028-12-31) instead. The old key is removed rather than kept beside it:
+nobody can sign with it now, and whoever finds its secret half later must not be able to either. An instance on 1.0.0
+cannot verify any index; it needs 1.0.1.
+
+The secret half of a registry key exists in two places: the `REGISTRY_SIGNING_KEY` secret, which GitHub never
+shows again, and an offline copy kept by the maintainer. A key is rotated as before: ship the successor in a
+release well before the current key's `not_after`, then switch the secret.

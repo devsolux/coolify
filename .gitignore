@@ -13,3 +13,6 @@ __pycache__/
 /compat/ui/node_modules
 /compat/ui/shots/
 .DS_Store
+# The plugin registry signing keys (coolify-rs plugin keygen). The secret half never leaves this machine except as
+# the REGISTRY_SIGNING_KEY secret of the registry-signing environment on GitHub (ADR 0015).
+/.registry/

@@ -25,10 +25,13 @@ pub struct TrustedKey {
 /// The secret halves live only in the `registry-signing` environment of the `devsolux/coolify` repository, as the
 /// `REGISTRY_SIGNING_KEY` secret that `.github/workflows/registry.yml` signs with. Ship the next key here
 /// well before the current one's `not_after`, then switch the secret.
+///
+/// `coolify-rs-registry-2026`, the key of 1.0.0, is no longer trusted: its secret half was lost before it signed
+/// an index (ADR 0015, section 4).
 const PRODUCTION_KEYS: &[(&str, &str, &str)] = &[(
-    "coolify-rs-registry-2026",
-    "73f90f47b8560ecd8b6bf16e73853c0426c49832967cc2858bc3231adb1c4546",
-    "2028-11-30",
+    "coolify-rs-registry-2026-12",
+    "2aebec534d52ffd3758dbefbe73c24c6dd580afa8a20d91f1e35dabad9fb3eec",
+    "2028-12-31",
 )];
 
 /// FOR TESTS AND LOCAL DEVELOPMENT ONLY. Its secret half is committed to this repository
@@ -347,5 +350,14 @@ mod tests {
         // An invalid entry would be dropped with only a log line, and no index would verify.
         assert!(!PRODUCTION_KEYS.is_empty());
         assert_eq!(production_keys().len(), PRODUCTION_KEYS.len());
+    }
+
+    #[test]
+    fn the_lost_key_of_1_0_0_is_not_trusted() {
+        // The secret half of coolify-rs-registry-2026 was lost; whoever finds it must not be able to sign an index.
+        let lost = "73f90f47b8560ecd8b6bf16e73853c0426c49832967cc2858bc3231adb1c4546";
+        assert!(production_keys().iter().all(|k| {
+            k.id != "coolify-rs-registry-2026" && hex::encode(k.key.as_bytes()) != lost
+        }));
     }
 }

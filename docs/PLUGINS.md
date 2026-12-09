@@ -624,7 +624,7 @@ plugin that is not installed.
 {
   "index": {
     "url": "https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist",
-    "key_id": "coolify-rs-registry-2026",
+    "key_id": "coolify-rs-registry-2026-12",
     "generated_at": "2026-11-06T12:00:00Z",
     "fetched_at": "2026-11-06T12:01:00Z"
   },
@@ -673,7 +673,7 @@ These fields need explaining:
 ```json
 {
   "url": "https://raw.githubusercontent.com/devsolux/coolify/main/registry/dist",
-  "key_id": "coolify-rs-registry-2026",
+  "key_id": "coolify-rs-registry-2026-12",
   "generated_at": "2026-11-06T12:00:00Z",
   "fetched_at": "2026-11-06T12:01:00Z",
   "plugins": 12,
