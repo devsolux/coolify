@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Release 1.0.0" src="https://img.shields.io/badge/release-1.0.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Release 1.0.1" src="https://img.shields.io/badge/release-1.0.1-blue"></a>
   <a href="docs/MIGRATING.md"><img alt="Takes over Coolify 4.7.9 and 4.7.10" src="https://img.shields.io/badge/takes%20over-Coolify%204.7.9%20%7C%204.7.10-8c52ff"></a>
   <a href="rust-toolchain.toml"><img alt="Rust 1.100 or newer" src="https://img.shields.io/badge/rust-1.100%2B-orange"></a>
   <a href="docs/INSTALL.md"><img alt="Image for amd64 and arm64" src="https://img.shields.io/badge/image-amd64%20%7C%20arm64-2496ed"></a>

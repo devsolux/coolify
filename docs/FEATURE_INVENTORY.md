@@ -155,7 +155,7 @@ No upstream counterpart: ADR 0016, [DATABASE_HOSTS.md](DATABASE_HOSTS.md). Behin
 
 | Part | Status | Evidence |
 |---|---|---|
-| Protocol `coolify-dbhost@1.0.0`, fixed `rpc` script with a base64 heredoc | implemented | `crates/coolify-dbhost` tests |
+| Protocol `coolify-dbhost@<release>` (`@1.0.1`), fixed `rpc` script with a base64 heredoc | implemented | `crates/coolify-dbhost` tests |
 | Agent: `agent_info`, preflight (the platform checks), jobs under `systemd-run`, log, `job_follow`, `job_status`, `job_list` | implemented; built for x86_64 and aarch64 Linux (musl) by `scripts/dbhost-agent.sh`; jobs under `systemd-run` and `job_status` run in the agent lab | `apps/coolify-dbhost` tests |
 | Install and update of the agent with the SHA-256 checked on the server | implemented | `preflight_installs_the_agent_and_copies_the_hosts_log`, `a_damaged_upload_replaces_nothing` |
 | Task records, following, resume after a restart | implemented | `crates/coolify-dbhost-control/tests/tasks.rs` |

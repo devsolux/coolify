@@ -9,8 +9,8 @@ You can go back to Coolify the same way (see [Going back to Coolify](#going-back
 
 ## Which Coolify versions can move
 
-A coolify-rs release names the Coolify releases it takes over in its release notes: **coolify-rs `1.0.0` takes over
-Coolify `4.7.9` and `4.7.10`**, which have the same database schema.
+A coolify-rs release names the Coolify releases it takes over in its release notes: **coolify-rs `1.0.0` and `1.0.1` take
+over Coolify `4.7.9` and `4.7.10`**, which have the same database schema.
 
 | Your Coolify | What to do |
 |---|---|
@@ -53,7 +53,7 @@ refuses writes and says why in the dashboard and the log, instead of risking you
 
    ```bash
    docker run --rm --network coolify --env-file /data/coolify/source/.env -e DB_HOST=coolify-db \
-     ghcr.io/devsolux/coolify-rs:1.0.0 check-schema
+     ghcr.io/devsolux/coolify-rs:1.0.1 check-schema
    ```
 
    `"read_only_reason": null` means it can. Anything else says why not, and so does an error such as `upgrade Coolify
@@ -86,7 +86,7 @@ The switch takes a minute or two. Everyone is signed out.
 
 ## Check it
 
-1. Open the dashboard at the same address and sign in with your Coolify account. Settings shows version `1.0.0`.
+1. Open the dashboard at the same address and sign in with your Coolify account. Settings shows version `1.0.1`.
 2. `docker exec coolify coolify-rs check-schema` shows `"read_only_reason": null`. If not, or if the container does not
    stay up, the reason is there or in `docker logs coolify` (usually a Coolify version other than 4.7.9 or 4.7.10);
    [go back to Coolify](#going-back-to-coolify) and see the version table above.

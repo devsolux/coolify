@@ -11,6 +11,16 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-09
+
+Takes over Coolify 4.7.9 and 4.7.10, like 1.0.0, and behaves like Coolify 4.7.10. [Release notes](docs/releases/v1.0.1.md).
+
+### Security
+
+- The plugin registry trusts a new signing key, `coolify-rs-registry-2026-12`, instead of `coolify-rs-registry-2026`.
+  The secret half of the old key was lost before it signed an index, so 1.0.0 cannot verify any registry index, and
+  whoever finds that secret half later cannot sign one for 1.0.1 ([ADR 0015](docs/decisions/0015-plugin-registry-in-this-repository.md)).
+
 ## [1.0.0] - 2026-12-09
 
 The first release. It takes over Coolify 4.7.9 and 4.7.10, which share one database schema, and behaves like Coolify
