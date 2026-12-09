@@ -6,15 +6,15 @@ Verify these claims against the repository before relying on them.
 
 | | |
 |---|---|
-| Version | `1.0.0` (`Cargo.toml`, `[workspace.package]`) |
+| Version | `1.0.0` (`Cargo.toml`, `[workspace.package]`), released on 2026-12-09: tag `v1.0.0` on commit `2100099`, the [GitHub release](https://github.com/devsolux/coolify/releases/tag/v1.0.0) (the latest), notes in [releases/v1.0.0.md](releases/v1.0.0.md) and [CHANGELOG.md](../CHANGELOG.md) |
 | Implements | Coolify 4.7.10, tag `v4.7.10` @ `f55221789d0f39a1157de2e4728b5538cb916d33` (`coolify_domain::version::COOLIFY_VERSION`) |
 | Takes over | the databases of Coolify 4.7.9 (`v4.7.9` @ `fb4bf6a3671e423e02e93591cd339b80f008d4f3`) and 4.7.10, whose schema and migrations are the same (`TAKES_OVER`) |
 | Schema baseline | `compat/baseline/upstream-4.7.9-*.sql`; `bootstrap::MIGRATIONS` is empty. A database from a Coolify older than 4.7.9 is refused at startup and left unchanged |
 | Upstream analysed up to | `f55221789…`, v4.7.10 (`migration/state.json`: `last_analyzed`; run `run-fb4bf6a36-f55221789`) |
 | Upstream integrated up to | `fb4bf6a3…`, v4.7.9 (`last_integrated`); `coolify-port mark-integrated --run-id run-fb4bf6a36-f55221789` records the 4.7.10 port once it is merged |
 | Toolchain | Rust 1.100.1, MSRV 1.100 (`rust-toolchain.toml`); Node.js 24 or newer for the web UI (`.nvmrc`, `engines`) |
-| Image | `ghcr.io/devsolux/coolify-rs:<version>`, amd64 and arm64, built from `Dockerfile` (Debian 12, uid 9999, `tini`, `cloudflared` 2026.11.2); not yet published |
-| Repository | `github.com/devsolux/coolify`: private, no release yet, `registry/dist` not yet published. The install command, `upgrade.sh`, the image and the plugin registry's default address answer 404 to anyone signed out until the repository and the `coolify-rs` package are public and a release exists. Until then, [install from a local build](INSTALL.md#install-from-a-local-build) |
+| Image | `ghcr.io/devsolux/coolify-rs:<version>`, amd64 and arm64, built from `Dockerfile` (Debian 12, uid 9999, `tini`, `cloudflared` 2026.11.2). `1.0.0` and `latest` were published by the release workflow on 2026-12-09 (run `48336760261`), index digest `sha256:cc34dbbb282cf076598f608993d89e2e2782a9e8ef95a499c2b585bc64828570`. The workflow's image checks passed on both platforms: architecture, version, uid 9999, `tini` as process 1, no setuid or setgid programs, the agents' `SHA256SUMS`, `cloudflared`. The package is private, like the repository |
+| Repository | `github.com/devsolux/coolify`: private. Release `v1.0.0` holds the installer files and their `SHA256SUMS`; `registry/dist` is not yet published. The install command, `upgrade.sh` and the image answer 404 to anyone signed out until the repository and the `coolify-rs` package are public; the plugin registry's default address also needs `registry/dist` published (`make registry-publish`). Until then, [install from a local build](INSTALL.md#install-from-a-local-build) |
 
 ## Where things are documented
 
