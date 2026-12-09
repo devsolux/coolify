@@ -1,0 +1,689 @@
+{
+    "name": "openwa-with-postgresql-and-redis",
+    "compose": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      - SERVICE_URL_OPENWA_2785\n      - NODE_ENV=production\n      - HOME=/tmp\n      - XDG_CONFIG_HOME=/tmp/.config\n      - XDG_CACHE_HOME=/tmp/.cache\n      - PORT=2785\n      - 'LOG_LEVEL=${LOG_LEVEL:-info}'\n      - 'BASE_URL=${SERVICE_URL_OPENWA}'\n      - 'DASHBOARD_URL=${SERVICE_URL_OPENWA}'\n      - 'API_MASTER_KEY=${SERVICE_PASSWORD_OPENWA}'\n      - DATABASE_TYPE=postgres\n      - DATABASE_HOST=postgresql\n      - DATABASE_PORT=5432\n      - DATABASE_USERNAME=$SERVICE_USER_POSTGRES\n      - DATABASE_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'DATABASE_NAME=${POSTGRES_DB:-openwa}'\n      - DATABASE_SYNCHRONIZE=false\n      - POSTGRES_SCHEMA=public\n      - 'ENGINE_TYPE=${ENGINE_TYPE:-whatsapp-web.js}'\n      - SESSION_DATA_PATH=./data/sessions\n      - PUPPETEER_HEADLESS=true\n      - 'PUPPETEER_ARGS=--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      - PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome\n      - STORAGE_TYPE=local\n      - STORAGE_LOCAL_PATH=./data/media\n      - REDIS_ENABLED=true\n      - REDIS_HOST=openwa-redis\n      - REDIS_PORT=6379\n      - QUEUE_ENABLED=true\n      - CACHE_ENABLED=true\n      - 'AUTO_START_SESSIONS=${AUTO_START_SESSIONS:-false}'\n    volumes:\n      - 'openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      - POSTGRES_USER=$SERVICE_USER_POSTGRES\n      - POSTGRES_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'POSTGRES_DB=${POSTGRES_DB:-openwa}'\n    volumes:\n      - 'postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\nvolumes:\n  openwa-data: null\n  postgresql-data: null\n  redis-data: null\n",
+    "context": {
+        "version": "4.7.10",
+        "team": {
+            "id": 4,
+            "name": "Acme",
+            "description": "Fixture team",
+            "personal_team": false,
+            "created_at": "2026-12-03 21:14:12",
+            "updated_at": "2026-12-03 21:14:12",
+            "show_boarding": false,
+            "custom_server_limit": null,
+            "is_mcp_server_enabled": true,
+            "is_build_server_fallback_enabled": true,
+            "avatar_path": null,
+            "avatar_storage_type": null,
+            "avatar_s3_storage_id": null,
+            "is_two_factor_required": false,
+            "scan_images_on_new_servers": false
+        },
+        "project": {
+            "id": 8,
+            "uuid": "zwugeamooqqnn6tdiykxkb62",
+            "name": "Service Parser Diff",
+            "description": null,
+            "team_id": 4,
+            "created_at": "2026-12-09 11:27:43",
+            "updated_at": "2026-12-09 11:27:43",
+            "icon_path": null,
+            "icon_storage_type": null,
+            "icon_s3_storage_id": null,
+            "canvas_position": null
+        },
+        "environment": {
+            "id": 8,
+            "name": "production",
+            "project_id": 8,
+            "created_at": "2026-12-09 11:27:43",
+            "updated_at": "2026-12-09 11:27:43",
+            "description": null,
+            "uuid": "eziemojqncalqpd8lqfhubur",
+            "canvas_positions": null
+        },
+        "server": {
+            "id": 21,
+            "uuid": "forphxqhvwwipnx1enmed1t7",
+            "name": "edge-1",
+            "description": "Edge box",
+            "ip": "203.0.113.50",
+            "port": 22,
+            "user": "root",
+            "team_id": 4,
+            "private_key_id": 22,
+            "proxy": "{\"redirect_enabled\":true,\"type\":\"TRAEFIK\",\"status\":\"exited\"}",
+            "created_at": "2026-10-27 06:51:20",
+            "updated_at": "2026-10-30 19:32:24",
+            "unreachable_count": 225,
+            "high_disk_usage_notification_sent": false,
+            "log_drain_notification_sent": false,
+            "swarm_cluster": null,
+            "validation_logs": "Server is not reachable. Please validate your configuration and connection.<br>Check this <a target=\"_blank\" class=\"text-black underline dark:text-white\" href=\"https://coolify.io/docs/knowledge-base/server/openssh\" rel=\"noreferrer noopener\">documentation</a> for further help. <br><br><div class=\"text-error\">Error: ssh: connect to host 203.0.113.50 port 22: Operation timed out</div>",
+            "sentinel_updated_at": "2026-10-26 20:08:45",
+            "deleted_at": null,
+            "ip_previous": null,
+            "hetzner_server_id": null,
+            "cloud_provider_token_id": null,
+            "hetzner_server_status": null,
+            "is_validating": false,
+            "detected_traefik_version": null,
+            "traefik_outdated_info": null,
+            "server_metadata": null,
+            "vultr_instance_id": null,
+            "vultr_instance_status": null,
+            "digitalocean_droplet_id": null,
+            "digitalocean_droplet_status": null,
+            "hostinger_virtual_machine_id": null,
+            "hostinger_virtual_machine_status": null,
+            "sentinel_waiting_since": null,
+            "proxy_error_page": null,
+            "canvas_position": null
+        },
+        "server_settings": {
+            "id": 22,
+            "is_swarm_manager": false,
+            "is_jump_server": false,
+            "is_build_server": false,
+            "is_reachable": false,
+            "is_usable": false,
+            "server_id": 21,
+            "created_at": "2026-10-27 06:51:20",
+            "updated_at": "2026-10-27 06:51:20",
+            "wildcard_domain": null,
+            "is_cloudflare_tunnel": false,
+            "is_logdrain_newrelic_enabled": false,
+            "logdrain_newrelic_license_key": null,
+            "logdrain_newrelic_base_uri": null,
+            "is_logdrain_axiom_enabled": false,
+            "logdrain_axiom_dataset_name": null,
+            "logdrain_axiom_api_key": null,
+            "is_swarm_worker": false,
+            "is_logdrain_custom_enabled": false,
+            "logdrain_custom_config": null,
+            "logdrain_custom_config_parser": null,
+            "concurrent_builds": 2,
+            "dynamic_timeout": 3600,
+            "force_disabled": false,
+            "is_metrics_enabled": false,
+            "generate_exact_labels": false,
+            "force_docker_cleanup": true,
+            "docker_cleanup_frequency": "0 0 * * *",
+            "docker_cleanup_threshold": 80,
+            "server_timezone": "UTC",
+            "delete_unused_volumes": false,
+            "delete_unused_networks": false,
+            "is_sentinel_enabled": true,
+            "sentinel_token": null,
+            "sentinel_metrics_refresh_rate_seconds": 10,
+            "sentinel_metrics_history_days": 7,
+            "sentinel_push_interval_seconds": 60,
+            "sentinel_custom_url": "http://205.164.151.47:8000",
+            "server_disk_usage_notification_threshold": 80,
+            "is_sentinel_debug_enabled": false,
+            "server_disk_usage_check_frequency": "0 23 * * *",
+            "is_terminal_enabled": true,
+            "deployment_queue_limit": 25,
+            "disable_application_image_retention": false,
+            "connection_timeout": 10,
+            "is_traffic_analytics_enabled": false,
+            "geoip_maxmind_license_key": null,
+            "traffic_topn": 50,
+            "traffic_sample_threshold": 0,
+            "traffic_retention_1h_days": 30,
+            "traffic_retention_1d_days": 395,
+            "is_geoip_enabled": true,
+            "geoip_refresh_days": 30,
+            "docker_version": null,
+            "docker_version_checked_at": null,
+            "compose_version": null,
+            "compose_version_checked_at": null,
+            "backup_compression_cpu_percentage": 25,
+            "server_role": "both",
+            "is_logdrain_cloudwatch_enabled": false,
+            "logdrain_cloudwatch_region": null,
+            "logdrain_cloudwatch_group": null,
+            "logdrain_cloudwatch_stream_prefix": null,
+            "server_disk_usage_notification_interval_hours": 24,
+            "traffic_ip_mode": "full",
+            "cloudflare_tunnel_id": null,
+            "cloudflare_tunnel_account_id": null,
+            "cloudflare_tunnel_integration_token_id": null,
+            "traefik_certificate_resolver": "letsencrypt",
+            "patch_check_frequency": null,
+            "patch_check_result": null,
+            "patch_check_error": null,
+            "patch_checked_at": null,
+            "is_auto_security_updates_enabled": false,
+            "auto_security_updates_time": "03:00",
+            "logdrain_axiom_domain": "us-east-1.aws.edge.axiom.co",
+            "is_image_scan_enabled": false,
+            "image_candidate_scans_today": 0,
+            "image_candidate_scans_date": null,
+            "ssh_host_key": null,
+            "ssh_host_key_source": null,
+            "ssh_host_key_trusted_at": null,
+            "ssh_host_key_pending": null,
+            "is_ssh_host_key_check_disabled": false,
+            "is_ssh_host_key_check_enforced": false,
+            "image_scan_memory_mb": 1024,
+            "image_scan_syft_timeout": 600,
+            "image_scan_grype_timeout": 600,
+            "image_scan_cpus": "1.00",
+            "public_ipv4": null,
+            "public_ipv6": null
+        },
+        "standalone_docker": {
+            "id": 21,
+            "name": "coolify",
+            "uuid": "q82uksnxswe56tw7oaumla53",
+            "network": "coolify",
+            "server_id": 21,
+            "created_at": "2026-10-27 06:51:20",
+            "updated_at": "2026-10-27 06:51:20"
+        },
+        "service": {
+            "id": 5,
+            "uuid": "serviceparserdiff0000001",
+            "name": "service-parser-diff",
+            "environment_id": 8,
+            "created_at": "2026-12-09 11:27:43",
+            "updated_at": "2026-12-09 11:27:43",
+            "server_id": 21,
+            "description": null,
+            "docker_compose_raw": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      - SERVICE_URL_OPENWA_2785\n      - NODE_ENV=production\n      - HOME=/tmp\n      - XDG_CONFIG_HOME=/tmp/.config\n      - XDG_CACHE_HOME=/tmp/.cache\n      - PORT=2785\n      - 'LOG_LEVEL=${LOG_LEVEL:-info}'\n      - 'BASE_URL=${SERVICE_URL_OPENWA}'\n      - 'DASHBOARD_URL=${SERVICE_URL_OPENWA}'\n      - 'API_MASTER_KEY=${SERVICE_PASSWORD_OPENWA}'\n      - DATABASE_TYPE=postgres\n      - DATABASE_HOST=postgresql\n      - DATABASE_PORT=5432\n      - DATABASE_USERNAME=$SERVICE_USER_POSTGRES\n      - DATABASE_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'DATABASE_NAME=${POSTGRES_DB:-openwa}'\n      - DATABASE_SYNCHRONIZE=false\n      - POSTGRES_SCHEMA=public\n      - 'ENGINE_TYPE=${ENGINE_TYPE:-whatsapp-web.js}'\n      - SESSION_DATA_PATH=./data/sessions\n      - PUPPETEER_HEADLESS=true\n      - 'PUPPETEER_ARGS=--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      - PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome\n      - STORAGE_TYPE=local\n      - STORAGE_LOCAL_PATH=./data/media\n      - REDIS_ENABLED=true\n      - REDIS_HOST=openwa-redis\n      - REDIS_PORT=6379\n      - QUEUE_ENABLED=true\n      - CACHE_ENABLED=true\n      - 'AUTO_START_SESSIONS=${AUTO_START_SESSIONS:-false}'\n    volumes:\n      - 'openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      - POSTGRES_USER=$SERVICE_USER_POSTGRES\n      - POSTGRES_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'POSTGRES_DB=${POSTGRES_DB:-openwa}'\n    volumes:\n      - 'postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\nvolumes:\n  openwa-data: null\n  postgresql-data: null\n  redis-data: null\n",
+            "docker_compose": null,
+            "destination_type": "App\\Models\\StandaloneDocker",
+            "destination_id": 21,
+            "deleted_at": null,
+            "connect_to_docker_network": false,
+            "config_hash": null,
+            "service_type": "openwa-with-postgresql-and-redis",
+            "is_container_label_escape_enabled": true,
+            "compose_parsing_version": "5",
+            "redact_all_env_values_in_logs": true,
+            "is_maintenance_enabled": false,
+            "maintenance_page": null,
+            "include_coolify_default_variables": true
+        }
+    },
+    "steps": [
+        {
+            "action": "parse",
+            "result": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      SERVICE_URL_OPENWA_2785: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785'\n      NODE_ENV: production\n      HOME: /tmp\n      XDG_CONFIG_HOME: /tmp/.config\n      XDG_CACHE_HOME: /tmp/.cache\n      PORT: '2785'\n      LOG_LEVEL: '${LOG_LEVEL:-info}'\n      BASE_URL: '${SERVICE_URL_OPENWA}'\n      DASHBOARD_URL: '${SERVICE_URL_OPENWA}'\n      API_MASTER_KEY: '${SERVICE_PASSWORD_OPENWA}'\n      DATABASE_TYPE: postgres\n      DATABASE_HOST: postgresql\n      DATABASE_PORT: '5432'\n      DATABASE_USERNAME: $SERVICE_USER_POSTGRES\n      DATABASE_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      DATABASE_NAME: '${POSTGRES_DB:-openwa}'\n      DATABASE_SYNCHRONIZE: 'false'\n      POSTGRES_SCHEMA: public\n      ENGINE_TYPE: '${ENGINE_TYPE:-whatsapp-web.js}'\n      SESSION_DATA_PATH: ./data/sessions\n      PUPPETEER_HEADLESS: 'true'\n      PUPPETEER_ARGS: '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/puppeteer-chrome\n      STORAGE_TYPE: local\n      STORAGE_LOCAL_PATH: ./data/media\n      REDIS_ENABLED: 'true'\n      REDIS_HOST: openwa-redis\n      REDIS_PORT: '6379'\n      QUEUE_ENABLED: 'true'\n      CACHE_ENABLED: 'true'\n      AUTO_START_SESSIONS: '${AUTO_START_SESSIONS:-false}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-serviceparserdiff0000001\n      COOLIFY_FQDN: openwa-serviceparserdiff0000001.203.0.113.50.sslip.io\n      COOLIFY_URL: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n    container_name: openwa-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=gbbiwmhcun9hmnol4snlbjew\n      - coolify.service.subType=application\n      - coolify.service.subName=openwa\n      - traefik.docker.network=serviceparserdiff0000001\n      - traefik.enable=true\n      - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'\n      - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.entryPoints=http\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.middlewares=gzip-no-media\n      - 'traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.rule=Host(`openwa-serviceparserdiff0000001.203.0.113.50.sslip.io`) && PathPrefix(`/`)'\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.service=http-0-serviceparserdiff0000001-openwa-2bca\n      - traefik.http.services.http-0-serviceparserdiff0000001-openwa-2bca.loadbalancer.server.port=2785\n      - 'caddy_0.encode=zstd gzip'\n      - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h\n      - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 2785}}'\n      - 'caddy_0.handle_path=/*'\n      - caddy_0.header=-Server\n      - 'caddy_0.try_files={path} /index.html /index.php'\n      - 'caddy_0=http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      - caddy_ingress_network=serviceparserdiff0000001\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      POSTGRES_USER: $SERVICE_USER_POSTGRES\n      POSTGRES_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      POSTGRES_DB: '${POSTGRES_DB:-openwa}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: postgresql-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: postgresql-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=postgresql-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=postgresql\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=dcxhpfgfi6ykhumz4l2jry2x\n      - coolify.service.subType=database\n      - coolify.service.subName=postgresql\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'serviceparserdiff0000001_redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: openwa-redis-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-redis-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa-redis\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=ftw0kqzvrb7y19qgifojksad\n      - coolify.service.subType=database\n      - coolify.service.subName=openwa-redis\n    networks:\n      serviceparserdiff0000001: null\n    environment:\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-redis-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    env_file:\n      - .env\nvolumes:\n  serviceparserdiff0000001_openwa-data:\n    name: serviceparserdiff0000001_openwa-data\n  serviceparserdiff0000001_postgresql-data:\n    name: serviceparserdiff0000001_postgresql-data\n  serviceparserdiff0000001_redis-data:\n    name: serviceparserdiff0000001_redis-data\nnetworks:\n  serviceparserdiff0000001:\n    name: serviceparserdiff0000001\n    external: true\n",
+            "warnings": [],
+            "part_uuids": {
+                "openwa": "gbbiwmhcun9hmnol4snlbjew",
+                "postgresql": "dcxhpfgfi6ykhumz4l2jry2x",
+                "openwa-redis": "ftw0kqzvrb7y19qgifojksad"
+            },
+            "docker_compose": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      SERVICE_URL_OPENWA_2785: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785'\n      NODE_ENV: production\n      HOME: /tmp\n      XDG_CONFIG_HOME: /tmp/.config\n      XDG_CACHE_HOME: /tmp/.cache\n      PORT: '2785'\n      LOG_LEVEL: '${LOG_LEVEL:-info}'\n      BASE_URL: '${SERVICE_URL_OPENWA}'\n      DASHBOARD_URL: '${SERVICE_URL_OPENWA}'\n      API_MASTER_KEY: '${SERVICE_PASSWORD_OPENWA}'\n      DATABASE_TYPE: postgres\n      DATABASE_HOST: postgresql\n      DATABASE_PORT: '5432'\n      DATABASE_USERNAME: $SERVICE_USER_POSTGRES\n      DATABASE_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      DATABASE_NAME: '${POSTGRES_DB:-openwa}'\n      DATABASE_SYNCHRONIZE: 'false'\n      POSTGRES_SCHEMA: public\n      ENGINE_TYPE: '${ENGINE_TYPE:-whatsapp-web.js}'\n      SESSION_DATA_PATH: ./data/sessions\n      PUPPETEER_HEADLESS: 'true'\n      PUPPETEER_ARGS: '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/puppeteer-chrome\n      STORAGE_TYPE: local\n      STORAGE_LOCAL_PATH: ./data/media\n      REDIS_ENABLED: 'true'\n      REDIS_HOST: openwa-redis\n      REDIS_PORT: '6379'\n      QUEUE_ENABLED: 'true'\n      CACHE_ENABLED: 'true'\n      AUTO_START_SESSIONS: '${AUTO_START_SESSIONS:-false}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-serviceparserdiff0000001\n      COOLIFY_FQDN: openwa-serviceparserdiff0000001.203.0.113.50.sslip.io\n      COOLIFY_URL: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n    container_name: openwa-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=gbbiwmhcun9hmnol4snlbjew\n      - coolify.service.subType=application\n      - coolify.service.subName=openwa\n      - traefik.docker.network=serviceparserdiff0000001\n      - traefik.enable=true\n      - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'\n      - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.entryPoints=http\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.middlewares=gzip-no-media\n      - 'traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.rule=Host(`openwa-serviceparserdiff0000001.203.0.113.50.sslip.io`) && PathPrefix(`/`)'\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.service=http-0-serviceparserdiff0000001-openwa-2bca\n      - traefik.http.services.http-0-serviceparserdiff0000001-openwa-2bca.loadbalancer.server.port=2785\n      - 'caddy_0.encode=zstd gzip'\n      - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h\n      - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 2785}}'\n      - 'caddy_0.handle_path=/*'\n      - caddy_0.header=-Server\n      - 'caddy_0.try_files={path} /index.html /index.php'\n      - 'caddy_0=http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      - caddy_ingress_network=serviceparserdiff0000001\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      POSTGRES_USER: $SERVICE_USER_POSTGRES\n      POSTGRES_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      POSTGRES_DB: '${POSTGRES_DB:-openwa}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: postgresql-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: postgresql-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=postgresql-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=postgresql\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=dcxhpfgfi6ykhumz4l2jry2x\n      - coolify.service.subType=database\n      - coolify.service.subName=postgresql\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'serviceparserdiff0000001_redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: openwa-redis-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-redis-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa-redis\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=ftw0kqzvrb7y19qgifojksad\n      - coolify.service.subType=database\n      - coolify.service.subName=openwa-redis\n    networks:\n      serviceparserdiff0000001: null\n    environment:\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-redis-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    env_file:\n      - .env\nvolumes:\n  serviceparserdiff0000001_openwa-data:\n    name: serviceparserdiff0000001_openwa-data\n  serviceparserdiff0000001_postgresql-data:\n    name: serviceparserdiff0000001_postgresql-data\n  serviceparserdiff0000001_redis-data:\n    name: serviceparserdiff0000001_redis-data\nnetworks:\n  serviceparserdiff0000001:\n    name: serviceparserdiff0000001\n    external: true\n",
+            "docker_compose_raw": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      - SERVICE_URL_OPENWA_2785\n      - NODE_ENV=production\n      - HOME=/tmp\n      - XDG_CONFIG_HOME=/tmp/.config\n      - XDG_CACHE_HOME=/tmp/.cache\n      - PORT=2785\n      - 'LOG_LEVEL=${LOG_LEVEL:-info}'\n      - 'BASE_URL=${SERVICE_URL_OPENWA}'\n      - 'DASHBOARD_URL=${SERVICE_URL_OPENWA}'\n      - 'API_MASTER_KEY=${SERVICE_PASSWORD_OPENWA}'\n      - DATABASE_TYPE=postgres\n      - DATABASE_HOST=postgresql\n      - DATABASE_PORT=5432\n      - DATABASE_USERNAME=$SERVICE_USER_POSTGRES\n      - DATABASE_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'DATABASE_NAME=${POSTGRES_DB:-openwa}'\n      - DATABASE_SYNCHRONIZE=false\n      - POSTGRES_SCHEMA=public\n      - 'ENGINE_TYPE=${ENGINE_TYPE:-whatsapp-web.js}'\n      - SESSION_DATA_PATH=./data/sessions\n      - PUPPETEER_HEADLESS=true\n      - 'PUPPETEER_ARGS=--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      - PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome\n      - STORAGE_TYPE=local\n      - STORAGE_LOCAL_PATH=./data/media\n      - REDIS_ENABLED=true\n      - REDIS_HOST=openwa-redis\n      - REDIS_PORT=6379\n      - QUEUE_ENABLED=true\n      - CACHE_ENABLED=true\n      - 'AUTO_START_SESSIONS=${AUTO_START_SESSIONS:-false}'\n    volumes:\n      - 'openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      - POSTGRES_USER=$SERVICE_USER_POSTGRES\n      - POSTGRES_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'POSTGRES_DB=${POSTGRES_DB:-openwa}'\n    volumes:\n      - 'postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\nvolumes:\n  openwa-data: null\n  postgresql-data: null\n  redis-data: null\n",
+            "applications": [
+                {
+                    "name": "openwa",
+                    "human_name": null,
+                    "description": null,
+                    "fqdn": "http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io",
+                    "ports": "",
+                    "exposes": null,
+                    "status": "exited",
+                    "exclude_from_status": false,
+                    "required_fqdn": false,
+                    "image": "ghcr.io/rmyndharis/openwa:0.30.3",
+                    "is_log_drain_enabled": false,
+                    "is_include_timestamps": false,
+                    "deleted_at": null,
+                    "is_gzip_enabled": true,
+                    "is_stripprefix_enabled": true,
+                    "is_migrated": false,
+                    "noindex_domains": null,
+                    "domain_dns_statuses": null,
+                    "redirect": "both",
+                    "is_force_https_enabled": true,
+                    "restart_count": 0,
+                    "max_restart_count": 0,
+                    "restart_limit_reached": false,
+                    "last_restart_at": null,
+                    "last_restart_type": null,
+                    "domain_port_overrides": null,
+                    "traefik_certificate_resolver": null,
+                    "is_permanent_redirect_enabled": false,
+                    "is_removed_from_compose": false,
+                    "file_volumes": [],
+                    "persistent_volumes": [
+                        {
+                            "name": "serviceparserdiff0000001_openwa-data",
+                            "mount_path": "/app/data"
+                        }
+                    ]
+                }
+            ],
+            "databases": [
+                {
+                    "name": "postgresql",
+                    "human_name": null,
+                    "description": null,
+                    "ports": "",
+                    "exposes": null,
+                    "status": "exited",
+                    "exclude_from_status": false,
+                    "image": "postgres:16-alpine",
+                    "public_port": null,
+                    "is_public": false,
+                    "is_log_drain_enabled": false,
+                    "is_include_timestamps": false,
+                    "deleted_at": null,
+                    "is_gzip_enabled": true,
+                    "is_stripprefix_enabled": true,
+                    "is_migrated": false,
+                    "custom_type": null,
+                    "public_port_timeout": 3600,
+                    "is_removed_from_compose": false,
+                    "file_volumes": [],
+                    "persistent_volumes": [
+                        {
+                            "name": "serviceparserdiff0000001_postgresql-data",
+                            "mount_path": "/var/lib/postgresql/data"
+                        }
+                    ]
+                },
+                {
+                    "name": "openwa-redis",
+                    "human_name": null,
+                    "description": null,
+                    "ports": "",
+                    "exposes": null,
+                    "status": "exited",
+                    "exclude_from_status": false,
+                    "image": "redis:7-alpine",
+                    "public_port": null,
+                    "is_public": false,
+                    "is_log_drain_enabled": false,
+                    "is_include_timestamps": false,
+                    "deleted_at": null,
+                    "is_gzip_enabled": true,
+                    "is_stripprefix_enabled": true,
+                    "is_migrated": false,
+                    "custom_type": null,
+                    "public_port_timeout": 3600,
+                    "is_removed_from_compose": false,
+                    "file_volumes": [],
+                    "persistent_volumes": [
+                        {
+                            "name": "serviceparserdiff0000001_redis-data",
+                            "mount_path": "/data"
+                        }
+                    ]
+                }
+            ],
+            "environment_variables": [
+                {
+                    "key": "SERVICE_FQDN_OPENWA",
+                    "value": "openwa-serviceparserdiff0000001.203.0.113.50.sslip.io",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_URL_OPENWA",
+                    "value": "http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_FQDN_OPENWA_2785",
+                    "value": "openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_URL_OPENWA_2785",
+                    "value": "http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_PASSWORD_OPENWA",
+                    "value": "6XfkYcj18K4qdypTO7Ygrktqk6VFoyeP",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_USER_POSTGRES",
+                    "value": "tgecsjQQ05Z77o3z",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_PASSWORD_POSTGRES",
+                    "value": "ZBLc4Zbd8uDXYA9MaLt2imTS4yO7IGo9",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "LOG_LEVEL",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "BASE_URL",
+                    "value": "${SERVICE_URL_OPENWA}",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "DASHBOARD_URL",
+                    "value": "${SERVICE_URL_OPENWA}",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "API_MASTER_KEY",
+                    "value": "${SERVICE_PASSWORD_OPENWA}",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "DATABASE_USERNAME",
+                    "value": "$SERVICE_USER_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "DATABASE_PASSWORD",
+                    "value": "$SERVICE_PASSWORD_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "POSTGRES_DB",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "ENGINE_TYPE",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "AUTO_START_SESSIONS",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "POSTGRES_USER",
+                    "value": "$SERVICE_USER_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "POSTGRES_PASSWORD",
+                    "value": "$SERVICE_PASSWORD_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                }
+            ]
+        },
+        {
+            "action": "parse",
+            "result": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      SERVICE_URL_OPENWA_2785: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785'\n      NODE_ENV: production\n      HOME: /tmp\n      XDG_CONFIG_HOME: /tmp/.config\n      XDG_CACHE_HOME: /tmp/.cache\n      PORT: '2785'\n      LOG_LEVEL: '${LOG_LEVEL:-info}'\n      BASE_URL: '${SERVICE_URL_OPENWA}'\n      DASHBOARD_URL: '${SERVICE_URL_OPENWA}'\n      API_MASTER_KEY: '${SERVICE_PASSWORD_OPENWA}'\n      DATABASE_TYPE: postgres\n      DATABASE_HOST: postgresql\n      DATABASE_PORT: '5432'\n      DATABASE_USERNAME: $SERVICE_USER_POSTGRES\n      DATABASE_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      DATABASE_NAME: '${POSTGRES_DB:-openwa}'\n      DATABASE_SYNCHRONIZE: 'false'\n      POSTGRES_SCHEMA: public\n      ENGINE_TYPE: '${ENGINE_TYPE:-whatsapp-web.js}'\n      SESSION_DATA_PATH: ./data/sessions\n      PUPPETEER_HEADLESS: 'true'\n      PUPPETEER_ARGS: '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/puppeteer-chrome\n      STORAGE_TYPE: local\n      STORAGE_LOCAL_PATH: ./data/media\n      REDIS_ENABLED: 'true'\n      REDIS_HOST: openwa-redis\n      REDIS_PORT: '6379'\n      QUEUE_ENABLED: 'true'\n      CACHE_ENABLED: 'true'\n      AUTO_START_SESSIONS: '${AUTO_START_SESSIONS:-false}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-serviceparserdiff0000001\n      COOLIFY_FQDN: openwa-serviceparserdiff0000001.203.0.113.50.sslip.io\n      COOLIFY_URL: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n    container_name: openwa-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=gbbiwmhcun9hmnol4snlbjew\n      - coolify.service.subType=application\n      - coolify.service.subName=openwa\n      - traefik.docker.network=serviceparserdiff0000001\n      - traefik.enable=true\n      - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'\n      - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.entryPoints=http\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.middlewares=gzip-no-media\n      - 'traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.rule=Host(`openwa-serviceparserdiff0000001.203.0.113.50.sslip.io`) && PathPrefix(`/`)'\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.service=http-0-serviceparserdiff0000001-openwa-2bca\n      - traefik.http.services.http-0-serviceparserdiff0000001-openwa-2bca.loadbalancer.server.port=2785\n      - 'caddy_0.encode=zstd gzip'\n      - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h\n      - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 2785}}'\n      - 'caddy_0.handle_path=/*'\n      - caddy_0.header=-Server\n      - 'caddy_0.try_files={path} /index.html /index.php'\n      - 'caddy_0=http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      - caddy_ingress_network=serviceparserdiff0000001\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      POSTGRES_USER: $SERVICE_USER_POSTGRES\n      POSTGRES_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      POSTGRES_DB: '${POSTGRES_DB:-openwa}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: postgresql-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: postgresql-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=postgresql-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=postgresql\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=dcxhpfgfi6ykhumz4l2jry2x\n      - coolify.service.subType=database\n      - coolify.service.subName=postgresql\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'serviceparserdiff0000001_redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: openwa-redis-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-redis-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa-redis\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=ftw0kqzvrb7y19qgifojksad\n      - coolify.service.subType=database\n      - coolify.service.subName=openwa-redis\n    networks:\n      serviceparserdiff0000001: null\n    environment:\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-redis-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    env_file:\n      - .env\nvolumes:\n  serviceparserdiff0000001_openwa-data:\n    name: serviceparserdiff0000001_openwa-data\n  serviceparserdiff0000001_postgresql-data:\n    name: serviceparserdiff0000001_postgresql-data\n  serviceparserdiff0000001_redis-data:\n    name: serviceparserdiff0000001_redis-data\nnetworks:\n  serviceparserdiff0000001:\n    name: serviceparserdiff0000001\n    external: true\n",
+            "warnings": [],
+            "part_uuids": {
+                "openwa": "gbbiwmhcun9hmnol4snlbjew",
+                "postgresql": "dcxhpfgfi6ykhumz4l2jry2x",
+                "openwa-redis": "ftw0kqzvrb7y19qgifojksad"
+            },
+            "docker_compose": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      SERVICE_URL_OPENWA_2785: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785'\n      NODE_ENV: production\n      HOME: /tmp\n      XDG_CONFIG_HOME: /tmp/.config\n      XDG_CACHE_HOME: /tmp/.cache\n      PORT: '2785'\n      LOG_LEVEL: '${LOG_LEVEL:-info}'\n      BASE_URL: '${SERVICE_URL_OPENWA}'\n      DASHBOARD_URL: '${SERVICE_URL_OPENWA}'\n      API_MASTER_KEY: '${SERVICE_PASSWORD_OPENWA}'\n      DATABASE_TYPE: postgres\n      DATABASE_HOST: postgresql\n      DATABASE_PORT: '5432'\n      DATABASE_USERNAME: $SERVICE_USER_POSTGRES\n      DATABASE_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      DATABASE_NAME: '${POSTGRES_DB:-openwa}'\n      DATABASE_SYNCHRONIZE: 'false'\n      POSTGRES_SCHEMA: public\n      ENGINE_TYPE: '${ENGINE_TYPE:-whatsapp-web.js}'\n      SESSION_DATA_PATH: ./data/sessions\n      PUPPETEER_HEADLESS: 'true'\n      PUPPETEER_ARGS: '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/puppeteer-chrome\n      STORAGE_TYPE: local\n      STORAGE_LOCAL_PATH: ./data/media\n      REDIS_ENABLED: 'true'\n      REDIS_HOST: openwa-redis\n      REDIS_PORT: '6379'\n      QUEUE_ENABLED: 'true'\n      CACHE_ENABLED: 'true'\n      AUTO_START_SESSIONS: '${AUTO_START_SESSIONS:-false}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-serviceparserdiff0000001\n      COOLIFY_FQDN: openwa-serviceparserdiff0000001.203.0.113.50.sslip.io\n      COOLIFY_URL: 'http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n    container_name: openwa-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=gbbiwmhcun9hmnol4snlbjew\n      - coolify.service.subType=application\n      - coolify.service.subName=openwa\n      - traefik.docker.network=serviceparserdiff0000001\n      - traefik.enable=true\n      - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'\n      - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.entryPoints=http\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.middlewares=gzip-no-media\n      - 'traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.rule=Host(`openwa-serviceparserdiff0000001.203.0.113.50.sslip.io`) && PathPrefix(`/`)'\n      - traefik.http.routers.http-0-serviceparserdiff0000001-openwa-2bca.service=http-0-serviceparserdiff0000001-openwa-2bca\n      - traefik.http.services.http-0-serviceparserdiff0000001-openwa-2bca.loadbalancer.server.port=2785\n      - 'caddy_0.encode=zstd gzip'\n      - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h\n      - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 2785}}'\n      - 'caddy_0.handle_path=/*'\n      - caddy_0.header=-Server\n      - 'caddy_0.try_files={path} /index.html /index.php'\n      - 'caddy_0=http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io'\n      - caddy_ingress_network=serviceparserdiff0000001\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      POSTGRES_USER: $SERVICE_USER_POSTGRES\n      POSTGRES_PASSWORD: $SERVICE_PASSWORD_POSTGRES\n      POSTGRES_DB: '${POSTGRES_DB:-openwa}'\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: postgresql-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    volumes:\n      - 'serviceparserdiff0000001_postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: postgresql-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=postgresql-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=postgresql\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=dcxhpfgfi6ykhumz4l2jry2x\n      - coolify.service.subType=database\n      - coolify.service.subName=postgresql\n    networks:\n      serviceparserdiff0000001: null\n    env_file:\n      - .env\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'serviceparserdiff0000001_redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\n    container_name: openwa-redis-serviceparserdiff0000001\n    labels:\n      - coolify.managed=true\n      - coolify.version=4.7.10\n      - coolify.serviceUuid=serviceparserdiff0000001\n      - coolify.type=service\n      - coolify.name=openwa-redis-serviceparserdiff0000001\n      - coolify.resourceName=service-parser-diff\n      - coolify.projectName=service-parser-diff\n      - coolify.serviceName=openwa-redis\n      - coolify.environmentName=production\n      - coolify.pullRequestId=0\n      - coolify.service.subUuid=ftw0kqzvrb7y19qgifojksad\n      - coolify.service.subType=database\n      - coolify.service.subName=openwa-redis\n    networks:\n      serviceparserdiff0000001: null\n    environment:\n      COOLIFY_RESOURCE_UUID: serviceparserdiff0000001\n      COOLIFY_CONTAINER_NAME: openwa-redis-serviceparserdiff0000001\n      COOLIFY_APP_NAME: service-parser-diff\n      COOLIFY_PROJECT_NAME: 'Service Parser Diff'\n      COOLIFY_ENVIRONMENT_NAME: production\n      COOLIFY_SERVER_IP: 203.0.113.50\n      SERVICE_NAME_OPENWA: openwa\n      SERVICE_NAME_POSTGRESQL: postgresql\n      SERVICE_NAME_OPENWA_REDIS: openwa-redis\n    env_file:\n      - .env\nvolumes:\n  serviceparserdiff0000001_openwa-data:\n    name: serviceparserdiff0000001_openwa-data\n  serviceparserdiff0000001_postgresql-data:\n    name: serviceparserdiff0000001_postgresql-data\n  serviceparserdiff0000001_redis-data:\n    name: serviceparserdiff0000001_redis-data\nnetworks:\n  serviceparserdiff0000001:\n    name: serviceparserdiff0000001\n    external: true\n",
+            "docker_compose_raw": "services:\n  openwa:\n    image: 'ghcr.io/rmyndharis/openwa:0.30.3'\n    restart: unless-stopped\n    stop_grace_period: 75s\n    security_opt:\n      - 'no-new-privileges:true'\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - KILL\n      - SETGID\n      - SETUID\n    read_only: true\n    tmpfs:\n      - /tmp\n    pids_limit: '${OPENWA_PIDS_LIMIT:-2048}'\n    mem_limit: '${OPENWA_MEM_LIMIT:-2g}'\n    environment:\n      - SERVICE_URL_OPENWA_2785\n      - NODE_ENV=production\n      - HOME=/tmp\n      - XDG_CONFIG_HOME=/tmp/.config\n      - XDG_CACHE_HOME=/tmp/.cache\n      - PORT=2785\n      - 'LOG_LEVEL=${LOG_LEVEL:-info}'\n      - 'BASE_URL=${SERVICE_URL_OPENWA}'\n      - 'DASHBOARD_URL=${SERVICE_URL_OPENWA}'\n      - 'API_MASTER_KEY=${SERVICE_PASSWORD_OPENWA}'\n      - DATABASE_TYPE=postgres\n      - DATABASE_HOST=postgresql\n      - DATABASE_PORT=5432\n      - DATABASE_USERNAME=$SERVICE_USER_POSTGRES\n      - DATABASE_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'DATABASE_NAME=${POSTGRES_DB:-openwa}'\n      - DATABASE_SYNCHRONIZE=false\n      - POSTGRES_SCHEMA=public\n      - 'ENGINE_TYPE=${ENGINE_TYPE:-whatsapp-web.js}'\n      - SESSION_DATA_PATH=./data/sessions\n      - PUPPETEER_HEADLESS=true\n      - 'PUPPETEER_ARGS=--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage'\n      - PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome\n      - STORAGE_TYPE=local\n      - STORAGE_LOCAL_PATH=./data/media\n      - REDIS_ENABLED=true\n      - REDIS_HOST=openwa-redis\n      - REDIS_PORT=6379\n      - QUEUE_ENABLED=true\n      - CACHE_ENABLED=true\n      - 'AUTO_START_SESSIONS=${AUTO_START_SESSIONS:-false}'\n    volumes:\n      - 'openwa-data:/app/data'\n    depends_on:\n      postgresql:\n        condition: service_healthy\n      openwa-redis:\n        condition: service_healthy\n    healthcheck:\n      test:\n        - CMD\n        - node\n        - '-e'\n        - \"require('http').get('http://localhost:2785/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1))\"\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 45s\n  postgresql:\n    image: 'postgres:16-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    environment:\n      - POSTGRES_USER=$SERVICE_USER_POSTGRES\n      - POSTGRES_PASSWORD=$SERVICE_PASSWORD_POSTGRES\n      - 'POSTGRES_DB=${POSTGRES_DB:-openwa}'\n    volumes:\n      - 'postgresql-data:/var/lib/postgresql/data'\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'\n      interval: 5s\n      timeout: 3s\n      retries: 5\n  openwa-redis:\n    image: 'redis:7-alpine'\n    restart: unless-stopped\n    security_opt:\n      - 'no-new-privileges:true'\n    command: 'redis-server --appendonly yes --maxmemory-policy noeviction'\n    volumes:\n      - 'redis-data:/data'\n    healthcheck:\n      test:\n        - CMD\n        - redis-cli\n        - ping\n      interval: 5s\n      timeout: 3s\n      retries: 5\nvolumes:\n  openwa-data: null\n  postgresql-data: null\n  redis-data: null\n",
+            "applications": [
+                {
+                    "name": "openwa",
+                    "human_name": null,
+                    "description": null,
+                    "fqdn": "http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io",
+                    "ports": "",
+                    "exposes": null,
+                    "status": "exited",
+                    "exclude_from_status": false,
+                    "required_fqdn": false,
+                    "image": "ghcr.io/rmyndharis/openwa:0.30.3",
+                    "is_log_drain_enabled": false,
+                    "is_include_timestamps": false,
+                    "deleted_at": null,
+                    "is_gzip_enabled": true,
+                    "is_stripprefix_enabled": true,
+                    "is_migrated": false,
+                    "noindex_domains": null,
+                    "domain_dns_statuses": null,
+                    "redirect": "both",
+                    "is_force_https_enabled": true,
+                    "restart_count": 0,
+                    "max_restart_count": 0,
+                    "restart_limit_reached": false,
+                    "last_restart_at": null,
+                    "last_restart_type": null,
+                    "domain_port_overrides": null,
+                    "traefik_certificate_resolver": null,
+                    "is_permanent_redirect_enabled": false,
+                    "is_removed_from_compose": false,
+                    "file_volumes": [],
+                    "persistent_volumes": [
+                        {
+                            "name": "serviceparserdiff0000001_openwa-data",
+                            "mount_path": "/app/data"
+                        }
+                    ]
+                }
+            ],
+            "databases": [
+                {
+                    "name": "postgresql",
+                    "human_name": null,
+                    "description": null,
+                    "ports": "",
+                    "exposes": null,
+                    "status": "exited",
+                    "exclude_from_status": false,
+                    "image": "postgres:16-alpine",
+                    "public_port": null,
+                    "is_public": false,
+                    "is_log_drain_enabled": false,
+                    "is_include_timestamps": false,
+                    "deleted_at": null,
+                    "is_gzip_enabled": true,
+                    "is_stripprefix_enabled": true,
+                    "is_migrated": false,
+                    "custom_type": null,
+                    "public_port_timeout": 3600,
+                    "is_removed_from_compose": false,
+                    "file_volumes": [],
+                    "persistent_volumes": [
+                        {
+                            "name": "serviceparserdiff0000001_postgresql-data",
+                            "mount_path": "/var/lib/postgresql/data"
+                        }
+                    ]
+                },
+                {
+                    "name": "openwa-redis",
+                    "human_name": null,
+                    "description": null,
+                    "ports": "",
+                    "exposes": null,
+                    "status": "exited",
+                    "exclude_from_status": false,
+                    "image": "redis:7-alpine",
+                    "public_port": null,
+                    "is_public": false,
+                    "is_log_drain_enabled": false,
+                    "is_include_timestamps": false,
+                    "deleted_at": null,
+                    "is_gzip_enabled": true,
+                    "is_stripprefix_enabled": true,
+                    "is_migrated": false,
+                    "custom_type": null,
+                    "public_port_timeout": 3600,
+                    "is_removed_from_compose": false,
+                    "file_volumes": [],
+                    "persistent_volumes": [
+                        {
+                            "name": "serviceparserdiff0000001_redis-data",
+                            "mount_path": "/data"
+                        }
+                    ]
+                }
+            ],
+            "environment_variables": [
+                {
+                    "key": "SERVICE_FQDN_OPENWA",
+                    "value": "openwa-serviceparserdiff0000001.203.0.113.50.sslip.io",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_URL_OPENWA",
+                    "value": "http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_FQDN_OPENWA_2785",
+                    "value": "openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_URL_OPENWA_2785",
+                    "value": "http://openwa-serviceparserdiff0000001.203.0.113.50.sslip.io:2785",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_PASSWORD_OPENWA",
+                    "value": "6XfkYcj18K4qdypTO7Ygrktqk6VFoyeP",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_USER_POSTGRES",
+                    "value": "tgecsjQQ05Z77o3z",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "SERVICE_PASSWORD_POSTGRES",
+                    "value": "ZBLc4Zbd8uDXYA9MaLt2imTS4yO7IGo9",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "LOG_LEVEL",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "BASE_URL",
+                    "value": "${SERVICE_URL_OPENWA}",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "DASHBOARD_URL",
+                    "value": "${SERVICE_URL_OPENWA}",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "API_MASTER_KEY",
+                    "value": "${SERVICE_PASSWORD_OPENWA}",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "DATABASE_USERNAME",
+                    "value": "$SERVICE_USER_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "DATABASE_PASSWORD",
+                    "value": "$SERVICE_PASSWORD_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "POSTGRES_DB",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "ENGINE_TYPE",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "AUTO_START_SESSIONS",
+                    "value": null,
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "POSTGRES_USER",
+                    "value": "$SERVICE_USER_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                },
+                {
+                    "key": "POSTGRES_PASSWORD",
+                    "value": "$SERVICE_PASSWORD_POSTGRES",
+                    "is_required": false,
+                    "is_shared": false,
+                    "comment": null
+                }
+            ]
+        }
+    ]
+}

@@ -4,7 +4,8 @@
  * Records what upstream's serviceParser() does for one case, inside a transaction that is rolled
  * back (nothing stays in the reference database), with queued jobs faked.
  *
- *   python3 record.py    (copies this directory into the reference container and runs every case)
+ *   python3 record.py [NAME...]    (copies this file into the reference container and runs every
+ *                                  case, or the named ones)
  *
  * Prints one JSON document: the rows the Rust test seeds (`context`) and the state after each step
  * (`steps`). Encrypted columns are never printed; variable values are printed decrypted (they are
@@ -26,6 +27,7 @@ use App\Models\ServiceDatabase;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\Yaml\Yaml;
 
 $case = json_decode(file_get_contents($argv[1]), true);
@@ -49,6 +51,16 @@ $scrub = function (array $r): array {
 DB::beginTransaction();
 $out = ['name' => $case['name'], 'compose' => $compose];
 try {
+    // The rows of the first recordings, where the reference instance lacks them: only the columns
+    // its schema has, and values the recordings redacted left empty.
+    $tables = ['team' => 'teams', 'server' => 'servers', 'server_settings' => 'server_settings', 'standalone_docker' => 'standalone_dockers'];
+    foreach ($tables as $key => $table) {
+        $r = $case['bootstrap'][$key] ?? null;
+        if ($r !== null && ! DB::table($table)->where('id', $r['id'])->exists()) {
+            $r = array_intersect_key($r, array_flip(Schema::getColumnListing($table)));
+            DB::table($table)->insert(array_map(fn ($v) => $v === 'redacted' ? null : $v, $r));
+        }
+    }
     $serverId = $case['server_id'] ?? 21;
     $server = Server::find($serverId);
     if (isset($case['proxy_type'])) {
