@@ -13,3 +13,10 @@ misconfigurations:
     statement: >-
       The SSH test host for the remote-execution tests. sshd has to start as root, and the image is built and run
       only on the test machine, on 127.0.0.1.
+  - id: DS-0002
+    paths:
+      - compat/dbhost/lab/ssh/Dockerfile
+    statement: >-
+      The SSH lab of database hosts (scripts/dbhost-lab-up.sh). coolify-rs logs in as root and sets the server up as
+      it would a real one, so sshd has to start as root. The image is built and run only on the test machine, with
+      its SSH port on 127.0.0.1.
