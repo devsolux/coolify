@@ -82,6 +82,21 @@ network:
 | `/data/coolify-rs/images` | `/data/coolify/images` | Avatars and project icons |
 | `/data/coolify-rs` | the `coolify-rs-data` volume | The version file, changelogs, database imports waiting to run, webhook receipts of server transfers |
 
+Each container has a memory ceiling, and Docker keeps at most five 20 MB log files of each, even where `install.sh`
+left `/etc/docker/daemon.json` alone (a server with containers running, such as one moved from Coolify):
+
+| Container | Memory limit | Reserved | Also |
+|---|---|---|---|
+| `coolify` | 2 GB | 256 MB | at most 4096 processes |
+| `coolify-db` | 2 GB | 256 MB | 256 MB of `/dev/shm`; a minute to shut down cleanly |
+| `coolify-redis` | 512 MB | | |
+
+The limits are set for a server of 4 vCPU and 8 GB, far above normal use, so they only stop a runaway container from
+taking the server and its applications down; on a server with less memory they change nothing. The reserved memory is
+the last the kernel reclaims when applications fill the server. To change a value, set the same key (`mem_limit`,
+`mem_reservation`, `pids_limit`, `shm_size`) for the service in `docker-compose.custom.yml` and recreate the container.
+Docker Compose refuses `deploy.resources.limits` beside these keys, and an upgrade then stops before it changes anything.
+
 The `coolify` container runs as uid 9999, with no Linux capabilities and `no-new-privileges`, and its image has no
 setuid program. Process 1 is `tini`, which stops coolify-rs cleanly and reaps the processes `ssh` leaves behind. It has
 no Docker socket: it manages this server over SSH, like every other server. Besides coolify-rs, the image holds `ssh`,

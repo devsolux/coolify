@@ -10,6 +10,30 @@ before a release, on the build machine and on a fresh server.
 | Image | `ghcr.io/devsolux/coolify-rs:<version>` and `:latest`, `linux/amd64` and `linux/arm64` ([`Dockerfile`](../../Dockerfile)) |
 | Compose files | [`scripts/install/docker-compose.yml`](../../scripts/install/docker-compose.yml) and [`docker-compose.prod.yml`](../../scripts/install/docker-compose.prod.yml) |
 | Server | Ubuntu LTS, 2 vCPU, 2 GB RAM, 30 GB disk at least; a throwaway VM for the checks |
+| Production reference | A Zenyx Cloud 8: 4 vCPU, 8 GB RAM, 150 GB disk, Ubuntu 24.04 LTS. The Compose limits are set for this size ([Sizing](#sizing)) |
+
+## Sizing
+
+[`docker-compose.prod.yml`](../../scripts/install/docker-compose.prod.yml) gives each container a ceiling for a server
+the size of a Zenyx Cloud 8 (the kernel reports about 7923 MiB), the same model as the
+[database host reference](../zenyx-cloud-8/README.md). coolify-rs runs on its own server, never on a database host.
+
+| Container | Memory limit | Reserved | Also |
+| --- | ---: | ---: | --- |
+| `coolify` | 2048 MiB | 256 MiB | 4096 processes |
+| `coolify-db` | 2048 MiB | 256 MiB | `shm_size` 256 MiB, `stop_grace_period` 1 minute |
+| `coolify-redis` | 512 MiB | | |
+
+- **Memory.** The benchmark ([compat/bench/RESULTS.md](../../compat/bench/RESULTS.md)) measured coolify-rs at 30 MiB
+  idle and 165 MiB at its peak under load, and PostgreSQL at 118 MiB idle. The limits are ceilings for a runaway
+  container, not budgets: together at most 4608 MiB, and the 512 MiB reserved (`memory.low`) is the last the kernel
+  reclaims. The rest of the server is for the applications and
+  the proxy; with `COOLIFY_RS_SERVICE_LIMITS=on` each service container is capped at 75% of it (ADR 0019).
+- **CPU.** No CPU limit: coolify-rs works in short bursts, and a cap would slow the dashboard rather than protect the
+  applications. Builds run in Docker on the server, outside these containers.
+- **Disk.** The three containers' logs take at most 300 MB (five 20 MB files each). The rest of the 150 GB is for the
+  applications' images and builds, `/data/coolify/backups`, and the database volume.
+- **Smaller servers.** A limit at or above the server's memory does nothing, so the same file serves the 2 GB minimum.
 
 ## 1. What the image holds
 
@@ -73,6 +97,14 @@ or with the published release.
   ```
 
   prints `tini` and `9999:9999 700`.
+- [ ] The limits and log rotation of [Sizing](#sizing) are applied:
+
+  ```bash
+  docker inspect coolify coolify-db coolify-redis --format '{{.Name}} {{.HostConfig.Memory}} {{.HostConfig.MemoryReservation}} {{.HostConfig.ShmSize}} {{.HostConfig.LogConfig.Config}}'
+  ```
+
+  prints `/coolify 2147483648 268435456 67108864`, `/coolify-db 2147483648 268435456 268435456` and
+  `/coolify-redis 536870912 0 67108864`, each followed by `map[max-file:5 max-size:20m]`.
 - [ ] Only the dashboard is published: `docker port coolify` lists `8080/tcp -> 0.0.0.0:8000` (and `[::]:8000`), and
       `docker port coolify-db` and `docker port coolify-redis` list nothing.
 - [ ] `docker exec coolify coolify-rs check-schema` shows `"read_only_reason": null`.

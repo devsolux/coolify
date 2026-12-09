@@ -6,7 +6,7 @@ release.
 | Folder | What |
 | --- | --- |
 | [`coolify-rs/`](coolify-rs/) | coolify-rs itself: the container image and the Docker Compose install, and their release checks. |
-| [`zenyx-cloud-8/`](zenyx-cloud-8/) | Zenyx Cloud 8 as a database host: 4 vCPU, 8 GB RAM, 150 GB disk, Ubuntu 24.04 LTS on KVM. The reference server. |
+| [`zenyx-cloud-8/`](zenyx-cloud-8/) | Zenyx Cloud 8 as a database host: 4 vCPU, 8 GB RAM, 150 GB disk, Ubuntu 24.04 LTS on KVM. The reference server, and the size coolify-rs's own Compose limits are set for. |
 
 ## Database host reference servers
 

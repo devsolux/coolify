@@ -1,3 +1,12 @@
+# Limits and log rotation (deploy/coolify-rs/README.md, "Sizing"). They are set for a server of 4 vCPU, 8 GB RAM and
+# 150 GB disk, such as a Zenyx Cloud 8; on a smaller one, down to the 2 GB minimum, a limit at or above its memory
+# has no effect. Each is a ceiling far above normal use (compat/bench/RESULTS.md: coolify-rs idles near 30 MiB and
+# peaked at 165 MiB under load, its database near 120 MiB), so they only stop a runaway container from taking the
+# server and its applications down. The reservations keep the
+# kernel from reclaiming these containers' memory first when applications fill the server.
+# A docker-compose.custom.yml that changes them uses these same keys: Docker Compose refuses mem_limit beside
+# deploy.resources.limits.memory. Logs are rotated here because install.sh leaves /etc/docker/daemon.json alone on a
+# server with containers running, a server moved from Coolify among them.
 services:
   # Coolify's own Compose file keeps an empty "soketi" service, so that a docker-compose.custom.yml which overrides it
   # stays a complete service and the upgrade does not fail. Zero replicas: it never starts. It names the coolify-rs
@@ -31,6 +40,15 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 2g
+    mem_reservation: 256m
+    # ssh runs one process for each command on a server.
+    pids_limit: 4096
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     healthcheck:
       test: ["CMD", "/usr/local/bin/coolify-rs", "healthcheck"]
       interval: 5s
@@ -49,6 +67,18 @@ services:
       POSTGRES_USER: "${DB_USERNAME}"
       POSTGRES_PASSWORD: "${DB_PASSWORD}"
       POSTGRES_DB: "${DB_DATABASE:-coolify}"
+    mem_limit: 2g
+    mem_reservation: 256m
+    # Docker's 64 MB /dev/shm is too small for the parallel sorts and hashes of the larger tables (deployment logs,
+    # activity): PostgreSQL fails them with "could not resize shared memory segment".
+    shm_size: 256m
+    # Time for a clean shutdown and its checkpoint, so that the next start needs no crash recovery.
+    stop_grace_period: 1m
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     healthcheck:
       test: [ "CMD", "pg_isready", "-U", "${DB_USERNAME}", "-d", "${DB_DATABASE:-coolify}" ]
       interval: 5s
@@ -60,6 +90,13 @@ services:
       REDIS_PASSWORD: "${REDIS_PASSWORD}"
     volumes:
       - coolify-redis:/data
+    # coolify-rs does not use Redis; this only caps the data Coolify left in it.
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     healthcheck:
       test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "-e", "ping" ]
       interval: 5s

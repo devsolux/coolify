@@ -25,7 +25,8 @@ use the databases.
 ## 1. Before you start
 
 - **coolify-rs runs on another server,** with `COOLIFY_RS_DATABASE_HOSTS=on`. It is never installed on the database
-  host, and the database host never runs Coolify resources or a proxy. On the coolify-rs server, add the line to
+  host, and the database host never runs Coolify resources or a proxy. A Cloud 8 of its own suits it: its Compose limits
+  are set for that size ([coolify-rs sizing](../coolify-rs/README.md#sizing)). On the coolify-rs server, add the line to
   `/data/coolify/source/.env` and recreate the container
   ([Change a setting](../../docs/INSTALL.md#change-a-setting)), then check it:
 
