@@ -63,13 +63,22 @@ make trivy-image
 ```
 
 ```bash
-docker run --rm --entrypoint sh coolify-rs:local -c 'id; cloudflared --version; find / -xdev -perm /6000 -type f | wc -l; cd /usr/share/coolify-rs/dbhost && sha256sum -c SHA256SUMS'
+docker run --rm --entrypoint sh coolify-rs:local -c 'id; cloudflared --version; cd /usr/share/coolify-rs/dbhost && sha256sum -c SHA256SUMS'
+```
+
+```bash
+docker run --rm --user 0:0 --entrypoint find coolify-rs:local / -xdev -perm /6000 -type f
 ```
 
 - [ ] `make trivy-image` reports nothing.
 - [ ] `id` prints `uid=9999(coolify-rs) gid=9999(coolify-rs) groups=9999(coolify-rs)`; `cloudflared` answers with its
-      version; the count of setuid and setgid programs is `0`; both agent builds are `OK`.
+      version; both agent builds are `OK`.
+- [ ] The search for setuid and setgid programs prints nothing. It runs as root: as uid 9999 it cannot read `/root`,
+      `/etc/ssl/private` or `/var/cache`, and would miss a program there.
 - [ ] Both architectures build: `make image PLATFORM=linux/amd64` on an arm64 machine, or the other way round.
+
+The release workflow runs these checks, except trivy, on each platform's image as pushed, together with its
+architecture, `coolify-rs --version` and `tini` as process 1, and tags no image that fails one.
 
 The build context is an allowlist ([`.dockerignore`](../../.dockerignore)). A new file the build needs goes into it and
 into the `Dockerfile` together; nothing else, and never a key or an `.env` file, reaches the builder.

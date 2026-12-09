@@ -30,7 +30,7 @@ env:
 jobs:
   review:
     name: Review and rebuild
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - name: Refuse other refs
@@ -63,7 +63,7 @@ jobs:
   publish:
     name: Sign and publish
     needs: review
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: registry-signing
     permissions:

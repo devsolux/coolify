@@ -10,6 +10,9 @@ name: release
 # Only the highest release tag on main becomes :latest and the latest GitHub release. A patch for an older series
 # leaves both where they are, and a pre-release (x.y.z-rc.1) is published as one and never becomes either. Started
 # again, the workflow tags the image again and refreshes the files, title and notes of the existing release.
+#
+# Every job runs on Ubuntu 24.04 LTS, the release the servers in deploy/ run. Its x64 and arm64 runners serve private
+# repositories too, where they have 2 vCPUs: the image builds natively on each, with no emulation.
 
 on:
   workflow_dispatch:
@@ -32,7 +35,7 @@ env:
 jobs:
   check:
     name: Check the tag
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -85,11 +88,13 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
-            runner: ubuntu-26.04
+            runner: ubuntu-24.04
           - platform: linux/arm64
-            runner: ubuntu-26.04-arm
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+    # A cold build on 2 vCPUs: the server with one codegen unit and thin LTO, and the database host agent for both
+    # architectures with full LTO. GitHub stops a job at 6 hours.
+    timeout-minutes: 300
     permissions:
       contents: read
       packages: write # push the platform's image to ghcr.io, by digest only
@@ -124,6 +129,37 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      # The build checks of deploy/coolify-rs/README.md, on the image as pushed. A failure here leaves the digest
+      # untagged: the manifest job never runs, so no version tag points at it.
+      - name: Check the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          image="$IMAGE@$DIGEST"
+          docker pull --quiet "$image"
+          fail=0
+          expect() {
+            if [ "$2" = "$3" ]; then echo "ok: $1: $2"; else echo "::error::$1: expected '$3', got '$2'"; fail=1; fi
+          }
+          expect "architecture" "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" "$PLATFORM"
+          expect "version" "$(docker run --rm "$image" --version)" "coolify-rs $VERSION"
+          expect "user" "$(docker run --rm --entrypoint id "$image")" \
+            "uid=9999(coolify-rs) gid=9999(coolify-rs) groups=9999(coolify-rs)"
+          expect "process 1" "$(docker image inspect --format '{{index .Config.Entrypoint 0}}' "$image")" "/usr/bin/tini"
+          # As root, so that no folder is left out for want of permission.
+          expect "setuid and setgid programs" \
+            "$(docker run --rm --user 0:0 --entrypoint find "$image" / -xdev -perm /6000 -type f)" ""
+          if ! docker run --rm --workdir /usr/share/coolify-rs/dbhost --entrypoint sha256sum "$image" -c SHA256SUMS; then
+            echo "::error::the database host agents do not match their SHA256SUMS"
+            fail=1
+          fi
+          if ! docker run --rm --entrypoint cloudflared "$image" --version; then
+            echo "::error::cloudflared does not run"
+            fail=1
+          fi
+          exit "$fail"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.runner }}
@@ -134,7 +170,7 @@ jobs:
   manifest:
     name: Multi-arch tags
     needs: [check, image]
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -181,7 +217,7 @@ jobs:
   release:
     name: GitHub release
     needs: [check, manifest]
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write # create or update the GitHub release and its files
