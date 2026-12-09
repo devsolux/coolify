@@ -121,7 +121,8 @@ Follow the vertical slice in `CONTRIBUTING.md`:
   `[workspace.package]`). `COOLIFY_VERSION` is the Coolify release it takes over. `/api/v1/version`
   reports `COOLIFY_VERSION`, because clients and upgrade checks compare against Coolify's numbers.
 - **A release** sets the version in `Cargo.toml`, in `frontend/package.json`, and in
-  `scripts/install/versions.json`, and adds `docs/releases/v<version>.md`. `make release-check
+  `scripts/install/versions.json`, adds `docs/releases/v<version>.md`, and moves the `[Unreleased]` entries of
+  `CHANGELOG.md` (Keep a Changelog) under `## [<version>] - <date>`. `make release-check
   VERSION=x.y.z` and the release workflow check that they agree.
 - **Schema.** The database is upstream's (ADR 0004). 1.0.0 takes over Coolify 4.7.9 and 4.7.10, which
   have the same schema (`coolify_domain::version::TAKES_OVER`). `compat/baseline/upstream-4.7.9-*.sql` is

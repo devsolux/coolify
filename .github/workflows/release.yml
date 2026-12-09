@@ -63,7 +63,8 @@ jobs:
             echo "::error::release tags go on main"
             exit 1
           fi
-          # Cargo.toml, Cargo.lock, frontend/package.json, versions.json and docs/releases/v<version>.md, as
+          # Cargo.toml, Cargo.lock, frontend/package.json, versions.json, docs/releases/v<version>.md and the
+          # CHANGELOG.md section, as
           # `make release` checked them before it tagged.
           make --no-print-directory release-check VERSION="$version"
 

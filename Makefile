@@ -483,6 +483,9 @@ release-check: require-version ## Check that the version files and release notes
 	agree "scripts/install/versions.json coolify.v4" "$$(node -p "require('./scripts/install/versions.json').coolify.v4.version")"; \
 	agree "scripts/install/versions.json coolify.nightly" "$$(node -p "require('./scripts/install/versions.json').coolify.nightly.version")"; \
 	if [ ! -s "docs/releases/v$$v.md" ]; then echo "  docs/releases/v$$v.md is missing or empty"; fail=1; fi; \
+	if ! grep -E '^## \[[^]]+\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$$' CHANGELOG.md | cut -d' ' -f2 | grep -Fx -- "[$$v]" >/dev/null; then \
+	  echo "  CHANGELOG.md has no section '## [$$v] - <yyyy-mm-dd>'"; fail=1; \
+	fi; \
 	if [ "$$fail" -ne 0 ]; then echo "error: the release files do not all say $$v (see above)"; exit 1; fi; \
 	echo "The version files and release notes all say $$v."
 

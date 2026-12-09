@@ -23,7 +23,8 @@ Verify claims in those documents against the code and tests before relying on th
   at least a minor release; one that drops support for a Coolify release is a major release.
 - To release: set the version in `Cargo.toml` (`[workspace.package]`; build once so `Cargo.lock` follows),
   `frontend/package.json` (`npm version <version> --no-git-tag-version` in `frontend/`) and `coolify.v4.version` (and
-  `nightly`) in `scripts/install/versions.json`; write `docs/releases/v<version>.md`; commit and push `main`. Then
+  `nightly`) in `scripts/install/versions.json`; write `docs/releases/v<version>.md`; move the `[Unreleased]` entries
+  of `CHANGELOG.md` under `## [<version>] - <yyyy-mm-dd>` and add its link; commit and push `main`. Then
   `make release VERSION=<version>` checks that they agree and that `make check` passes, tags `main` as `v<version>`,
   pushes the tag and starts `.github/workflows/release.yml`. That workflow checks them again, builds and pushes the
   amd64 and arm64 image to `ghcr.io/devsolux/coolify-rs`, and publishes the GitHub release with the installer files,
