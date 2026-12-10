@@ -82,9 +82,11 @@ help: ## Show the targets
 #
 # They work in the checkout this Makefile is in, wherever make runs from. They remove only the paths named
 # here, never a file git tracks. They keep .env files, the throwaway keys and logins in */secrets/, the
-# upstream mirror (.upstream) and the migration engine's runs (.migration-runs, which resume). They also
-# keep what is shared or lives in Docker: rustup's toolchains, cargo's and npm's download caches, and
-# containers, images and volumes.
+# upstream mirror (.upstream) and the migration engine's runs (.migration-runs, which resume). In Docker,
+# clean drops the test databases that failed tests left in the dev Postgres (scripts/drop-test-databases.sh),
+# and clean-all removes this repository's containers, volumes, networks and images (scripts/clean-docker.sh).
+# Both keep what is shared: rustup's toolchains, cargo's and npm's download caches, Docker's build cache, the
+# images other projects may use too, and everything of other projects.
 
 # rust-toolchain.toml's components and targets, as rustup's comma-separated lists.
 TOOLCHAIN_COMPONENTS := $(shell sed -n 's/^components *= *\[\(.*\)\]/\1/p' '$(ROOT)/rust-toolchain.toml' | tr -d '" ')
@@ -115,15 +117,16 @@ setup-packages: toolchain
 	cd '$(ROOT)/frontend' && npm ci --no-audit --no-fund
 	cd '$(ROOT)/compat/ui' && npm ci --no-audit --no-fund
 
-clean: toolchain ## Remove build output and caches: the workspaces' own Rust builds (not their dependencies), the web UI build, the agents
+clean: toolchain ## Remove build output and caches: the workspaces' own Rust builds (not their dependencies), the web UI build, the agents, the test databases
 	@$(STRICT); shopt -s nullglob; cd '$(ROOT)'; \
 	if [ -d target ]; then cargo clean --workspace --quiet; fi; \
 	if [ -d plugins/target ]; then (cd plugins && cargo clean --workspace --quiet); fi; \
 	rm -rf -- $(CLEAN_PATHS); \
 	$(CLEAN_PYCACHE); \
+	./scripts/drop-test-databases.sh || echo "note: the test databases in the dev Postgres could not be dropped" >&2; \
 	echo "Removed the build output and caches. The compiled dependencies stay in target/; make clean-all removes them too."
 
-clean-all: ## make clean and everything installed: node_modules, the Rust target folders, dev instances and test reports. Keeps .env files
+clean-all: ## make clean and everything installed: node_modules, the Rust target folders, dev instances, test reports, this repository's Docker containers, volumes and images. Keeps .env files
 	@$(STRICT); shopt -s nullglob; cd '$(ROOT)'; \
 	rm -rf -- $(CLEAN_PATHS) $(CLEAN_ALL_PATHS); \
 	$(CLEAN_PYCACHE); \
@@ -137,7 +140,9 @@ clean-all: ## make clean and everything installed: node_modules, the Rust target
 	  fi; \
 	done; \
 	if [ -d "$$instances" ]; then rmdir -- "$$instances" 2>/dev/null || true; fi; \
-	echo "Removed the build output, the installed packages, the dev instances and the test reports. make setup installs the packages again."
+	./scripts/clean-docker.sh; \
+	echo "Removed the build output, the installed packages, the dev instances and the test reports. make setup installs the packages again;"; \
+	echo "make check starts the dev Postgres, and scripts/reference-up.sh and scripts/reference-seed.sh set up the reference instance."
 
 # ---------------------------------------------------------------------------------------------
 # Checks: the gate before every push (AGENTS.md). The pre-push hook runs it too.

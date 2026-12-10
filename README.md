@@ -251,9 +251,11 @@ docker compose up -d --wait                  # development PostgreSQL on 127.0.0
 make check                                   # the gate before every push: Rust, plugins and web UI
 ```
 
-`make help` lists every target. `make clean` removes build output and caches but keeps the compiled dependencies.
-`make clean-all` also removes what `make setup` installs, the Rust target folders, dev instances and test reports. It
-keeps `.env` files and the throwaway keys in `*/secrets/`.
+`make help` lists every target. `make clean` removes build output and caches, and the test databases that failed tests
+left in the dev Postgres, but keeps the compiled dependencies. `make clean-all` also removes what `make setup` installs,
+the Rust target folders, dev instances, test reports, and this repository's Docker containers, volumes and images: the
+dev Postgres, the reference instance, the test hosts and the images built or pulled for it. It keeps `.env` files, the
+throwaway keys in `*/secrets/`, and everything other projects use in Docker.
 
 For the UI with hot reload, run coolify-rs on `127.0.0.1:18080`, then `cd frontend && npm run dev`. Vite on port
 5173 forwards `/ui` and `/api` to it.

@@ -7,16 +7,9 @@ cd "$root"
 docker compose up -d --wait postgres >/dev/null
 # Passing tests drop their databases (crates/coolify-db/src/testing.rs); a failed test leaves its own for inspection.
 # Those go here an hour later, since the dev Postgres keeps its data on a tmpfs that they would fill. A younger one may
-# belong to a test run going on at the same time. Only for this dev Postgres, and only test databases (t_ and 16 hex
-# digits); PG_VERSION is written when a database is created.
+# belong to a test run going on at the same time. Only for this dev Postgres.
 if [[ -z ${COOLIFY_RS_TEST_DATABASE_URL:-} ]]; then
-  docker compose exec -T postgres psql -U coolify_rs -d coolify_rs -qAt >/dev/null <<'SQL' ||
-SELECT format('DROP DATABASE IF EXISTS %I WITH (FORCE)', datname) FROM pg_database
-WHERE datname ~ '^t_[0-9a-f]{16}$'
-  AND (pg_stat_file('base/' || oid || '/PG_VERSION')).modification < now() - interval '1 hour'
-\gexec
-SQL
-    echo "note: the test databases of earlier runs could not be removed" >&2
+  ./scripts/drop-test-databases.sh --stale || echo "note: the test databases of earlier runs could not be removed" >&2
 fi
 export COOLIFY_RS_TEST_DATABASE_URL="${COOLIFY_RS_TEST_DATABASE_URL:-postgres://coolify_rs:coolify_rs@127.0.0.1:25432/coolify_rs}"
 cargo fmt --all --check
