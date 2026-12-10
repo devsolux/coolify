@@ -5,6 +5,7 @@
   import { branding, setTitle } from '../lib/branding.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
+  import LoadState from '../components/LoadState.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsLayout from '../components/SettingsLayout.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
@@ -23,6 +24,8 @@
   let saving = $state(false);
   let conflicts = $state<DomainConflict[]>([]);
   let errors = $state<Record<string, string[]>>({});
+  /** What the page's request threw; the form replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
 
   // `targets="fqdn,instance_name,public_ipv4,public_ipv6,dev_helper_version"`.
   const targets = ['fqdn', 'instance_name', 'public_ipv4', 'public_ipv6', 'dev_helper_version'];
@@ -30,11 +33,15 @@
   // Blade decides on what the server holds: the field appears after a round trip.
   const https = $derived((saved.fqdn ?? '').toLowerCase().startsWith('https://'));
 
-  settingsUi.general().then((d) => {
-    if (d.redirect) return router.go(d.redirect, true);
-    timezones = d.timezones;
-    apply(d.settings!);
-  });
+  /** The page's request; the error's Try Again sends it again. */
+  function load() {
+    return settingsUi.general().then((d) => {
+      if (d.redirect) return router.go(d.redirect, true);
+      timezones = d.timezones;
+      apply(d.settings!);
+    }).catch((e) => (failure = e));
+  }
+  load();
 
   function apply(s: Values) {
     saved = { ...s };
@@ -152,6 +159,8 @@
           </div>
         </SettingsSection>
       </form>
+    {:else}
+      <LoadState {failure} onretry={load} />
     {/if}
 
     {#if conflicts.length}

@@ -5,6 +5,7 @@
   import FormInput from '../components/FormInput.svelte';
   import FormTextarea from '../components/FormTextarea.svelte';
   import Listbox from '../components/Listbox.svelte';
+  import LoadState from '../components/LoadState.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsLayout from '../components/SettingsLayout.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
@@ -23,6 +24,8 @@
   let mcpUrl = $state('');
   let saving = $state(false);
   let copied = $state(false);
+  /** What the page's request threw; the form replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
 
   const targets = ['custom_dns_servers', 'allowed_ips', 'webhook_allowed_internal_hosts', 'webhook_allow_localhost', 'image_cdn_url'];
   const dirty = $derived(!!form && targets.some((k) => (form![k] ?? '') !== (saved[k] ?? '')));
@@ -32,12 +35,16 @@
   ];
   const openApi = $derived(!!form?.is_api_enabled && (!form.allowed_ips || String(form.allowed_ips).split(',').map((s) => s.trim()).includes('0.0.0.0')));
 
-  settingsUi.advanced().then((d) => {
-    if (d.redirect) return router.go(d.redirect, true);
-    options = d.storage_options;
-    mcpUrl = d.mcp_url;
-    apply(d.settings!);
-  });
+  /** The page's request; the error's Try Again sends it again. */
+  function load() {
+    return settingsUi.advanced().then((d) => {
+      if (d.redirect) return router.go(d.redirect, true);
+      options = d.storage_options;
+      mcpUrl = d.mcp_url;
+      apply(d.settings!);
+    }).catch((e) => (failure = e));
+  }
+  load();
 
   function apply(s: Values) {
     saved = { ...s };
@@ -270,6 +277,8 @@
           </SettingsSubsection>
         </SettingsSection>
       </form>
+    {:else}
+      <LoadState {failure} onretry={load} />
     {/if}
   </SettingsLayout>
 </div>

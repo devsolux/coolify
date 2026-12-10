@@ -4,6 +4,7 @@
   import { setTitle } from '../lib/branding.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
+  import LoadState from '../components/LoadState.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsLayout from '../components/SettingsLayout.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
@@ -22,6 +23,8 @@
   let upgrade = $state<UpgradeState | null>(null);
   let saving = $state(false);
   let errors = $state<Record<string, string[]>>({});
+  /** What the page's request threw; the form replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
 
   const targets = ['update_check_frequency', 'auto_update_frequency', 'update_channel', 'update_custom_tag'];
   const dirty = $derived(!!form && targets.some((k) => (form![k] ?? '') !== (saved[k] ?? '')));
@@ -30,12 +33,16 @@
     { value: false, label: 'Disabled' },
   ];
 
-  settingsUi.updates().then((d) => {
-    if (d.redirect) return router.go(d.redirect, true);
-    autoupdate = d.autoupdate;
-    upgrade = d.upgrade;
-    apply(d.settings!);
-  });
+  /** The page's request; the error's Try Again sends it again. */
+  function load() {
+    return settingsUi.updates().then((d) => {
+      if (d.redirect) return router.go(d.redirect, true);
+      autoupdate = d.autoupdate;
+      upgrade = d.upgrade;
+      apply(d.settings!);
+    }).catch((e) => (failure = e));
+  }
+  load();
 
   function apply(s: Values) {
     saved = { ...s };
@@ -181,6 +188,8 @@
           </div>
         </SettingsSection>
       </form>
+    {:else}
+      <LoadState {failure} onretry={load} />
     {/if}
   </SettingsLayout>
 </div>

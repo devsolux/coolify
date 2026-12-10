@@ -34,6 +34,9 @@ class Branding {
   name = $state(initialName());
   /** The page's part of the title, kept so that a rename updates the title of the open page. */
   #page: string | null = null;
+  /** How many error pages show now. Upstream's error views set no title of their own, so while one shows the title
+   *  is the name alone; a page that sets its part meanwhile gets it back when the error page goes. */
+  #errorPages = 0;
 
   /** The title of a page: "Page | Name", or the name alone. */
   title(page?: string | null): string {
@@ -44,7 +47,24 @@ class Branding {
   /** Sets the document title to the page's part and the display name. */
   setTitle(page?: string | null): void {
     this.#page = page?.trim() || null;
-    if (typeof document !== 'undefined') document.title = this.title(this.#page);
+    this.#show();
+  }
+
+  /** Shows the name alone as the title while an error page is up. The function it returns ends that. */
+  holdErrorTitle(): () => void {
+    this.#errorPages += 1;
+    this.#show();
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      this.#errorPages -= 1;
+      this.#show();
+    };
+  }
+
+  #show(): void {
+    if (typeof document !== 'undefined') document.title = this.title(this.#errorPages > 0 ? null : this.#page);
   }
 
   /** Takes a new display name (from the session or a saved settings form) into the title and metadata. */
@@ -56,7 +76,7 @@ class Branding {
     for (const { attribute, key } of NAME_METADATA) {
       document.querySelector(`meta[${attribute}="${key}"]`)?.setAttribute('content', next);
     }
-    document.title = this.title(this.#page);
+    this.#show();
   }
 }
 
@@ -65,4 +85,9 @@ export const branding = new Branding();
 /** Sets the document title: `setTitle('Update Settings')` gives "Update Settings | <name>". */
 export function setTitle(page?: string | null): void {
   branding.setTitle(page);
+}
+
+/** For an error page, from its mount to its teardown: the title is the name alone, as on upstream's error views. */
+export function holdErrorTitle(): () => void {
+  return branding.holdErrorTitle();
 }

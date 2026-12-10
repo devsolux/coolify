@@ -7,6 +7,7 @@
   import Empty from '../Empty.svelte';
   import InheritedListbox from '../InheritedListbox.svelte';
   import Listbox from '../Listbox.svelte';
+  import LoadState from '../LoadState.svelte';
   import SettingsSection from '../SettingsSection.svelte';
   import SettingsSubsection from '../SettingsSubsection.svelte';
   import { link } from '../../lib/router.svelte';
@@ -28,6 +29,8 @@
   let data = $state<ScanSettingsData | null>(null);
   let values = $state({ gate_mode: '', on_scan_error: '', count_medium: '', app_scan_enabled: '1', builds_by_team: '', scan_new_servers: '0' });
   let removing = $state<string | null>(null);
+  /** What the first request threw; the settings replace the placeholder once it answered. */
+  let failure = $state<unknown>(null);
 
   async function load() {
     const r = await api.get(scope, uuid);
@@ -35,10 +38,13 @@
     if (r.values) values = { ...r.values };
   }
 
+  /** The first request; the error's Try Again sends it again. */
+  const open = () => load().catch((e) => (failure = e));
+
   $effect(() => {
     void scope;
     void uuid;
-    untrack(() => void load().catch(() => {}));
+    untrack(() => void open());
   });
 
   /** `updated{Property}`: saves one field; the page shows the stored values again after it. */
@@ -248,6 +254,8 @@
       {/if}
     {/if}
   </div>
+{:else}
+  <LoadState {failure} title="The scan settings could not be loaded" label="Loading scan settings" fields={isResource ? 2 : 4} card={!embedded} onretry={open} />
 {/if}
 
 {#if removing}

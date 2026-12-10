@@ -7,6 +7,7 @@
   import NewTeamModal from './NewTeamModal.svelte';
   import Reicon from './Reicon.svelte';
   import { ApiError } from '../lib/api';
+  import { isInert } from '../lib/focus';
   import { creatableItems, exactMatchCommands, layoutUi, navigationItems, type CreatableItem, type SearchItem } from '../lib/layoutApi';
   import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
@@ -334,6 +335,8 @@
   });
 
   function onKeydown(e: KeyboardEvent) {
+    // Under an error page the app is inert, and its shortcuts with it.
+    if (isInert(root)) return;
     const target = e.target as HTMLElement;
     if (e.key === '/' && !['INPUT', 'TEXTAREA'].includes(target.tagName)) {
       e.preventDefault();

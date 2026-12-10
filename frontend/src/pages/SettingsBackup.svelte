@@ -7,9 +7,12 @@
   import Empty from '../components/Empty.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
+  import LoadFailure from '../components/LoadFailure.svelte';
+  import LoadState from '../components/LoadState.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsLayout from '../components/SettingsLayout.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
+  import SkeletonTable from '../components/SkeletonTable.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
   import UnsavedBar from '../components/UnsavedBar.svelte';
   import { ApiError } from '../lib/api';
@@ -25,7 +28,12 @@
   let edit = $state<Values>({});
   let savedEdit = $state('');
   let beforeUpdate = $state(true);
+  /** What the page's request threw; the form replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
   let executions = $state<Values[]>([]);
+  /** The executions answered at least once; `executionsFailure`, what the last request threw. */
+  let executionsLoaded = $state(false);
+  let executionsFailure = $state<unknown>(null);
   /** The execution whose archive path was just copied (`x-copy-button`). */
   let copied = $state<number | null>(null);
   const basename = (path: string) => path.replace(/\/+$/, '').split('/').pop() ?? path;
@@ -59,17 +67,27 @@
     }
   }
 
-  settingsUi.backup().then((d) => {
-    if (d.redirect) return router.go(d.redirect, true);
-    apply(d);
-    loadExecutions();
-  });
+  /** The page's request; the error's Try Again sends it again. */
+  function load() {
+    return settingsUi.backup().then((d) => {
+      if (d.redirect) return router.go(d.redirect, true);
+      apply(d);
+      loadExecutions();
+    }).catch((e) => (failure = e));
+  }
+  load();
 
   async function loadExecutions() {
     if (!data?.backup) return;
-    const r = await settingsUi.backupExecutions(skip);
-    executions = r.executions;
-    total = r.total;
+    try {
+      const r = await settingsUi.backupExecutions(skip);
+      executions = r.executions;
+      total = r.total;
+      executionsFailure = null;
+      executionsLoaded = true;
+    } catch (e) {
+      executionsFailure = e;
+    }
   }
 
   async function run(action: string, values: Values = {}) {
@@ -257,7 +275,16 @@
                 <div><h2>Executions</h2></div>
               </div>
               <div class="application-settings-section-body p-0!">
-                {#if total === 0}
+                {#if executionsFailure}
+                  <div class="p-4">
+                    <LoadFailure failure={executionsFailure} title="The executions could not be loaded" label="Loading backup executions" onretry={loadExecutions} />
+                  </div>
+                {:else if !executionsLoaded}
+                  <div role="status">
+                    <span class="sr-only">Loading backup executions</span>
+                    <SkeletonTable flush rows={3} />
+                  </div>
+                {:else if total === 0}
                   <div class="p-4">
                     <Empty size="sm" title="No backup executions" description="Execution history appears here after the schedule runs." iconName="browser-terminal" />
                   </div>
@@ -348,6 +375,8 @@
           </SettingsSection>
         {/if}
       </div>
+    {:else}
+      <LoadState {failure} onretry={load} />
     {/if}
   </SettingsLayout>
 </div>

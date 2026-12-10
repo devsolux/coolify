@@ -11,6 +11,7 @@
   import Reicon from './Reicon.svelte';
   import { notify } from '../lib/toast.svelte';
   import { copyTextToClipboard } from '../lib/clipboard';
+  import { isInert } from '../lib/focus';
   import {
     ESTIMATED_ROW_HEIGHT,
     ESTIMATED_TEXT_ROW_HEIGHT,
@@ -389,7 +390,8 @@
     if (!fullscreen) alwaysScroll = false;
   }
   function ownsFindShortcut(): boolean {
-    if (!expanded) return false;
+    // Under an error page the logs are inert, so the browser's own find works there.
+    if (!expanded || isInert(root)) return false;
     const active = document.activeElement;
     if (active === searchEl) return false;
     if (root?.contains(active)) return true;

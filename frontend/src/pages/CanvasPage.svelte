@@ -282,7 +282,7 @@
 {/snippet}
 
 {#if missing}
-  <ErrorPage code={404} />
+  <ErrorPage code={404} above />
 {:else if shell}
   <div class={flexPage ? 'flex h-full flex-col' : 'h-full'}>
     {#if kind === 'server'}

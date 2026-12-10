@@ -3,7 +3,7 @@
   import Callout from '../components/Callout.svelte';
   import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
-  import ErrorPage from '../components/ErrorPage.svelte';
+  import Forbidden from '../components/Forbidden.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Reicon from '../components/Reicon.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
@@ -49,7 +49,7 @@
 </script>
 
 {#if forbidden}
-  <ErrorPage code={403} />
+  <Forbidden />
 {:else if data}
   <div class="mt-8 flex w-full max-w-none flex-col gap-6 lg:mt-3">
     <section class="grid gap-3 sm:grid-cols-3">

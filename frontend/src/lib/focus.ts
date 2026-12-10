@@ -66,3 +66,61 @@ export async function focusAfterUpdate(el: HTMLElement | null, fallback?: () => 
   if (!f.hasAttribute('tabindex') && f.tabIndex < 0) f.setAttribute('tabindex', '-1');
   f.focus();
 }
+
+/** The nodes mounted with `inertOutside`, oldest first (the newest is the one in use), and the children of `<body>`
+ *  it made inert. */
+const kept = new Set<HTMLElement>();
+const madeInert = new Set<HTMLElement>();
+let bodyWatcher: MutationObserver | null = null;
+
+/** The child of `<body>` that holds `node`. */
+function bodyChild(node: HTMLElement): HTMLElement {
+  let n = node;
+  while (n.parentElement && n.parentElement !== document.body) n = n.parentElement;
+  return n;
+}
+
+function syncInert() {
+  const top = [...kept].at(-1);
+  const keep = top ? bodyChild(top) : null;
+  for (const el of document.body.children) {
+    if (!(el instanceof HTMLElement) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
+    const block = keep !== null && el !== keep;
+    if (block && !el.inert) {
+      el.inert = true;
+      madeInert.add(el);
+    } else if (!block && madeInert.has(el)) {
+      el.inert = false;
+      madeInert.delete(el);
+    }
+  }
+  for (const el of madeInert) {
+    if (el.parentElement === document.body) continue;
+    el.inert = false;
+    madeInert.delete(el);
+  }
+}
+
+/** For a page drawn above the app, such as upstream's error pages: while `node` is mounted, every other child of
+ *  `<body>` is inert, so Tab and screen readers reach only `node`, as on upstream, where the error page is the
+ *  whole document. Elements added to `<body>` later are covered too. When several such pages are mounted, only the
+ *  newest is usable, and the one under it comes back when it goes. A child that was inert already is left as it was.
+ *  It owns the `inert` of `<body>`'s children while a page is up: a body-level portal must not set its own. */
+export function inertOutside(node: HTMLElement) {
+  kept.add(node);
+  bodyWatcher ??= new MutationObserver(syncInert);
+  if (kept.size === 1) bodyWatcher.observe(document.body, { childList: true });
+  syncInert();
+  return {
+    destroy() {
+      kept.delete(node);
+      if (kept.size === 0) bodyWatcher?.disconnect();
+      syncInert();
+    },
+  };
+}
+
+/** Whether `node` sits in an inert part of the page, such as the app under an error page (`inertOutside`). A
+ *  shortcut that a component there listens for on `window` then does nothing: on upstream, the error page is the
+ *  whole document and has no such shortcuts. */
+export const isInert = (node: Element | null | undefined): boolean => !!node?.closest('[inert]');

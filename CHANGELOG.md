@@ -48,6 +48,14 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 - The Preview and Nightly update channels.
 - The `PullChangelog` job. Changelog files it downloaded before are left in place and no longer read.
 
+### Fixed
+
+- The settings pages show a placeholder while their data loads. If the request fails, they show the error and
+  Try Again instead of an empty pane. A 403 shows the 403 page.
+- Error pages inside the app (the 403 of Admin and Terminal, and the 404 for an unknown OAuth provider or missing
+  canvas data) cover the whole window, as upstream's do. Keyboard, shortcuts and screen readers reach only the error
+  page, and the tab shows the instance's name alone.
+
 ## [1.0.1] - 2026-12-09
 
 Takes over Coolify 4.7.9 and 4.7.10, like 1.0.0, and behaves like Coolify 4.7.10. [Release notes](docs/releases/v1.0.1.md).

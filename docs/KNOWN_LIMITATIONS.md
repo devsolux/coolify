@@ -96,8 +96,9 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 - **The product name and the instance's name.** The UI calls the product "Coolify" and shows the instance's name
   (`instance_name`, or "Coolify" when it is blank) as the wordmark next to coolify-rs's own logo, on the sign-in pages
   and in every title ("Update Settings | My Instance"; upstream's `layouts/base.blade.php` writes "[My Instance] Update
-  Settings | Coolify"). A name of only spaces or zero-width characters counts as blank. The first HTML of every page
-  carries it in `<title>`,
+  Settings | Coolify"). A page without a title of its own, such as an error page, reads the name alone ("My Instance";
+  upstream: "[My Instance] Coolify"). A name of only spaces or zero-width characters counts as blank. The first HTML
+  of every page carries it in `<title>`,
   `application-name`, `apple-mobile-web-app-title`, `og:site_name`, `og:title` and `twitter:title`, also for signed-out
   visitors. That HTML is validated by an `ETag` and has no `Last-Modified`.
 - **What's New** shows the releases of coolify-rs's own `CHANGELOG.md`, shipped with the build, and links them to

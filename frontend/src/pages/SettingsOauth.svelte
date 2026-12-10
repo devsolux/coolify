@@ -5,6 +5,8 @@
   import Checkbox from '../components/Checkbox.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
   import FormInput from '../components/FormInput.svelte';
+  import LoadState from '../components/LoadState.svelte';
+  import SettingsLayout from '../components/SettingsLayout.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
   import UnsavedBar from '../components/UnsavedBar.svelte';
   import { ApiError } from '../lib/api';
@@ -22,6 +24,8 @@
   let errors = $state<Record<string, string[]>>({});
   let notFound = $state(false);
   let loaded = $state(false);
+  /** What the page's first request threw; the form replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
   let saving = $state(false);
   let active = $state(window.location.hash.slice(1).replace('-oauth-section', '') || provider || '');
   const highlighted = { ishighlighted: '' };
@@ -47,8 +51,13 @@
     loaded = true;
   }
 
+  /** The page's first request; the error's Try Again sends it again. */
+  const open = () => load().catch((e) => (failure = e));
+  /** `load` after the page answered: a failed read is a toast, and the form keeps what it shows. */
+  const reload = () => load().catch((err) => notify.failure(err instanceof Error ? err.message : String(err)));
+
   onMount(() => {
-    load();
+    open();
     page.navChildren = submenu;
     return () => (page.navChildren = null);
   });
@@ -82,10 +91,10 @@
         if (res.error) notify.failure(res.error);
         notify.success(res.message);
       }
-      await load();
+      await reload();
     } catch (err) {
       failed(err, false);
-      if (!(err instanceof ApiError && Object.keys(err.errors).length)) await load();
+      if (!(err instanceof ApiError && Object.keys(err.errors).length)) await reload();
     } finally {
       saving = false;
     }
@@ -105,10 +114,10 @@
     try {
       const res = await authUi.toggleOauth(p.provider, p);
       notify.success(res.message);
-      await load();
+      await reload();
     } catch (err) {
       failed(err, true);
-      await load();
+      await reload();
     }
   }
 
@@ -157,7 +166,7 @@
 {/snippet}
 
 {#if notFound}
-  <ErrorPage code={404} />
+  <ErrorPage code={404} above />
 {:else if loaded}
   <section class="application-settings-workspace w-full max-w-none">
     <header class="settings-mobile-header xl:hidden">
@@ -172,7 +181,7 @@
           submit();
         }}
       >
-        <UnsavedBar {dirty} {saving} onsave={submit} onreset={load} />
+        <UnsavedBar {dirty} {saving} onsave={submit} onreset={reload} />
 
         <SettingsSection title="Registration" description="Control password registration when an OAuth provider is available.">
           <Checkbox
@@ -247,4 +256,8 @@
       </form>
     </div>
   </section>
+{:else}
+  <SettingsLayout>
+    <LoadState {failure} onretry={open} />
+  </SettingsLayout>
 {/if}

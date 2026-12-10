@@ -8,11 +8,13 @@
   import Checkbox from '../components/Checkbox.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import Empty from '../components/Empty.svelte';
+  import LoadState from '../components/LoadState.svelte';
   import Modal from '../components/Modal.svelte';
   import PluginPanels from '../components/PluginPanels.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsLayout from '../components/SettingsLayout.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
+  import SkeletonList from '../components/SkeletonList.svelte';
   import { ApiError } from '../lib/api';
   import { router } from '../lib/router.svelte';
   import { notify } from '../lib/toast.svelte';
@@ -31,6 +33,8 @@
   setTitle('Plugins');
 
   let data = $state<SettingsData | null>(null);
+  /** What the page's first request threw; the page replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
   /** The registry catalogue; `null` while loading. `catalogError` when it could not be read. */
   let catalog = $state<Catalog | null>(null);
   let catalogError = $state<string | null>(null);
@@ -81,11 +85,16 @@
     }
   }
 
+  /** After an action: a failed read is a toast, and the page keeps what it shows. */
   async function refreshAll() {
-    await Promise.all([load(), loadCatalog(), pluginNav.load()]);
+    await Promise.all([load().catch((e) => notify.failure(message(e))), loadCatalog(), pluginNav.load()]);
   }
 
-  load();
+  /** The page's first request. */
+  const open = () => load().catch((e) => (failure = e));
+  /** The error's Try Again: the page's request, and the catalogue's if that failed too. */
+  const retry = () => Promise.all([open(), catalogError ? loadCatalog() : null]);
+  open();
   loadCatalog();
 
   async function setEnabled(p: InstalledPlugin, enabled: boolean) {
@@ -350,6 +359,10 @@
                 {/each}
               </div>
             {/if}
+          {:else if !catalogError}
+            <div class="-m-4">
+              <SkeletonList rows={2} label="Loading the plugin registry" />
+            </div>
           {/if}
         </SettingsSection>
 
@@ -372,6 +385,8 @@
 
         <PluginPanels slot="settings" />
       </div>
+    {:else}
+      <LoadState {failure} title="The plugins could not be loaded" label="Loading plugins" onretry={retry} />
     {/if}
   </SettingsLayout>
 </div>

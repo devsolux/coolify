@@ -6,6 +6,7 @@
   import Checkbox from '../components/Checkbox.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
+  import LoadState from '../components/LoadState.svelte';
   import Modal from '../components/Modal.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsLayout from '../components/SettingsLayout.svelte';
@@ -34,6 +35,8 @@
   let testAddress = $state('');
   let testUsesNotificationSender = $state(false);
   let saving = $state(false);
+  /** What the page's request threw; the form replaces the placeholder once it answered. */
+  let failure = $state<unknown>(null);
 
   const smtpKeys: SmtpFieldKeys = {
     name: 'smtpServerName',
@@ -68,12 +71,16 @@
   const dirty = $derived(!!form && (isNew || targets.some((k) => (form![k] ?? '') !== (saved[k] ?? ''))));
   const provider = $derived<EmailProvider>(form?.emailProvider ?? 'none');
 
-  settingsUi.email().then((d) => {
-    if (d.redirect) return router.go(d.redirect, true);
-    testAddress = d.test_email ?? '';
-    page(d);
-    apply(d.settings!);
-  });
+  /** The page's request; the error's Try Again sends it again. */
+  function load() {
+    return settingsUi.email().then((d) => {
+      if (d.redirect) return router.go(d.redirect, true);
+      testAddress = d.test_email ?? '';
+      page(d);
+      apply(d.settings!);
+    }).catch((e) => (failure = e));
+  }
+  load();
 
   /** What the page shows next to the form: the provider in use and the SMTP servers. */
   function page(d: EmailSettingsResult) {
@@ -242,6 +249,8 @@
           </SettingsSection>
         </form>
       </div>
+    {:else}
+      <LoadState {failure} onretry={load} />
     {/if}
   </SettingsLayout>
 </div>

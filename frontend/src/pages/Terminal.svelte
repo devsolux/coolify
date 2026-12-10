@@ -3,7 +3,7 @@
   import { setTitle } from '../lib/branding.svelte';
   // Port of upstream livewire/terminal/index.blade.php (App\Livewire\Terminal\Index).
   import Empty from '../components/Empty.svelte';
-  import ErrorPage from '../components/ErrorPage.svelte';
+  import Forbidden from '../components/Forbidden.svelte';
   import Helper from '../components/Helper.svelte';
   import Reicon from '../components/Reicon.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
@@ -111,7 +111,7 @@
 </script>
 
 {#if forbidden}
-  <ErrorPage code={403} />
+  <Forbidden />
 {:else}
   <div class="{selected ? 'terminal-page' : ''} application-settings-form">
     <header class="terminal-page-header shrink-0">
