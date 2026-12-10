@@ -22,11 +22,65 @@ pub const OLDER_COOLIFY_SQL: &str = "DELETE FROM migrations \
      WHERE migration = '2026_10_25_115811_add_is_two_factor_required_to_teams_table'; \
      ALTER TABLE teams DROP COLUMN is_two_factor_required;";
 
+/// A test database, connected through the schema guard. It is dropped when the value goes out of
+/// scope, or with [`TestDb::drop_db`], unless its test failed (see [`Cleanup`]).
 #[derive(Debug)]
 pub struct TestDb {
     pub db: Db,
     pub name: String,
+    // Last, so that the pool goes before the database.
+    cleanup: Cleanup,
+}
+
+/// Drops a test database when it goes out of scope, unless the thread is panicking: a failed test
+/// leaves its database behind for inspection. The dev Postgres keeps its data on a tmpfs, which
+/// the databases of passing tests used to fill.
+struct Cleanup {
+    name: String,
     admin_url: String,
+}
+
+impl Cleanup {
+    /// Drops the database now and waits for it.
+    async fn run(mut self) {
+        let (name, admin_url) = self.take();
+        drop_database(&admin_url, &name).await;
+    }
+
+    /// The database's name and the admin URL; afterwards dropping `self` does nothing.
+    fn take(&mut self) -> (String, String) {
+        (
+            std::mem::take(&mut self.name),
+            std::mem::take(&mut self.admin_url),
+        )
+    }
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if self.name.is_empty() || std::thread::panicking() {
+            return;
+        }
+        let (name, admin_url) = self.take();
+        // On a thread and a runtime of its own: the test's runtime may run on this thread, and it
+        // must not wait for itself. A failure to drop leaves the database, as a failed test does.
+        let _ = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map(|runtime| runtime.block_on(drop_database(&admin_url, &name)))
+        })
+        .join();
+    }
+}
+
+// Without the admin URL, which holds the password.
+impl std::fmt::Debug for Cleanup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cleanup")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 fn admin_url() -> String {
@@ -46,12 +100,12 @@ fn with_database(url: &str, name: &str) -> String {
 }
 
 /// A test database loaded like [`TestDb::new`] loads it, without a connection through the schema
-/// guard: for the tests of what the guard refuses.
+/// guard: for the tests of what the guard refuses. Dropped like a [`TestDb`].
 #[derive(Debug)]
 pub struct UnguardedDb {
     pub name: String,
     pub url: String,
-    admin_url: String,
+    cleanup: Cleanup,
 }
 
 impl UnguardedDb {
@@ -67,6 +121,22 @@ impl UnguardedDb {
             .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .await
             .expect("create test database");
+        // From here on the database goes with the value, or stays if this or the test panics.
+        let cleanup = Cleanup {
+            name: name.clone(),
+            admin_url: admin_url.clone(),
+        };
+        // Names the test that made it (libtest names the thread after the test), so a database
+        // a failed test left behind can be traced to it: `\l+` or `shobj_description`.
+        if let Some(test) = std::thread::current().name() {
+            admin
+                .execute(sqlx::AssertSqlSafe(format!(
+                    "COMMENT ON DATABASE {name} IS '{}'",
+                    test.replace('\'', "''")
+                )))
+                .await
+                .expect("comment test database");
+        }
         drop(admin);
 
         let url = with_database(&admin_url, &name);
@@ -94,16 +164,12 @@ impl UnguardedDb {
             .await
             .expect("apply seed");
         conn.close().await.ok();
-        Self {
-            name,
-            url,
-            admin_url,
-        }
+        Self { name, url, cleanup }
     }
 
-    /// Drops the database.
+    /// Drops the database now and waits for it.
     pub async fn drop_db(self) {
-        drop_database(&self.admin_url, &self.name).await;
+        self.cleanup.run().await;
     }
 }
 
@@ -121,11 +187,7 @@ impl TestDb {
     /// Creates a fresh database like [`UnguardedDb::new`] and connects to it through the schema
     /// guard.
     pub async fn new(seed_sql: &str) -> Self {
-        let UnguardedDb {
-            name,
-            url,
-            admin_url,
-        } = UnguardedDb::new(seed_sql).await;
+        let UnguardedDb { name, url, cleanup } = UnguardedDb::new(seed_sql).await;
         let db = Db::connect(&DbConfig {
             url,
             max_connections: 5,
@@ -134,22 +196,14 @@ impl TestDb {
         })
         .await
         .expect("connect Db");
-        Self {
-            db,
-            name,
-            admin_url,
-        }
+        Self { db, name, cleanup }
     }
 
-    /// Drops the database. Call at the end of a test (failed tests leave it
-    /// behind for inspection; the dev Postgres uses tmpfs).
+    /// Closes the pool, then drops the database and waits for it. Going out of scope drops it too,
+    /// without waiting for the pool.
     pub async fn drop_db(self) {
-        let TestDb {
-            db,
-            name,
-            admin_url,
-        } = self;
+        let TestDb { db, cleanup, .. } = self;
         db.pool().close().await;
-        drop_database(&admin_url, &name).await;
+        cleanup.run().await;
     }
 }
