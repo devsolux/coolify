@@ -37,16 +37,20 @@
     type TimerStatus,
     type WaitingRestart,
     type WatchdogData,
+    type Placement,
   } from '../lib/databaseHosts.svelte';
 
   import type { Snippet } from 'svelte';
 
   let {
     uuid,
+    placement,
     header,
     onhost,
   }: {
     uuid: string;
+    /** Where the host runs (ADR 0021): a shared host is limited to what is its own, and its pages say so. */
+    placement: Placement;
     /** The host's own section, shown after what needs attention. */
     header?: Snippet;
     /** The host's state as this read found it. */
@@ -483,7 +487,9 @@
     <div id="dbh-health" tabindex="-1" class="scroll-mt-28 outline-none">
       <SettingsSection
         title="Health Checks"
-        description="Every 5 minutes the server checks its engines, memory, disk, backups, certificates and firewall, and alerts when something is wrong."
+        description={placement === 'shared'
+          ? 'Every 5 minutes the server checks its engines, memory, disk, backups, certificates and port guard, and alerts when something is wrong.'
+          : 'Every 5 minutes the server checks its engines, memory, disk, backups, certificates and firewall, and alerts when something is wrong.'}
       >
         {#snippet actions()}
           {#if read?.admin && monitoring?.alerts}
@@ -642,16 +648,28 @@
       </SettingsSection>
     {/if}
 
-    <SettingsSection title="Capacity Plan" description="How the memory and disk of this server are shared out with the current settings.">
+    <SettingsSection
+      title="Capacity Plan"
+      description={placement === 'shared'
+        ? "How the databases' share of this server's memory, and its disk, are divided with the current settings."
+        : 'How the memory and disk of this server are shared out with the current settings.'}
+    >
       <DatabaseHostCapacity capacity={d.capacity} />
     </SettingsSection>
 
-    <SettingsSection title="Port Guard" description="Docker's published ports stay closed unless a rule opens them.">
+    <SettingsSection
+      title="Port Guard"
+      description={placement === 'shared'
+        ? "The database host's published ports stay closed unless a rule opens them."
+        : "Docker's published ports stay closed unless a rule opens them."}
+    >
       {#snippet actions()}
         <a href="{base}/firewall" use:link class="button">Show Firewall</a>
       {/snippet}
       {#if d.guard.length === 0}
-        <p class="text-[13px] text-neutral-600 dark:text-fg-dim">The firewall is not set up on this server yet.</p>
+        <p class="text-[13px] text-neutral-600 dark:text-fg-dim">
+          {placement === 'shared' ? 'The port guard is not set up on this server yet.' : 'The firewall is not set up on this server yet.'}
+        </p>
       {:else}
         <ul class="flex flex-col gap-2">
           {#each d.guard as g (g.family)}
@@ -669,7 +687,7 @@
     </SettingsSection>
 
     {#if d.containers !== undefined}
-      <SettingsSection title="Containers" description="The containers Coolify runs on this server, as Docker lists them.">
+      <SettingsSection title="Containers" description="The database host's containers on this server, as Docker lists them.">
         {#if d.containers === null}
           <p class="flex items-center gap-1.5 text-[13px] text-warning-700 dark:text-warning-400">
             <Reicon name="alert-triangle" class="size-3.5 shrink-0" />

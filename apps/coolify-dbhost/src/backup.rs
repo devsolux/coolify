@@ -293,8 +293,10 @@ impl<'a> Backup<'a> {
     /// Backs up the secrets, certificates, registries and configuration. The backup key is never part of a backup: it
     /// opens them. The data of each Redis is an item of its own.
     fn files(&self, w: &mut Writing) -> io::Result<()> {
+        // A shared host's registry logins are coolify-rs's, not the database host's (ADR 0021).
         let paths: Vec<String> = file_paths()
             .into_iter()
+            .filter(|p| !(self.c.shared() && p == DOCKER_CONFIG))
             .filter(|p| self.h.exists(p))
             .collect();
         let excludes = [

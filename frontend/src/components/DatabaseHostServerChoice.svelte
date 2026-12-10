@@ -66,7 +66,12 @@
         <span class={choiceGlyph}><Reicon name="servers" class="size-4" /></span>
         <span class="min-w-0">
           <span class="block truncate text-[13px] font-semibold text-black dark:text-fg" title={label(s)}>{label(s)}</span>
-          <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint" title={s.ip ?? undefined}>{s.ip ?? ''}</span>
+          {#if s.placement === 'shared'}
+            <!-- Its address is Coolify's name for the machine it runs on (host.docker.internal), which says nothing. -->
+            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">The server Coolify runs on</span>
+          {:else}
+            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint" title={s.ip ?? undefined}>{s.ip ?? ''}</span>
+          {/if}
         </span>
       </label>
     {/each}

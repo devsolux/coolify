@@ -630,6 +630,37 @@ async fn recorded_host() -> (tempfile::TempDir, Harness, i64, String) {
     (dir, h, id, uuid)
 }
 
+/// ADR 0021: the server coolify-rs runs on keeps its proxy as a shared host; any other host still has none.
+#[tokio::test]
+async fn the_coolify_rs_server_keeps_its_proxy_as_a_shared_host() {
+    let (dir, h, id, _) = recorded_host().await;
+    exec(
+        &h,
+        &format!("UPDATE servers SET proxy = '{{\"type\":\"TRAEFIK\"}}' WHERE id = {id}"),
+    )
+    .await;
+    let jobs = h.state.jobs.as_ref().unwrap();
+    let mut srv = coolify_jobs::server_ops::Srv::load(jobs, id).await.unwrap();
+    assert_eq!(
+        coolify_jobs::server_ops::proxy::start_proxy(&mut srv, false, true, false).await,
+        Err(guard::PROXY_REFUSED.to_owned())
+    );
+    assert!(!scripts(&dir).contains("docker"));
+    exec(
+        &h,
+        &format!("UPDATE servers SET ip = 'host.docker.internal' WHERE id = {id}"),
+    )
+    .await;
+    let mut srv = coolify_jobs::server_ops::Srv::load(jobs, id).await.unwrap();
+    assert!(srv.is_localhost());
+    assert_ne!(
+        coolify_jobs::server_ops::proxy::start_proxy(&mut srv, false, true, false).await,
+        Err(guard::PROXY_REFUSED.to_owned())
+    );
+    assert!(scripts(&dir).contains("docker"), "{}", scripts(&dir));
+    h.finish().await;
+}
+
 fn scripts(dir: &tempfile::TempDir) -> String {
     std::fs::read_to_string(dir.path().canonicalize().unwrap().join("scripts.log"))
         .unwrap_or_default()
@@ -698,6 +729,38 @@ async fn docker_cleanup_keeps_volumes_and_networks_of_a_database_host() {
     h.finish().await;
 }
 
+/// ADR 0021: on the coolify-rs server, Coolify's image cleanup keeps running for the applications, without the agent's
+/// images; volumes and networks stay.
+#[tokio::test]
+async fn docker_cleanup_on_a_shared_host_keeps_the_agents_images() {
+    let (dir, h, id, _) = recorded_host().await;
+    exec(
+        &h,
+        &format!("UPDATE servers SET ip = 'host.docker.internal' WHERE id = {id}"),
+    )
+    .await;
+    let jobs = h.state.jobs.as_ref().unwrap();
+    let srv = coolify_jobs::server_ops::Srv::load(jobs, id).await.unwrap();
+    let log = coolify_jobs::server_ops::cleanup::cleanup_docker(&srv, true, true, true)
+        .await
+        .unwrap();
+    assert!(
+        log.iter().any(|e| e["output"] == guard::PRUNE_KEPT),
+        "{log:?}"
+    );
+    let sent = scripts(&dir);
+    assert!(sent.contains("docker images --digests"), "{sent}");
+    assert!(
+        sent.contains(&format!("grep -v -E '{}'", guard::AGENT_IMAGES)),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("volume prune") && !sent.contains("network prune"),
+        "{sent}"
+    );
+    h.finish().await;
+}
+
 /// Waits until the task on `server` ends and answers it with its lines.
 async fn finished(ui: &Ui<'_>, server: &str, id: &str) -> Value {
     let path = format!("/ui/database-hosts/{server}/jobs/{id}");
@@ -733,6 +796,158 @@ fn values() -> Value {
         "MANAGED_MYSQL_ENABLED": "false",
         "MANAGED_POSTGRES_ENABLED": "false",
     })
+}
+
+/// The server coolify-rs runs on (`host.docker.internal`), with its proxy and an application.
+const COOLIFY_SERVER: &str = r#"
+INSERT INTO servers (id, uuid, name, ip, "user", team_id, private_key_id, proxy) VALUES
+  (902, 'local', 'localhost', 'host.docker.internal', 'root', 1, 900, '{"type":"TRAEFIK"}');
+INSERT INTO server_settings (server_id, is_reachable, is_usable, ssh_host_key) VALUES
+  (902, true, true, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl');
+INSERT INTO standalone_dockers (id, name, uuid, network, server_id) VALUES (912, 'coolify', 'dest-local', 'coolify', 902);
+INSERT INTO applications (id, uuid, name, environment_id, build_pack, git_branch, git_repository, destination_type, destination_id)
+  VALUES (920, 'app-local', 'shop', 810, 'dockerfile', 'main', 'r', 'App\Models\StandaloneDocker', 912);
+"#;
+
+/// ADR 0021: the server coolify-rs runs on becomes a shared host, beside its proxy and its applications. coolify-rs
+/// names the placement; the form offers only what a shared host configures.
+#[tokio::test]
+async fn the_coolify_rs_server_becomes_a_shared_host() {
+    let lab = tempfile::tempdir().unwrap();
+    let (h, server) =
+        Harness::with_database_host_lab(&format!("{SERVERS}\n{COOLIFY_SERVER}"), lab.path()).await;
+    server
+        .host
+        .answer("docker ps --all --filter name=^coolify$", 0, "coolify\n");
+    let alice = Ui::login(&h, "alice@example.test").await;
+
+    let servers = alice
+        .send("GET", "/ui/database-hosts/eligible-servers", None)
+        .await
+        .json()["servers"]
+        .clone();
+    let local = servers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["uuid"] == "local")
+        .unwrap();
+    assert_eq!(local["placement"], "shared");
+    assert_eq!(local["eligible"], true, "{local}");
+    assert_eq!(servers[0]["placement"], "dedicated");
+
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/preflight",
+            Some(json!({"server": "local"})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        finished(&alice, "local", &id).await["job"]["state"],
+        "succeeded"
+    );
+
+    // The form and the starting values are a shared host's.
+    let keys = |form: &Value| -> Vec<String> {
+        form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let shared = alice
+        .send("GET", "/ui/database-hosts/form?server=local", None)
+        .await
+        .json();
+    assert_eq!(shared["placement"], "shared");
+    assert!(keys(&shared).contains(&"SHARED_MEMORY_PERCENT".to_owned()));
+    assert!(!keys(&shared).contains(&"SSH_ALLOWED_CIDRS".to_owned()));
+    let dedicated = alice
+        .send("GET", "/ui/database-hosts/form", None)
+        .await
+        .json();
+    assert_eq!(dedicated["placement"], "dedicated");
+    assert!(!keys(&dedicated).contains(&"SHARED_MEMORY_PERCENT".to_owned()));
+    assert!(keys(&dedicated).contains(&"SSH_ALLOWED_CIDRS".to_owned()));
+    let setup = alice
+        .send("GET", "/ui/database-hosts/setup?server=local", None)
+        .await
+        .json();
+    assert_eq!(setup["placement"], "shared");
+    assert_eq!(setup["values"]["SERVER_TIMEZONE"], Value::Null);
+    assert_eq!(setup["values"]["MANAGED_MYSQL_ENABLED"], "true");
+
+    // The server's own settings are refused; the share sizes the plan. The form cannot choose the placement.
+    let mut swap = values();
+    swap["SWAP_SIZE_MB"] = json!("2048");
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "local", "values": swap})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.json()["errors"]["SWAP_SIZE_MB"].is_array(), "{}", r.body);
+    let mut chosen = values();
+    chosen["HOST_PLACEMENT"] = json!("dedicated");
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/check",
+            Some(json!({"server": "local", "values": chosen})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["resolved"]["HOST_PLACEMENT"], "shared");
+    assert_eq!(r.json()["capacity"]["plan"]["ram"], 3961);
+    assert_eq!(r.json()["capacity"]["plan"]["system"], 0);
+    assert_eq!(
+        r.json()["capacity"]["plan"]["share"],
+        json!({"server_ram": 7923, "percent": 50})
+    );
+
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts",
+            Some(json!({"server": "local", "values": values(), "password": common::PASSWORD})),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job"]["id"].as_str().unwrap().to_owned();
+    let task = finished(&alice, "local", &id).await;
+    assert_eq!(task["job"]["state"], "succeeded", "{task:#}");
+    let status = host_becomes(&alice, "local", "ready").await;
+    assert_eq!(status["placement"], "shared");
+    let settings = alice
+        .send("GET", "/ui/database-hosts/local/settings", None)
+        .await
+        .json();
+    assert_eq!(settings["data"]["values"]["HOST_PLACEMENT"], "shared");
+
+    // The share changes later; the server's own settings stay out of reach.
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/local/settings/check",
+            Some(json!({"values": {"SHARED_MEMORY_PERCENT": "40"}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = alice
+        .send(
+            "POST",
+            "/ui/database-hosts/local/settings/check",
+            Some(json!({"values": {"SSH_HARDENING": "force"}})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    h.finish().await;
 }
 
 #[tokio::test]

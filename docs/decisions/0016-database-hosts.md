@@ -1,6 +1,7 @@
 # ADR 0016: Database hosts
 
-Status: accepted (2026-12-02)
+Status: accepted (2026-12-02); section 3 amended by
+[ADR 0021](0021-database-host-on-the-coolify-server.md), which adds a shared host on the server coolify-rs runs on
 
 ## Context
 

@@ -122,12 +122,13 @@ async fn check(
     ctx: &AuthCtx,
     server: &ServerRow,
 ) -> Result<Result<(), &'static str>, ApiError> {
-    // coolify-rs's own rule (ADR 0016): a database host takes no Coolify resource, whoever asks.
-    if crate::database_hosts::is_database_host(state, server.id).await? {
+    // coolify-rs's own rule (ADR 0016): a dedicated database host takes no Coolify resource, whoever asks. The
+    // coolify-rs server stays open to resources when it is a shared host (ADR 0021).
+    let localhost = is_localhost(server);
+    if !localhost && crate::database_hosts::is_database_host(state, server.id).await? {
         return Ok(Err(coolify_dbhost_control::guard::PLACE_REFUSED));
     }
     let team_wide_write = ctx.allows_team_wide(AccessLevel::Write);
-    let localhost = is_localhost(server);
     let on_server = if team_wide_write || localhost {
         false
     } else {

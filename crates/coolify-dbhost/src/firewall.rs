@@ -6,6 +6,10 @@
 //! of `coolify-dbhost firewall allow`. Ports are compared with the original destination port, before DNAT.
 //!
 //! Nothing is open to everyone: a database host serves no web interface, so 80 and 443 stay closed.
+//!
+//! A shared host (ADR 0021) runs beside coolify-rs, its proxy and its applications, whose published ports are not the
+//! agent's. There the guard drops only the rest of the ports it guards, the engines' and the custom rules', and
+//! returns everything else to Docker's chains.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -199,9 +203,47 @@ pub fn limited(c: &Config, custom: &CustomRules) -> Vec<Rule> {
     out
 }
 
+/// The ports a shared host guards: the public ports of the engines that run, and the ports of the custom rules.
+pub fn guarded(c: &Config, custom: &CustomRules) -> BTreeSet<(u16, Proto)> {
+    let mut out = BTreeSet::new();
+    for (enabled, key) in [
+        (c.mysql_enabled(), "MYSQL_PUBLIC_PORT"),
+        (c.postgres_enabled(), "POSTGRES_PUBLIC_PORT"),
+    ] {
+        if let (true, Ok(port)) = (enabled, c.get(key).parse::<u16>()) {
+            out.insert((port, Proto::Tcp));
+        }
+    }
+    out.extend(custom.iter().map(|r| (r.port, r.proto)));
+    out
+}
+
+/// The rule that ends the chain: everything else is dropped on a dedicated host, and goes on to Docker's chains on a
+/// shared one.
+pub fn last_rule(c: &Config) -> String {
+    let target = if c.shared() { "RETURN" } else { "DROP" };
+    format!("-A {CHAIN} -j {target}")
+}
+
 /// The guard of one family as the input of `iptables-restore --noflush`. Declaring the existing chain flushes it, so
 /// the whole guard is replaced in one atomic commit.
-pub fn rules(family: Family, c: &Config, custom: &CustomRules) -> String {
+/// A network in CIDR notation, as `docker network inspect` gives a subnet, with its family; `None` for anything else, so
+/// nothing but an address and a prefix reaches `iptables-restore`.
+pub fn network(s: &str) -> Option<(Family, String)> {
+    let (addr, prefix) = s.trim().split_once('/')?;
+    let ip: std::net::IpAddr = addr.parse().ok()?;
+    let prefix: u8 = prefix.parse().ok()?;
+    let (family, max) = if ip.is_ipv4() {
+        (Family::V4, 32)
+    } else {
+        (Family::V6, 128)
+    };
+    (prefix <= max).then(|| (family, format!("{ip}/{prefix}")))
+}
+
+/// The rules of one family. `own` are the subnets of the agent's own network (`databases`), which only a shared host
+/// needs: see the module's documentation.
+pub fn rules(family: Family, c: &Config, custom: &CustomRules, own: &[String]) -> String {
     let mut out = String::from("*filter\n");
     out.push_str(&format!(":{CHAIN} - [0:0]\n"));
     out.push_str(&format!(
@@ -225,14 +267,33 @@ pub fn rules(family: Family, c: &Config, custom: &CustomRules) -> String {
             r.port
         ));
     }
-    out.push_str(&format!("-A {CHAIN} -j DROP\n"));
-    out.push_str("COMMIT\n");
+    if c.shared() {
+        for (port, proto) in guarded(c, custom) {
+            out.push_str(&format!(
+                "-A {CHAIN} -p {} -m conntrack --ctstate DNAT --ctorigdstport {port} -j DROP\n",
+                proto.as_str()
+            ));
+        }
+        // A packet routed straight to a container's address, past every published port, was never translated. Docker
+        // accepts it for a published port all the same, and the last rule of a dedicated host is what drops it. Here
+        // the last rule returns, so whatever comes from outside into the agent's own network untranslated is dropped.
+        for net in own.iter().filter_map(|n| network(n)) {
+            if net.0 == family {
+                out.push_str(&format!(
+                    "-A {CHAIN} -d {} -m conntrack ! --ctstate DNAT -j DROP\n",
+                    net.1
+                ));
+            }
+        }
+    }
+    out.push_str(&last_rule(c));
+    out.push_str("\nCOMMIT\n");
     out
 }
 
 /// How many `-A` lines [`rules`] has: `status` compares it with the chain in the kernel.
-pub fn rule_count(family: Family, c: &Config, custom: &CustomRules) -> usize {
-    rules(family, c, custom)
+pub fn rule_count(family: Family, c: &Config, custom: &CustomRules, own: &[String]) -> usize {
+    rules(family, c, custom, own)
         .lines()
         .filter(|l| l.starts_with("-A "))
         .count()
@@ -243,12 +304,18 @@ pub fn jump() -> String {
     format!("-A DOCKER-USER -j {CHAIN}")
 }
 
-/// Whether the guard of one family is active, from `iptables -S DOCKER-USER` and `iptables -S DB-GUARD`.
-pub fn guard_active(docker_user: &str, chain: &str, expected_rules: usize) -> bool {
+/// Whether the guard of one family is active, from `iptables -S DOCKER-USER` and `iptables -S DB-GUARD`: the jump
+/// comes first, the chain ends with `last_rule` and has as many rules as [`rules`].
+pub fn guard_active(
+    docker_user: &str,
+    chain: &str,
+    expected_rules: usize,
+    last_rule: &str,
+) -> bool {
     let first = docker_user.lines().find(|l| l.starts_with("-A "));
     let appended: Vec<&str> = chain.lines().filter(|l| l.starts_with("-A ")).collect();
     first == Some(jump().as_str())
-        && chain.lines().last() == Some(format!("-A {CHAIN} -j DROP").as_str())
+        && chain.lines().last() == Some(last_rule)
         && appended.len() == expected_rules
 }
 
@@ -386,7 +453,7 @@ mod tests {
         );
         let mut custom = CustomRules::default();
         custom.allow("26379", &["192.0.2.10"]).unwrap();
-        let v4 = rules(Family::V4, &c, &custom);
+        let v4 = rules(Family::V4, &c, &custom, &[]);
         assert_eq!(
             v4,
             "*filter
@@ -403,7 +470,7 @@ mod tests {
 COMMIT
 "
         );
-        let v6 = rules(Family::V6, &c, &custom);
+        let v6 = rules(Family::V6, &c, &custom, &[]);
         assert!(
             v6.contains(
                 "-s 2001:db8::/48 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 25060"
@@ -412,13 +479,94 @@ COMMIT
         assert!(!v6.contains("203.0.113.7"));
         assert!(!v4.contains("2001:db8"));
         assert!(!v4.contains("--ctorigdstport 80") && !v4.contains("--ctorigdstport 443"));
-        assert_eq!(rule_count(Family::V4, &c, &custom), 9);
+        assert_eq!(rule_count(Family::V4, &c, &custom, &[]), 9);
+    }
+
+    #[test]
+    fn a_shared_host_drops_what_is_routed_into_its_network_untranslated() {
+        let c = config("HOST_PLACEMENT=shared\nMANAGED_POSTGRES_ENABLED=false\n");
+        let custom = CustomRules::default();
+        let own = [
+            "10.0.5.0/24".to_owned(),
+            "fd00:5::/64".to_owned(),
+            "10.0.6.0/24\n-A DB-GUARD -j ACCEPT".to_owned(),
+            "not a network".to_owned(),
+            "10.0.7.0/33".to_owned(),
+        ];
+        let v4 = rules(Family::V4, &c, &custom, &own);
+        assert!(
+            v4.ends_with(
+                "-A DB-GUARD -d 10.0.5.0/24 -m conntrack ! --ctstate DNAT -j DROP\n-A DB-GUARD -j RETURN\nCOMMIT\n"
+            ),
+            "{v4}"
+        );
+        assert!(!v4.contains("ACCEPT") && !v4.contains("10.0.6") && !v4.contains("10.0.7"));
+        assert!(!v4.contains("fd00"));
+        let v6 = rules(Family::V6, &c, &custom, &own);
+        assert!(v6.contains("-A DB-GUARD -d fd00:5::/64 -m conntrack ! --ctstate DNAT -j DROP\n"));
+        assert_eq!(
+            rule_count(Family::V4, &c, &custom, &own),
+            rule_count(Family::V4, &c, &custom, &[]) + 1
+        );
+        // A dedicated host's last rule drops it already.
+        let dedicated = config("");
+        assert_eq!(
+            rules(Family::V4, &dedicated, &custom, &own),
+            rules(Family::V4, &dedicated, &custom, &[])
+        );
+        assert_eq!(
+            network(" 10.0.5.0/24 "),
+            Some((Family::V4, "10.0.5.0/24".to_owned()))
+        );
+        assert_eq!(network("10.0.5.0"), None);
+    }
+
+    #[test]
+    fn a_shared_host_guards_only_its_own_ports() {
+        let c = config(
+            "HOST_PLACEMENT=shared\nMYSQL_TRUSTED_SOURCES=203.0.113.7\nMANAGED_POSTGRES_ENABLED=false\n",
+        );
+        let mut custom = CustomRules::default();
+        custom.allow("26379", &["192.0.2.10"]).unwrap();
+        let v4 = rules(Family::V4, &c, &custom, &[]);
+        assert_eq!(
+            v4,
+            "*filter
+:DB-GUARD - [0:0]
+-A DB-GUARD -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+-A DB-GUARD -i lo -j RETURN
+-A DB-GUARD -i docker0 -j RETURN
+-A DB-GUARD -i br-+ -j RETURN
+-A DB-GUARD -s 203.0.113.7 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 25060 -j RETURN
+-A DB-GUARD -s 192.0.2.10 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 26379 -j RETURN
+-A DB-GUARD -p tcp -m conntrack --ctstate DNAT --ctorigdstport 25060 -j DROP
+-A DB-GUARD -p tcp -m conntrack --ctstate DNAT --ctorigdstport 26379 -j DROP
+-A DB-GUARD -j RETURN
+COMMIT
+"
+        );
+        // Without trusted sources the engine's port is still the agent's: nobody outside reaches it.
+        let v6 = rules(Family::V6, &c, &custom, &[]);
+        assert!(v6.contains("--ctorigdstport 25060 -j DROP"));
+        assert!(!v6.contains("-s 203.0.113.7"));
+        assert!(!v6.contains("--ctorigdstport 25061"), "PostgreSQL is off");
+        assert!(!v4.contains("--ctorigdstport 80 ") && !v4.contains("--ctorigdstport 443 "));
+        assert_eq!(last_rule(&c), "-A DB-GUARD -j RETURN");
+        assert_eq!(rule_count(Family::V4, &c, &custom, &[]), 9);
+        let chain = v4
+            .lines()
+            .filter(|l| l.starts_with("-A "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let user = "-N DOCKER-USER\n-A DOCKER-USER -j DB-GUARD\n-A DOCKER-USER -j RETURN";
+        assert!(guard_active(user, &chain, 9, &last_rule(&c)));
+        assert!(!guard_active(user, &chain, 9, "-A DB-GUARD -j DROP"));
     }
 
     #[test]
     fn a_disabled_engine_opens_nothing() {
         let c = config("MANAGED_MYSQL_ENABLED=false\nMYSQL_TRUSTED_SOURCES=203.0.113.7\n");
-        assert!(!rules(Family::V4, &c, &CustomRules::default()).contains("25060"));
+        assert!(!rules(Family::V4, &c, &CustomRules::default(), &[]).contains("25060"));
     }
 
     #[test]
@@ -453,24 +601,27 @@ COMMIT
     fn status_wants_the_jump_first_and_every_rule() {
         let c = config("");
         let custom = CustomRules::default();
-        let n = rule_count(Family::V4, &c, &custom);
+        let n = rule_count(Family::V4, &c, &custom, &[]);
         let chain = format!(
             "-N DB-GUARD\n{}",
-            rules(Family::V4, &c, &custom)
+            rules(Family::V4, &c, &custom, &[])
                 .lines()
                 .filter(|l| l.starts_with("-A "))
                 .map(|l| format!("{l}\n"))
                 .collect::<String>()
         );
         let user = "-N DOCKER-USER\n-A DOCKER-USER -j DB-GUARD\n-A DOCKER-USER -j RETURN\n";
-        assert!(guard_active(user, chain.trim_end(), n));
+        let last = last_rule(&c);
+        assert_eq!(last, "-A DB-GUARD -j DROP");
+        assert!(guard_active(user, chain.trim_end(), n, &last));
         assert!(!guard_active(
             "-N DOCKER-USER\n-A DOCKER-USER -j RETURN\n-A DOCKER-USER -j DB-GUARD\n",
             &chain,
-            n
+            n,
+            &last
         ));
-        assert!(!guard_active(user, &chain, n + 1));
-        assert!(!guard_active(user, "-N DB-GUARD\n", 0));
+        assert!(!guard_active(user, &chain, n + 1, &last));
+        assert!(!guard_active(user, "-N DB-GUARD\n", 0, &last));
     }
 
     #[test]

@@ -73,6 +73,15 @@
     if (!list.includes(ip)) set(key, [...list, ip].join(' '));
   }
 
+  /** The messages that belong to no field of the form: the server's general ones, and those of a setting the form does
+   * not show, such as a refused placement. They show above the buttons, so no refusal goes unseen. */
+  const general = $derived.by(() => {
+    const shown = new Set(fields.map((f) => f.key));
+    return Object.entries(errors)
+      .filter(([k]) => !shown.has(k))
+      .flatMap(([, v]) => v);
+  });
+
   const describedBy = (f: FormField) =>
     [f.help && `${id(f.key)}-help`, errors[f.key]?.length && `${id(f.key)}-error`].filter(Boolean).join(' ') || undefined;
 </script>
@@ -262,10 +271,10 @@
       {/if}
     {/if}
   {/each}
-  {#if errors.settings?.length}
-    <p role="alert" class="flex items-start gap-1.5 text-[13px] leading-5 text-red-600 dark:text-red-400">
+  {#if general.length}
+    <p id="dbh-settings-problem" tabindex="-1" role="alert" class="flex items-start gap-1.5 text-[13px] leading-5 text-red-600 outline-none dark:text-red-400">
       <Reicon name="alert-circle" class="mt-0.5 size-3.5 shrink-0" />
-      {errors.settings[0]}
+      <span>{general.join(' ')}</span>
     </p>
   {/if}
 </div>

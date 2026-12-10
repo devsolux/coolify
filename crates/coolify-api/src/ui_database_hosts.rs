@@ -69,7 +69,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
 use coolify_db::servers::ServerRow;
-use coolify_dbhost::config::Module;
+use coolify_dbhost::config::{Module, Placement};
 use coolify_dbhost::protocol::{Action, AgentError, ErrorCode, Request, Secrets};
 use coolify_dbhost::settings::{Mode, shape};
 use coolify_dbhost_control::agent::CallError;
@@ -274,6 +274,12 @@ fn text(row: &ServerRow, key: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// The placement a server gets as a database host (ADR 0021): the server coolify-rs runs on is shared, every other
+/// server dedicated. It is never stored: the server says it.
+fn placement_of(row: &ServerRow) -> Placement {
+    Placement::of_server(crate::place_resource::is_localhost(row))
+}
+
 fn reasons_json(reasons: &[Reason]) -> Value {
     reasons
         .iter()
@@ -389,6 +395,7 @@ async fn eligible(State(state): State<AppState>, Extension(ctx): Extension<AuthC
             "uuid": row.uuid,
             "name": text(&row, "name"),
             "ip": text(&row, "ip"),
+            "placement": placement_of(&row),
             "eligible": reasons.is_empty(),
             "reasons": reasons_json(&reasons),
         }));
@@ -466,6 +473,7 @@ async fn status(
         eligibility::reasons(&crate::database_hosts::candidate(&state, &row, &enrolled).await?);
     Ok(ok(json!({
         "host": host,
+        "placement": placement_of(&row),
         "eligible": reasons.is_empty(),
         "reasons": reasons_json(&reasons),
         "admin": ctx.is_team_admin(),
@@ -851,6 +859,13 @@ impl SettingsInput {
         out
     }
 
+    /// The settings of a setup of this server: coolify-rs, not the form, names its placement (ADR 0021).
+    fn placed(mut self, row: &ServerRow) -> SettingsInput {
+        self.values
+            .insert("HOST_PLACEMENT".into(), json!(placement_of(row).as_str()));
+        self
+    }
+
     /// What the Activity page shows: the values, what is removed, and the names of the secrets.
     fn summary(&self) -> Value {
         let secrets = self.secrets();
@@ -966,6 +981,7 @@ async fn enroll_check(
     team_admin(&ctx)?;
     let row = server(&state, &ctx, &input.server).await?;
     enrollable(&state, dbhosts, &row).await?;
+    let input = input.placed(&row);
     let answer = check_with_agent(dbhosts, row.id, Mode::Enroll, &input).await?;
     Ok(ok(answer).into_response())
 }
@@ -986,6 +1002,7 @@ async fn enroll(
         )]));
     }
     enrollable(&state, dbhosts, &row).await?;
+    let input = input.placed(&row);
     check_with_agent(dbhosts, row.id, Mode::Enroll, &input).await?;
     let mut task = Task::new(Action::Enroll);
     task.args = input.args();
@@ -1257,6 +1274,9 @@ async fn firewall_deny(
 struct RecoverInput {
     #[serde(default)]
     server: String,
+    /// Set by coolify-rs from the server, never from the request (ADR 0021).
+    #[serde(skip)]
+    placement: Option<Placement>,
     #[serde(default)]
     values: Map<String, Value>,
     #[serde(default)]
@@ -1272,6 +1292,9 @@ impl RecoverInput {
         let mut args = Map::new();
         args.insert("values".into(), Value::Object(self.values.clone()));
         args.insert("from".into(), json!("s3"));
+        if let Some(placement) = self.placement {
+            args.insert("placement".into(), json!(placement.as_str()));
+        }
         if let Some(run) = self.run.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             args.insert("run".into(), json!(run));
         }
@@ -1298,6 +1321,12 @@ impl RecoverInput {
         })
     }
 
+    /// The recovery onto this server, in its placement.
+    fn placed(mut self, row: &ServerRow) -> RecoverInput {
+        self.placement = Some(placement_of(row));
+        self
+    }
+
     fn request(&self, action: Action) -> Request {
         let mut request = Request::new(new_id(), action);
         request.args = self.args();
@@ -1315,6 +1344,7 @@ async fn recover_runs(
     team_admin(&ctx)?;
     let row = server(&state, &ctx, &input.server).await?;
     enrollable(&state, dbhosts, &row).await?;
+    let input = input.placed(&row);
     let answer = dbhosts
         .read(row.id, &input.request(Action::RecoverRuns))
         .await
@@ -1338,6 +1368,7 @@ async fn recover(
         )]));
     }
     enrollable(&state, dbhosts, &row).await?;
+    let input = input.placed(&row);
     let mut task = Task::new(Action::Recover);
     let request = input.request(Action::Recover);
     task.args = request.args;
@@ -1457,13 +1488,29 @@ async fn remove(
     Ok(accepted(json!({ "job": job })))
 }
 
-async fn form(State(state): State<AppState>) -> ApiResult {
+/// The settings form of a server's database host: a dedicated host's, or a shared host's on the server coolify-rs
+/// runs on (ADR 0021). Without a server, a dedicated host's.
+async fn form(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Query(q): Query<ServerQuery>,
+) -> ApiResult {
     hosts(&state)?;
+    let placement = if q.server.is_empty() {
+        Placement::Dedicated
+    } else {
+        placement_of(&server(&state, &ctx, &q.server).await?)
+    };
     let groups: Vec<Value> = coolify_dbhost::form::Group::ALL
         .iter()
         .map(|g| json!({ "id": g, "title": g.title(), "description": g.description() }))
         .collect();
-    Ok(ok(json!({ "groups": groups, "fields": coolify_dbhost::form::fields() })).into_response())
+    Ok(ok(json!({
+        "placement": placement,
+        "groups": groups,
+        "fields": coolify_dbhost::form::fields(placement),
+    }))
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -1502,11 +1549,14 @@ async fn setup(
     let available: Vec<Module> =
         serde_json::from_value(current["available"].clone()).unwrap_or_default();
     let profile = coolify_dbhost::profiles::matching(&facts);
+    let placement = placement_of(&row);
     let values: Map<String, Value> = coolify_dbhost::profiles::starting_values(profile, &available)
         .into_iter()
+        .filter(|(k, _)| placement.offers(k))
         .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
         .collect();
     Ok(ok(json!({
+        "placement": placement,
         "facts": facts,
         "available": available,
         "client": info.get("client").cloned().unwrap_or(Value::Null),

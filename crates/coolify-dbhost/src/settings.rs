@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::access;
 use crate::config::{
-    Config, HostEnv, HostFacts, KEYS, Module, Problem, find, modules_for, safe_text,
+    Config, HostEnv, HostFacts, KEYS, Module, Placement, Problem, find, modules_for, safe_text,
     setting_allowed, validate,
 };
 use crate::protocol::Secrets;
@@ -186,7 +186,9 @@ pub fn propose(
     for k in &remove {
         env.remove(k);
     }
+    // A shared host leaves fail2ban alone (ADR 0021).
     if mode == Mode::Enroll
+        && !Config::resolve(&env, facts).shared()
         && let Some(ip) = client
     {
         let ignored = access::with_ignored(env.get("FAIL2BAN_IGNORE_IPS").unwrap_or_default(), ip);
@@ -194,6 +196,7 @@ pub fn propose(
     }
     let config = Config::resolve(&env, facts);
     let mut problems = validate(&config);
+    problems.extend(placement_problems(&env, config.placement()));
     if let Some(p) = access::lockout_problem(&config, client) {
         problems.push(p);
     }
@@ -220,6 +223,24 @@ pub fn propose(
         changed,
         modules,
     })
+}
+
+/// The settings a host of this placement does not use, set away from their defaults (ADR 0021): a shared host leaves
+/// the server's own configuration alone, and only a shared host has a memory share.
+pub fn placement_problems(env: &HostEnv, placement: Placement) -> Vec<Problem> {
+    KEYS.iter()
+        .filter(|k| !placement.offers(k.name))
+        .filter(|k| env.get(k.name).is_some_and(|v| !v.is_empty() && v != k.default))
+        .map(|k| {
+            let why = match placement {
+                Placement::Shared => {
+                    "configures the server itself, which a database host on the server Coolify runs on leaves unchanged"
+                }
+                Placement::Dedicated => "applies only to a database host on the server Coolify runs on",
+            };
+            Problem::at(k.name, format!("{} {why}", k.name))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -270,6 +291,100 @@ mod tests {
         );
         assert!(!p.config.mysql_enabled());
         assert_eq!(p.modules, Module::ALL.to_vec());
+    }
+
+    #[test]
+    fn a_shared_host_keeps_coolify_rs_out_of_fail2ban_and_refuses_the_servers_own_settings() {
+        let p = propose(
+            &HostEnv::default(),
+            Mode::Enroll,
+            &args(json!({"values": {"HOST_PLACEMENT": "shared", "SHARED_MEMORY_PERCENT": "40", "SERVER_TIMEZONE": "UTC"}})),
+            &Secrets::default(),
+            &FACTS,
+            "10.0.1.5".parse().ok(),
+        )
+        .unwrap();
+        assert!(p.config.shared());
+        assert_eq!(p.env.get("FAIL2BAN_IGNORE_IPS"), None);
+        assert_eq!(p.config.memory_mb(&FACTS), 7923 * 40 / 100);
+
+        let e = propose(
+            &HostEnv::default(),
+            Mode::Enroll,
+            &args(json!({"values": {"HOST_PLACEMENT": "shared", "SSH_HARDENING": "force", "APT_UPGRADE": "true", "SWAP_SIZE_MB": "1024"}})),
+            &Secrets::default(),
+            &FACTS,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(keys(&e), ["SWAP_SIZE_MB", "SSH_HARDENING"]);
+        assert!(
+            e[0].message.contains("leaves unchanged"),
+            "{}",
+            e[0].message
+        );
+    }
+
+    #[test]
+    fn a_dedicated_host_has_no_memory_share() {
+        let e = propose(
+            &HostEnv::default(),
+            Mode::Enroll,
+            &args(json!({"values": {"SHARED_MEMORY_PERCENT": "40"}})),
+            &Secrets::default(),
+            &FACTS,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(keys(&e), ["SHARED_MEMORY_PERCENT"]);
+        let base = HostEnv::parse("HOST_PLACEMENT=dedicated\n").unwrap();
+        let e = propose(
+            &base,
+            Mode::Settings,
+            &args(json!({"values": {"SHARED_MEMORY_PERCENT": "60"}})),
+            &Secrets::default(),
+            &FACTS,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(keys(&e), ["SHARED_MEMORY_PERCENT"]);
+    }
+
+    #[test]
+    fn the_placement_is_fixed_after_setup_and_the_share_is_not() {
+        let base = HostEnv::parse("HOST_PLACEMENT=shared\n").unwrap();
+        let e = propose(
+            &base,
+            Mode::Settings,
+            &args(json!({"values": {"HOST_PLACEMENT": "dedicated"}})),
+            &Secrets::default(),
+            &FACTS,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(keys(&e), ["HOST_PLACEMENT"]);
+        // Nor reset to the default by removing it: a shared host would be hardened as a dedicated one.
+        let e = propose(
+            &base,
+            Mode::Settings,
+            &args(json!({"remove": ["HOST_PLACEMENT"]})),
+            &Secrets::default(),
+            &FACTS,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(keys(&e), ["HOST_PLACEMENT"]);
+        let p = propose(
+            &base,
+            Mode::Settings,
+            &args(json!({"values": {"SHARED_MEMORY_PERCENT": "60"}})),
+            &Secrets::default(),
+            &FACTS,
+            None,
+        )
+        .unwrap();
+        assert!(p.changed.contains(&"SHARED_MEMORY_PERCENT".to_owned()));
+        assert_eq!(p.modules, [Module::Mysql, Module::Postgresql]);
     }
 
     #[test]

@@ -15,7 +15,9 @@ use std::net::IpAddr;
 
 use coolify_dbhost::access;
 use coolify_dbhost::backup::{self as rules, BACKUP_KEY, Repository, RunStatus, Snapshot};
-use coolify_dbhost::config::{Config, HostEnv, HostFacts, Module, Problem, summary, validate};
+use coolify_dbhost::config::{
+    Config, HostEnv, HostFacts, KEYS, Module, Placement, Problem, summary, validate,
+};
 use coolify_dbhost::paths::{ETC_DIR, STATE_DIR};
 use coolify_dbhost::protocol::{AgentError, ErrorCode, Request};
 use coolify_dbhost::restore::{Part, Spec};
@@ -105,8 +107,10 @@ pub fn bootstrap(
     s3_secret: Option<&str>,
     client: Option<IpAddr>,
     facts: &HostFacts,
+    placement: Placement,
 ) -> Result<HostEnv, Vec<Problem>> {
     let mut env = HostEnv::default();
+    env.set("HOST_PLACEMENT", placement.as_str());
     let mut problems = Vec::new();
     for (key, value) in values {
         if from != Repository::S3 || !S3_KEYS.contains(&key.as_str()) {
@@ -141,7 +145,8 @@ pub fn bootstrap(
             env.set("BACKUP_S3_ENABLED", "false");
         }
     }
-    if let Some(ip) = client {
+    // A shared host leaves fail2ban alone (ADR 0021).
+    if let (Some(ip), Placement::Dedicated) = (client, placement) {
         env.set("FAIL2BAN_IGNORE_IPS", ip.to_string());
     }
     if problems.is_empty() {
@@ -155,8 +160,9 @@ pub fn bootstrap(
 }
 
 /// The lost server's settings as the backup brought them back, with what made this recovery work: the S3 settings it
-/// read the backups with, or the backup directory it found them in, and coolify-rs's address kept, in
-/// `SSH_ALLOWED_CIDRS` when that list is not empty, and clear of fail2ban.
+/// read the backups with, or the backup directory it found them in, this server's placement (ADR 0021) without the
+/// settings it does not use, and on a dedicated server coolify-rs's address kept, in `SSH_ALLOWED_CIDRS` when that list
+/// is not empty, and clear of fail2ban.
 pub fn adopt(
     restored: &HostEnv,
     bootstrap: &HostEnv,
@@ -199,7 +205,22 @@ pub fn adopt(
             }
         }
     }
-    if let Some(ip) = client {
+    let placement = bootstrap.get("HOST_PLACEMENT").unwrap_or("dedicated");
+    if env.get("HOST_PLACEMENT").unwrap_or("dedicated") != placement {
+        env.set("HOST_PLACEMENT", placement);
+        notes.push(match placement {
+            "shared" => "HOST_PLACEMENT is shared: this server runs Coolify".to_owned(),
+            other => format!("HOST_PLACEMENT is {other}: this server is a server of its own"),
+        });
+    }
+    let target = Placement::parse(placement).unwrap_or(Placement::Shared);
+    for k in KEYS {
+        if !target.offers(k.name) && env.get(k.name).is_some() {
+            env.remove(k.name);
+            notes.push(format!("{} is not used on this server", k.name));
+        }
+    }
+    if let (Some(ip), Placement::Dedicated) = (client, target) {
         let cidrs = env.get("SSH_ALLOWED_CIDRS").unwrap_or_default().to_owned();
         if !access::allows(&cidrs, ip) {
             env.set("SSH_ALLOWED_CIDRS", access::with_ignored(&cidrs, ip));
@@ -257,12 +278,22 @@ pub fn input(h: &dyn Host, r: &Request, client: Option<IpAddr>) -> Result<Input,
         Some(Value::Object(m)) => m.clone(),
         Some(_) => return Err(AgentError::invalid("values", "values must be an object.")),
     };
+    let placement = r
+        .args
+        .get("placement")
+        .and_then(Value::as_str)
+        .and_then(Placement::parse)
+        .ok_or_else(|| AgentError::invalid("placement", "placement is dedicated or shared."))?;
+    if let Some(p) = ops::placement_refusal(h, placement) {
+        return Err(AgentError::new(ErrorCode::Refused, p.message));
+    }
     let env = bootstrap(
         from,
         &values,
         r.secrets.get(S3_SECRET),
         client,
         &settings::facts(h),
+        placement,
     )
     .map_err(|problems| {
         let first = problems.first().cloned().unwrap_or(Problem {
@@ -483,10 +514,13 @@ pub fn restore_files(
             "the backup {run} has no snapshot of its files"
         )));
     };
-    h.must(
-        "install",
-        &["-d", "-m", "0711", "-o", "root", "-g", "root", "/data"],
-    )?;
+    // On a shared host `/data` holds coolify-rs's data too, and keeps its mode (ADR 0021).
+    if !(c.shared() && h.exists("/data")) {
+        h.must(
+            "install",
+            &["-d", "-m", "0711", "-o", "root", "-g", "root", "/data"],
+        )?;
+    }
     for dir in [mysql::HOME, postgresql::HOME] {
         h.must(
             "install",
@@ -494,6 +528,11 @@ pub fn restore_files(
         )?;
     }
     for path in &paths {
+        // The registry logins of a shared host's Docker are coolify-rs's: they stay as they are.
+        if path == DOCKER_CONFIG && c.shared() {
+            log.info(&format!("{path} stays as it is on this server"))?;
+            continue;
+        }
         if path == DOCKER_CONFIG {
             let out = r.run(from, &["dump", "--quiet", &id, &format!("/files{path}")])?;
             if !out.ok() {
@@ -794,6 +833,7 @@ mod tests {
             Some("s3cret-value"),
             Some(ip),
             &facts(),
+            Placement::Dedicated,
         )
         .unwrap();
         assert_eq!(env.get("BACKUP_S3_ENABLED"), Some("true"));
@@ -810,6 +850,7 @@ mod tests {
             None,
             None,
             &facts(),
+            Placement::Dedicated,
         )
         .unwrap_err();
         let keys: Vec<_> = problems.iter().filter_map(|p| p.key.clone()).collect();
@@ -827,6 +868,7 @@ mod tests {
             Some("s"),
             None,
             &facts(),
+            Placement::Dedicated,
         )
         .unwrap_err();
         assert_eq!(problems[0].key.as_deref(), Some("BACKUP_S3_ENDPOINT"));
@@ -837,11 +879,20 @@ mod tests {
                 &values(&[("BACKUP_S3_BUCKET", "b")]),
                 None,
                 None,
-                &facts()
+                &facts(),
+                Placement::Dedicated
             )
             .is_err()
         );
-        let env = bootstrap(Repository::Server, &Map::new(), None, None, &facts()).unwrap();
+        let env = bootstrap(
+            Repository::Server,
+            &Map::new(),
+            None,
+            None,
+            &facts(),
+            Placement::Dedicated,
+        )
+        .unwrap();
         assert_eq!(env.get("BACKUP_LOCAL_ENABLED"), Some("true"));
     }
 
@@ -882,6 +933,50 @@ mod tests {
         let (env, _) = adopt(&restored, &HostEnv::default(), Repository::Server, None);
         assert_eq!(env.get("BACKUP_DIR"), None);
         assert_eq!(env.get("BACKUP_LOCAL_ENABLED"), Some("true"));
+    }
+
+    #[test]
+    fn a_recovery_onto_the_coolify_rs_server_makes_a_shared_host() {
+        let ip: IpAddr = "10.0.1.5".parse().unwrap();
+        let start = bootstrap(
+            Repository::Server,
+            &Map::new(),
+            None,
+            Some(ip),
+            &facts(),
+            Placement::Shared,
+        )
+        .unwrap();
+        assert_eq!(start.get("HOST_PLACEMENT"), Some("shared"));
+        assert_eq!(start.get("FAIL2BAN_IGNORE_IPS"), None);
+        // The lost host was a dedicated one, with its own SSH and fail2ban settings.
+        let restored = HostEnv::parse(
+            "PUBLIC_HOST=db.example.com\nSSH_ALLOWED_CIDRS=198.51.100.0/24\nFAIL2BAN_IGNORE_IPS=198.51.100.1\nSWAP_SIZE_MB=2048\n",
+        )
+        .unwrap();
+        let (env, notes) = adopt(&restored, &start, Repository::Server, Some(ip));
+        assert_eq!(env.get("HOST_PLACEMENT"), Some("shared"));
+        assert_eq!(env.get("PUBLIC_HOST"), Some("db.example.com"));
+        for gone in ["SSH_ALLOWED_CIDRS", "FAIL2BAN_IGNORE_IPS", "SWAP_SIZE_MB"] {
+            assert_eq!(env.get(gone), None, "{gone}");
+            assert!(notes.iter().any(|n| n.starts_with(gone)), "{notes:?}");
+        }
+        assert!(notes.iter().any(|n| n.contains("this server runs Coolify")));
+
+        // And back: a shared host recovered onto a server of its own loses its memory share.
+        let restored = HostEnv::parse("HOST_PLACEMENT=shared\nSHARED_MEMORY_PERCENT=40\n").unwrap();
+        let start = bootstrap(
+            Repository::Server,
+            &Map::new(),
+            None,
+            None,
+            &facts(),
+            Placement::Dedicated,
+        )
+        .unwrap();
+        let (env, _) = adopt(&restored, &start, Repository::Server, None);
+        assert_eq!(env.get("HOST_PLACEMENT"), Some("dedicated"));
+        assert_eq!(env.get("SHARED_MEMORY_PERCENT"), None);
     }
 
     #[test]

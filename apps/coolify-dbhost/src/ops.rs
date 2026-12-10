@@ -4,7 +4,7 @@ use std::io;
 use std::net::IpAddr;
 
 use coolify_dbhost::capacity;
-use coolify_dbhost::config::{Config, HostFacts, Module, Problem};
+use coolify_dbhost::config::{Config, HostFacts, Module, Placement, Problem};
 use coolify_dbhost::protocol::{Action, AgentError, ErrorCode, Request};
 use coolify_dbhost::settings::{Mode, Proposal, propose};
 use coolify_dbhost::{access, paths};
@@ -64,6 +64,38 @@ pub fn check_enrollment(host: &dyn Host) -> Result<(), AgentError> {
         check_data_directories(host)?;
     }
     Ok(())
+}
+
+/// Whether coolify-rs runs on this server: it has a container named `coolify`, running or not.
+pub fn runs_coolify(host: &dyn Host) -> bool {
+    host.run(
+        "docker",
+        &[
+            "ps",
+            "--all",
+            "--filter",
+            "name=^coolify$",
+            "--format",
+            "{{.Names}}",
+        ],
+        None,
+    )
+    .is_ok_and(|o| o.ok() && o.stdout.lines().any(|l| l.trim() == "coolify"))
+}
+
+/// Why a host of this placement cannot be set up on this server (ADR 0021): a shared host lives beside coolify-rs, and
+/// a dedicated host's hardening would take over coolify-rs's server.
+pub fn placement_refusal(host: &dyn Host, placement: Placement) -> Option<Problem> {
+    let message = match (placement, runs_coolify(host)) {
+        (Placement::Shared, false) => {
+            "Coolify does not run on this server, so a database host cannot share the server with it."
+        }
+        (Placement::Dedicated, true) => {
+            "Coolify runs on this server. Its database host shares the server and cannot be a dedicated one."
+        }
+        _ => return None,
+    };
+    Some(Problem::at("HOST_PLACEMENT", message.to_owned()))
 }
 
 pub fn check_data_directories(host: &dyn Host) -> Result<(), AgentError> {
@@ -143,6 +175,11 @@ pub fn proposal(
     let base = settings::read(host).map_err(|e| Err(failed(e)))?;
     let facts = settings::facts(host);
     let p = propose(&base, mode, &r.args, &r.secrets, &facts, client).map_err(Ok)?;
+    if mode == Mode::Enroll
+        && let Some(problem) = placement_refusal(host, p.config.placement())
+    {
+        return Err(Ok(vec![problem]));
+    }
     let engines = engine_problems(&p.config);
     if !engines.is_empty() {
         return Err(Ok(engines));
@@ -160,7 +197,7 @@ fn plan_json(c: &Config, facts: &HostFacts) -> Value {
     }
 }
 
-fn modules_json(modules: &[Module]) -> Value {
+fn modules_json(modules: &[Module], placement: Placement) -> Value {
     Value::Array(
         modules
             .iter()
@@ -168,7 +205,7 @@ fn modules_json(modules: &[Module]) -> Value {
                 json!({
                     "module": m,
                     "title": m.title(),
-                    "description": m.description(),
+                    "description": m.description_for(placement),
                     "available": available(*m),
                 })
             })
@@ -217,7 +254,7 @@ pub fn check_settings(
             "ok": true,
             "problems": [],
             "changed": p.changed,
-            "modules": modules_json(&p.modules),
+            "modules": modules_json(&p.modules, p.config.placement()),
             "resolved": p.config.redacted(),
             "backups": {"local": p.config.local_enabled(), "s3": p.config.s3_enabled()},
             "capacity": plan_json(&p.config, &facts),
@@ -1195,6 +1232,23 @@ mod tests {
     use super::*;
     use crate::testing::Fake;
     use coolify_dbhost::config::{HostEnv, HostFacts};
+
+    #[test]
+    fn the_placement_must_fit_the_server() {
+        let plain = Fake::default();
+        assert!(!runs_coolify(&plain));
+        assert_eq!(placement_refusal(&plain, Placement::Dedicated), None);
+        let p = placement_refusal(&plain, Placement::Shared).unwrap();
+        assert_eq!(p.key.as_deref(), Some("HOST_PLACEMENT"));
+        assert!(p.message.contains("does not run on this server"));
+
+        let coolify = Fake::default();
+        coolify.answer("docker ps --all --filter name=^coolify$", 0, "coolify\n");
+        assert!(runs_coolify(&coolify));
+        assert_eq!(placement_refusal(&coolify, Placement::Shared), None);
+        let p = placement_refusal(&coolify, Placement::Dedicated).unwrap();
+        assert!(p.message.contains("Coolify runs on this server"));
+    }
 
     fn config(text: &str) -> Config {
         let facts = HostFacts {

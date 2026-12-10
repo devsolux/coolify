@@ -145,7 +145,7 @@
     focusOn('configure-title');
     if (form && setup) return;
     try {
-      const [f, s] = await Promise.all([databaseHostsUi.form(), databaseHostsUi.setup(selected)]);
+      const [f, s] = await Promise.all([databaseHostsUi.form(selected), databaseHostsUi.setup(selected)]);
       form = f;
       setup = s;
       values = { ...s.values };
@@ -211,7 +211,7 @@
     if (!result) await check();
     if (!result) {
       await tick();
-      document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      (document.querySelector<HTMLElement>('[aria-invalid="true"]') ?? document.getElementById('dbh-settings-problem'))?.focus();
       return;
     }
     step = 4;
@@ -336,7 +336,9 @@
           servers={servers}
           bind:selected
           emptyTitle="No server can become a database host"
-          emptyDescription="Add a dedicated Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it."
+          emptyDescription={servers.some((s) => !s.eligible)
+            ? 'Add a dedicated Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it, or fix what keeps one of the servers below from becoming one.'
+            : 'Add a dedicated Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it.'}
         />
 
         {#if startProblem}
@@ -399,6 +401,14 @@
             The server checks the settings as you type. Nothing changes on it yet.
           </p>
         </div>
+        {#if setup?.placement === 'shared'}
+          <Callout type="warning" title="The databases share this server with Coolify">
+            Coolify, its proxy and its applications stay, and Docker is not restarted. Coolify leaves the server's SSH,
+            firewall, swap and updates as they are, guards only the ports of its own databases, and sizes them for the share
+            set in Memory for Databases (%) under Engines. If this server fails, Coolify, its applications and the databases go down together, and a restore starts with
+            reinstalling Coolify. The applications and the databases also compete for its memory, CPU and disk.
+          </Callout>
+        {/if}
         {#if configProblem}
           <div role="alert" class="flex flex-col gap-3">
             <Callout type="danger" title="The settings could not be loaded">{configProblem}</Callout>
@@ -527,7 +537,10 @@
           <DatabaseHostTask server={chosen.uuid} id={setupJob.id} onupdate={setupUpdate} />
         </div>
         {#if setupState === 'succeeded'}
-          <Callout type="success" title="{label(chosen)} is a database host">The server is set up and hardened. Its Overview shows what it can hold.</Callout>
+          <Callout type="success" title="{label(chosen)} is a database host">
+            {setup?.placement === 'shared' ? 'The databases are set up beside Coolify.' : 'The server is set up and hardened.'} Its
+            Overview shows what it can hold.
+          </Callout>
         {:else if setupState === 'failed'}
           <Callout type="danger" title="The setup failed">
             The log above says what went wrong. Fix it, then set up again with the same or changed settings.

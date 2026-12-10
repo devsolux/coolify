@@ -112,7 +112,7 @@
   <div class="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
     <div class="min-w-0">
       <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Database Hosts</h1>
-      <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">Dedicated servers that Coolify keeps for databases only.</p>
+      <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">Servers whose databases Coolify sets up, backs up and watches.</p>
     </div>
     {#if admin && hosts?.length}
       {@render newHost()}
@@ -136,8 +136,8 @@
     <Empty
       title="No database hosts yet"
       description={admin
-        ? 'A database host is a dedicated Ubuntu 24.04 server that Coolify reaches as root over SSH. It runs databases and nothing else: no proxy, no applications.'
-        : 'A database host is a dedicated server that Coolify keeps for databases only. Team owners and admins can add one.'}
+        ? 'A database host is an Ubuntu 24.04 server that Coolify reaches as root over SSH and keeps for databases only: no proxy, no applications. The server Coolify runs on can be one too, beside Coolify and its applications.'
+        : 'A database host is a server whose databases Coolify sets up, backs up and watches. Team owners and admins can add one.'}
       iconName="database"
       size="lg"
       contents={admin ? newHost : undefined}

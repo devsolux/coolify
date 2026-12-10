@@ -2,6 +2,9 @@
 //!
 //! Hardens Ubuntu 24.04, installs Docker Engine and closes the Docker/ufw bypass. A lockout guard around the ufw and
 //! sshd changes puts the old settings back when coolify-rs cannot connect afterwards.
+//!
+//! A shared host (ADR 0021) runs on the server coolify-rs runs on. There the module sets up only what the agent
+//! itself needs ([`run_shared`]); the server, Docker and its settings stay coolify-rs's and the server owner's.
 
 use std::io;
 use std::net::IpAddr;
@@ -36,6 +39,9 @@ pub const PACKAGES: &[&str] = &[
     "earlyoom",
     "bash-completion",
 ];
+/// What the agent needs on a shared host, where Docker is coolify-rs's and already there.
+pub const SHARED_PACKAGES: &[&str] =
+    &["ca-certificates", "curl", "openssl", "iptables", "iproute2"];
 pub const DOCKER_PACKAGES: &[&str] = &[
     "docker-ce",
     "docker-ce-cli",
@@ -74,6 +80,7 @@ const UNATTENDED: &str = include_str!("../assets/52-coolify-dbhost-unattended-up
 const APT: &str = include_str!("../assets/90-coolify-dbhost-apt");
 const FIREWALL_SERVICE: &str = include_str!("../assets/coolify-dbhost-firewall.service");
 const DOCKER_DROP_IN: &str = include_str!("../assets/docker-firewall.conf");
+const DOCKER_DROP_IN_SHARED: &str = include_str!("../assets/docker-firewall-shared.conf");
 
 /// What the hardening reads besides the server.
 pub struct Ctx<'a> {
@@ -355,18 +362,14 @@ pub fn reserved_ports(c: &Config) -> String {
     )
 }
 
-fn setup_sysctl(c: &Ctx) -> io::Result<()> {
+/// Writes and loads the reserved local ports: they only keep outgoing connections off the agent's ports.
+fn load_reserved_ports(c: &Ctx) -> io::Result<()> {
     let h = c.host;
-    c.log.step("Kernel parameters")?;
-    h.write_if_changed("/etc/modules-load.d/coolify-dbhost.conf", 0o644, BBR)?;
-    let _ = h.run("modprobe", &["tcp_bbr"], None);
-    h.write_if_changed("/etc/sysctl.d/99-coolify-dbhost.conf", 0o644, SYSCTL)?;
     h.write_if_changed(
         "/etc/sysctl.d/98-coolify-dbhost-ports.conf",
         0o644,
         &reserved_ports(c.config),
     )?;
-    // A kernel without a module (BBR) refuses one value; the others are applied, and the module goes on.
     if !h.succeeds(
         "sysctl",
         &[
@@ -377,6 +380,17 @@ fn setup_sysctl(c: &Ctx) -> io::Result<()> {
     ) {
         c.log.warn("the reserved ports were not accepted")?;
     }
+    Ok(())
+}
+
+fn setup_sysctl(c: &Ctx) -> io::Result<()> {
+    let h = c.host;
+    c.log.step("Kernel parameters")?;
+    h.write_if_changed("/etc/modules-load.d/coolify-dbhost.conf", 0o644, BBR)?;
+    let _ = h.run("modprobe", &["tcp_bbr"], None);
+    h.write_if_changed("/etc/sysctl.d/99-coolify-dbhost.conf", 0o644, SYSCTL)?;
+    load_reserved_ports(c)?;
+    // A kernel without a module (BBR) refuses one value; the others are applied, and the module goes on.
     if !h.succeeds(
         "sysctl",
         &["--quiet", "--load", "/etc/sysctl.d/99-coolify-dbhost.conf"],
@@ -737,7 +751,12 @@ fn setup_container_guard(c: &Ctx) -> io::Result<()> {
         FIREWALL_SERVICE,
     )?;
     h.create_dir("/etc/systemd/system/docker.service.d", 0o755)?;
-    units |= h.write_if_changed(DOCKER_DROP_IN_PATH, 0o644, DOCKER_DROP_IN)?;
+    let drop_in = if c.config.shared() {
+        DOCKER_DROP_IN_SHARED
+    } else {
+        DOCKER_DROP_IN
+    };
+    units |= h.write_if_changed(DOCKER_DROP_IN_PATH, 0o644, drop_in)?;
     if units {
         h.must("systemctl", &["daemon-reload"])?;
     }
@@ -912,6 +931,12 @@ fn setup_docker(c: &Ctx) -> io::Result<()> {
             "containerd.service",
         ],
     )?;
+    check_docker(c)
+}
+
+/// Docker Engine 27 or later, with the Compose plugin.
+fn check_docker(c: &Ctx) -> io::Result<()> {
+    let h = c.host;
     let version = h
         .must("docker", &["version", "--format", "{{.Server.Version}}"])?
         .stdout
@@ -1150,8 +1175,73 @@ pub fn check_access(c: &Ctx) -> io::Result<()> {
     }
 }
 
+/// Installs the tools a shared host lacks, and only those: an install of a package that is there would upgrade it.
+fn setup_shared_packages(c: &Ctx) -> io::Result<()> {
+    let h = c.host;
+    c.log.step("Packages")?;
+    if !h.has_tool("docker") {
+        return Err(io::Error::other(
+            "Docker is missing, although coolify-rs runs in Docker on this server",
+        ));
+    }
+    let missing: Vec<&str> = SHARED_PACKAGES
+        .iter()
+        .copied()
+        .filter(|p| !installed(h, &[p]))
+        .collect();
+    if missing.is_empty() {
+        return c.log.ok("the tools the agent needs are installed");
+    }
+    wait_for_apt(c)?;
+    apt_update(c)?;
+    let mut install = vec!["install", "--no-install-recommends"];
+    install.extend_from_slice(&missing);
+    apt(h, &install)?;
+    c.log.ok(&format!(
+        "installed {}; nothing else was installed or upgraded",
+        missing.join(", ")
+    ))
+}
+
+/// The module on a shared host (ADR 0021): the agent's directories, its reserved ports, the port guard for its own
+/// ports, the Docker Hub login when one is set, and its images. ufw, sshd, fail2ban, kernel parameters, earlyoom,
+/// swap, huge pages, the clock, journald, apt, Docker's packages and `daemon.json` stay as they are, and nothing
+/// restarts Docker.
+pub fn run_shared(c: &Ctx) -> io::Result<bool> {
+    setup_shared_packages(c)?;
+    publish_runtime(c)?;
+    c.log.step("Docker Engine")?;
+    check_docker(c)?;
+    c.log.step("Reserved ports")?;
+    load_reserved_ports(c)?;
+    c.log.ok(&format!(
+        "{} reserved for the database host",
+        reserved_ports(c.config)
+            .rsplit(" = ")
+            .next()
+            .unwrap_or_default()
+    ))?;
+    // The guard closes the agent's network by its subnets, so the network exists before the guard.
+    crate::docker::ensure_network(c.host, c.log)?;
+    setup_container_guard(c)?;
+    setup_registry_login(c)?;
+    prefetch_images(c);
+    // `/data` holds coolify-rs's own data as well: it keeps its mode.
+    if !c.host.exists(DATA_DIR) {
+        c.host.create_dir(DATA_DIR, 0o711)?;
+    }
+    c.log.step("Result")?;
+    c.log.ok(
+        "ready beside coolify-rs; SSH, the firewall, Docker's settings, kernel parameters and package updates are unchanged",
+    )?;
+    Ok(true)
+}
+
 /// The module. Returns `true` when it completed.
 pub fn run(c: &Ctx) -> io::Result<bool> {
+    if c.config.shared() {
+        return run_shared(c);
+    }
     check_access(c)?;
     setup_packages(c)?;
     publish_runtime(c)?;
@@ -1256,6 +1346,77 @@ mod tests {
             job: "job-1",
         });
         (r, log)
+    }
+
+    #[test]
+    fn a_shared_host_sets_up_only_what_the_agent_needs() {
+        let h = server();
+        h.answer("dpkg-query -W -f=${Status} iptables", 1, "");
+        h.dirs.lock().unwrap().insert(DATA_DIR.to_owned(), 0o755);
+        let (r, log) = harden(
+            &h,
+            "HOST_PLACEMENT=shared\n",
+            Some("10.0.1.5 41000 10.0.1.1 22"),
+        );
+        assert!(r.unwrap(), "{}", log.text());
+        assert!(h.ran("apt-get -y -qq"), "the missing tool is installed");
+        assert!(
+            h.ran("docker network inspect databases"),
+            "the network exists before the guard closes it"
+        );
+        let installs: Vec<String> = h
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.contains(" install "))
+            .cloned()
+            .collect();
+        assert_eq!(installs.len(), 1, "{installs:?}");
+        assert!(
+            installs[0].ends_with("install --no-install-recommends iptables"),
+            "{installs:?}"
+        );
+        for untouched in [
+            "apt-get -y -qq -o DPkg::Lock::Timeout=600 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade",
+            "ufw",
+            "timedatectl set-timezone",
+            "systemctl restart docker",
+            "systemctl restart earlyoom",
+            "systemctl enable --now --quiet unattended-upgrades",
+            "sysctl --quiet --load /etc/sysctl.d/99-coolify-dbhost.conf",
+            "dockerd --validate",
+            "sshd -t",
+            "fail2ban-client",
+            "swapon",
+            "systemctl restart systemd-journald",
+        ] {
+            assert!(!h.ran(untouched), "{untouched}");
+        }
+        for file in [
+            DAEMON_JSON,
+            SSHD_FILE,
+            FAIL2BAN_FILE,
+            "/etc/sysctl.d/99-coolify-dbhost.conf",
+            "/etc/apt/apt.conf.d/90-coolify-dbhost",
+            "/etc/default/earlyoom",
+        ] {
+            assert!(h.content(file).is_none(), "{file}");
+        }
+        assert!(h.ran("sysctl --quiet --load /etc/sysctl.d/98-coolify-dbhost-ports.conf"));
+        assert!(h.ran("systemctl start coolify-dbhost-firewall.service"));
+        let drop_in = h.content(DOCKER_DROP_IN_PATH).unwrap();
+        assert!(drop_in.contains("Wants=coolify-dbhost-firewall.service"));
+        assert!(!drop_in.contains("Requires="));
+        assert!(drop_in.contains(
+            "ExecStartPost=-/usr/local/lib/coolify-dbhost/coolify-dbhost firewall apply"
+        ));
+        assert_eq!(
+            h.dirs.lock().unwrap().get(DATA_DIR),
+            Some(&0o755),
+            "/data keeps its mode"
+        );
+        assert!(log.has(Level::Ok, "ready beside coolify-rs"));
     }
 
     #[test]

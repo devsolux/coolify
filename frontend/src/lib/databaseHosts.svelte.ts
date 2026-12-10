@@ -68,7 +68,12 @@ export interface RecoverInput {
   secrets: Record<string, string>;
 }
 
+/** Where a database host runs (ADR 0021): on a server of its own, or beside coolify-rs on the server it runs on. The
+ * server decides it, never a form. */
+export type Placement = 'dedicated' | 'shared';
+
 export interface EligibleServer extends HostServer {
+  placement: Placement;
   eligible: boolean;
   reasons: Reason[];
 }
@@ -101,6 +106,7 @@ export interface Line {
 
 export interface ServerStatus {
   host: Omit<Host, 'server'> | null;
+  placement: Placement;
   eligible: boolean;
   reasons: Reason[];
   admin: boolean;
@@ -178,6 +184,9 @@ export interface Plan {
   backup_server_days: number;
   mysql_enabled: boolean;
   postgres_enabled: boolean;
+  /** A shared host's part of the server (ADR 0021): the server's whole memory, and the share `ram` is. Absent on a
+   * dedicated host, whose plan is the whole server. */
+  share?: { server_ram: number; percent: number };
 }
 
 export interface Capacity {
@@ -189,6 +198,7 @@ export interface Capacity {
 
 /** What "Make Database Host" starts from on a checked server. */
 export interface Setup {
+  placement: Placement;
   facts: Facts;
   available: string[];
   /** coolify-rs's address as the server sees it. */
@@ -673,7 +683,12 @@ export const databaseHostsUi = {
   },
   job: (uuid: string, id: string, after: number) =>
     request<JobLog>('GET', `${server(uuid)}/jobs/${encodeURIComponent(id)}?after=${after}`),
-  form: () => request<{ groups: FormGroup[]; fields: FormField[] }>('GET', '/ui/database-hosts/form'),
+  /** The settings form of the server's host, or of a dedicated host without a server. */
+  form: (uuid?: string) =>
+    request<{ placement: Placement; groups: FormGroup[]; fields: FormField[] }>(
+      'GET',
+      uuid ? `/ui/database-hosts/form?server=${encodeURIComponent(uuid)}` : '/ui/database-hosts/form',
+    ),
   setup: (uuid: string) => request<Setup>('GET', `/ui/database-hosts/setup?server=${encodeURIComponent(uuid)}`),
   check: (uuid: string, change: SettingsChange) =>
     request<CheckResult>('POST', '/ui/database-hosts/check', { server: uuid, ...change }),

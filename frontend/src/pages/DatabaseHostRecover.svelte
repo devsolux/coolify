@@ -77,6 +77,7 @@
   const skipPassword = $derived(!!session.info?.user.skip_password_confirmation);
 
   const chosen = $derived(servers?.find((s) => s.uuid === selected) ?? null);
+  const shared = $derived(chosen?.placement === 'shared');
   const label = (s: EligibleServer) => s.name ?? s.uuid;
   const chosenRun = $derived(runs?.find((r) => r.run === run) ?? null);
   const entered = $derived(Object.values(values).some((v) => v.trim() !== '') || s3Secret !== '' || backupKey !== '');
@@ -321,11 +322,11 @@
     {:else if step === 1}
       <section aria-labelledby="choose-title" class="flex flex-col gap-4">
         <div>
-          <h2 id="choose-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Choose a New Server</h2>
+          <h2 id="choose-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Choose a Server</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
-            A recovery brings a lost database host back on a new server, from its backups in S3: its databases, accounts,
-            certificates and settings. The new server must be empty. Coolify installs its agent there and checks the
-            server first; the check changes nothing else.
+            A recovery brings a lost database host back onto another server, from its backups in S3: its databases,
+            accounts, certificates and settings. The server must not hold managed databases yet. Coolify installs its
+            agent there and checks the server first; the check changes nothing else.
           </p>
         </div>
 
@@ -333,7 +334,9 @@
           servers={servers}
           bind:selected
           emptyTitle="No server can take over"
-          emptyDescription="Add a new, empty Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it."
+          emptyDescription={servers.some((s) => !s.eligible)
+            ? 'Add an empty Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it, or fix what keeps one of the servers below from taking over.'
+            : 'Add an empty Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it.'}
           unavailableTitle="Servers That Cannot Take Over"
         />
 
@@ -543,7 +546,9 @@
         </div>
         <ol class="flex flex-col gap-2">
           {#each [
-            ['Check and harden the server', 'As for a new database host: the firewall, SSH, and the system settings.'],
+            shared
+              ? ['Prepare the server', 'Only what the databases need: the agent\'s directories, the port guard for their ports, and the tools it lacks. Coolify, its proxy and its applications stay as they are, and Docker is not restarted.']
+              : ['Check and harden the server', 'As for a new database host: the firewall, SSH, and the system settings.'],
             ['Bring back the keys and settings', "The lost host's certificates, accounts, keys and settings, with the S3 settings you entered."],
             ['Start the databases', 'MySQL and Redis start, and PostgreSQL starts from its own backup.'],
             ['Restore the data', 'MySQL with its accounts, the PostgreSQL databases, and every Redis, from this backup.'],
@@ -558,10 +563,18 @@
             </li>
           {/each}
         </ol>
+        {#if shared}
+          <Callout type="warning" title="The databases share this server with Coolify">
+            The lost host's settings for the server itself (SSH, firewall, swap, time zone and the like) are not used here,
+            and the databases are sized for the lost host's share of the memory, or half of it when the lost host had a
+            server of its own. Memory for Databases (%) in Settings changes that afterwards. If this server fails, Coolify, its applications and the databases go down together, and a restore starts with
+            reinstalling Coolify. The applications and the databases also compete for its memory, CPU and disk.
+          </Callout>
+        {/if}
         <Callout type="warning" title="Keep the lost server off">
-          The new server takes over the lost host's settings, including its public host name. Point that name at
-          {chosen.ip ?? label(chosen)} once the recovery has finished, and do not start the old server again: two hosts
-          would back up into the same place.
+          {label(chosen)} takes over the lost host's settings, including its public host name. Point that name at
+          {shared ? "this server's public address" : (chosen.ip ?? label(chosen))} once the recovery has finished, and do
+          not start the old server again: two hosts would back up into the same place.
         </Callout>
         <form class="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-white/[0.07]" onsubmit={(e) => { e.preventDefault(); recover(); }}>
           {#if !skipPassword}

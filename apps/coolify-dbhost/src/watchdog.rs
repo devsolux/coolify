@@ -431,17 +431,21 @@ impl<'a> Watchdog<'a> {
                 }
             }
         }
-        let looping = joined(
-            self.h,
-            "docker",
-            &[
-                "ps",
-                "--filter",
-                "status=restarting",
-                "--format",
-                "{{.Names}}",
-            ],
-        );
+        let looping = if self.c.shared() {
+            docker::own_with_status(self.h, "restarting").join(" ")
+        } else {
+            joined(
+                self.h,
+                "docker",
+                &[
+                    "ps",
+                    "--filter",
+                    "status=restarting",
+                    "--format",
+                    "{{.Names}}",
+                ],
+            )
+        };
         if looping.is_empty() {
             self.resolve("restarting")
         } else {
@@ -879,11 +883,15 @@ impl<'a> Watchdog<'a> {
             self.resolve("backup-age")?;
         }
         // A Redis that is frozen although no backup is running.
-        let paused = joined(
-            self.h,
-            "docker",
-            &["ps", "--filter", "status=paused", "--format", "{{.Names}}"],
-        );
+        let paused = if self.c.shared() {
+            docker::own_with_status(self.h, "paused").join(" ")
+        } else {
+            joined(
+                self.h,
+                "docker",
+                &["ps", "--filter", "status=paused", "--format", "{{.Names}}"],
+            )
+        };
         let idle = !paused.is_empty() && self.h.succeeds("flock", &["-n", DATA_LOCK, "true"]);
         if idle {
             if self.h.read_file(PAUSED_FILE).is_ok_and(|t| !t.is_empty()) {
@@ -1073,6 +1081,10 @@ impl<'a> Watchdog<'a> {
                 1,
                 None,
             )?;
+        }
+        // A shared host leaves the server's firewall to its owner (ADR 0021).
+        if self.c.shared() {
+            return self.resolve("ufw");
         }
         let ufw = self
             .h
@@ -1314,6 +1326,39 @@ mod tests {
         h.answer("curl", 22, "");
         Watchdog::new(&h, &log, &c).at(NOW).resolve("disk").unwrap();
         assert!(h.content(&format!("{ALERTS_DIR}/disk")).is_some());
+    }
+
+    #[test]
+    fn a_shared_host_watches_only_its_own_containers_and_not_ufw() {
+        let h = Fake::default();
+        h.answer(
+            "docker ps --all --filter status=restarting",
+            0,
+            "my-app-abc123\t\nredis-shop\ttrue\nmanaged-mysql\t\n",
+        );
+        h.answer("ufw status", 0, "Status: inactive\n");
+        let log = Lines::default();
+        let c = config("HOST_PLACEMENT=shared\n");
+        let w = Watchdog::new(&h, &log, &c).at(NOW);
+        w.check_containers().unwrap();
+        assert!(h.content(&format!("{ALERTS_DIR}/restarting")).is_some());
+        let text = log.text();
+        assert!(
+            text.contains("containers restart again and again: redis-shop managed-mysql"),
+            "{text}"
+        );
+        assert!(!text.contains("my-app"), "{text}");
+        assert_eq!(h.count("docker ps --filter status=restarting"), 0);
+        w.check_firewall().unwrap();
+        assert!(h.content(&format!("{ALERTS_DIR}/ufw")).is_none());
+        assert_eq!(h.count("ufw status"), 0);
+
+        let dedicated = config("");
+        Watchdog::new(&h, &log, &dedicated)
+            .at(NOW)
+            .check_firewall()
+            .unwrap();
+        assert!(h.content(&format!("{ALERTS_DIR}/ufw")).is_some());
     }
 
     #[test]

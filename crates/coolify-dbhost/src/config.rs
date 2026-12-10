@@ -40,6 +40,8 @@ const fn secret(name: &'static str) -> Key {
 
 /// Every setting, in the order `host.env` is written in.
 pub const KEYS: &[Key] = &[
+    key("HOST_PLACEMENT", "dedicated"),
+    key("SHARED_MEMORY_PERCENT", "50"),
     key("PUBLIC_HOST", ""),
     key("MANAGED_MYSQL_ENABLED", "true"),
     key("MYSQL_TRUSTED_SOURCES", ""),
@@ -107,6 +109,68 @@ pub const KEYS: &[Key] = &[
     key("DOCKER_ADDRESS_POOL_BASE", "10.200.0.0/16"),
     key("DOCKER_ADDRESS_POOL_SIZE", "24"),
 ];
+
+/// The settings that only configure the server itself. A shared host (ADR 0021) leaves the server to its owner and to
+/// coolify-rs, so they are not offered there and must keep their defaults.
+pub const DEDICATED_ONLY: &[&str] = &[
+    "SERVER_TIMEZONE",
+    "APT_UPGRADE",
+    "SWAP_SIZE_MB",
+    "DOCKER_LIVE_RESTORE",
+    "SSH_ALLOWED_CIDRS",
+    "SSH_HARDENING",
+    "FAIL2BAN_IGNORE_IPS",
+    "DOCKER_ADDRESS_POOL_BASE",
+    "DOCKER_ADDRESS_POOL_SIZE",
+];
+
+/// The settings of a shared host only.
+pub const SHARED_ONLY: &[&str] = &["SHARED_MEMORY_PERCENT"];
+
+/// The settings coolify-rs sets itself, from the server: never in a form.
+pub const FROM_SERVER: &[&str] = &["HOST_PLACEMENT"];
+
+/// Where a database host runs (ADR 0021): on a server of its own, or beside coolify-rs on the server coolify-rs runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    Dedicated,
+    Shared,
+}
+
+impl Placement {
+    /// The placement a server gets: the server coolify-rs runs on is shared, every other server dedicated.
+    pub fn of_server(coolify_server: bool) -> Placement {
+        if coolify_server {
+            Placement::Shared
+        } else {
+            Placement::Dedicated
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Placement::Dedicated => "dedicated",
+            Placement::Shared => "shared",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Placement> {
+        match s {
+            "dedicated" => Some(Placement::Dedicated),
+            "shared" => Some(Placement::Shared),
+            _ => None,
+        }
+    }
+
+    /// Whether a setting applies to a host of this placement.
+    pub fn offers(self, key: &str) -> bool {
+        match self {
+            Placement::Dedicated => !SHARED_ONLY.contains(&key),
+            Placement::Shared => !DEDICATED_ONLY.contains(&key),
+        }
+    }
+}
 
 /// The setting called `name`.
 pub fn find(name: &str) -> Option<&'static Key> {
@@ -312,7 +376,7 @@ impl Config {
             values.insert(k.name, v.to_owned());
         }
         let mut c = Config { values };
-        c.apply_sizing(facts.ram_mb);
+        c.apply_sizing(c.memory_mb(facts));
         // The copy on the server is for quick restores. Without S3 it is the only one and reaches further back.
         if c.get("BACKUP_SERVER_DAYS") == "auto" {
             let days = if c.s3_enabled() { "7" } else { "14" };
@@ -385,6 +449,37 @@ impl Config {
     /// The space-separated words of a list setting.
     pub fn words(&self, name: &str) -> Vec<&str> {
         self.get(name).split_whitespace().collect()
+    }
+
+    /// Where the host runs. Anything but `dedicated` counts as shared: a shared host changes less of the server, so a
+    /// value that `validate` refuses cannot lead to the dedicated hardening of the coolify-rs server.
+    pub fn placement(&self) -> Placement {
+        if self.get("HOST_PLACEMENT") == "dedicated" {
+            Placement::Dedicated
+        } else {
+            Placement::Shared
+        }
+    }
+
+    pub fn shared(&self) -> bool {
+        self.placement() == Placement::Shared
+    }
+
+    /// The memory the databases are sized for, in MB: the whole server on a dedicated host, `SHARED_MEMORY_PERCENT` of
+    /// it on a shared one.
+    pub fn memory_mb(&self, facts: &HostFacts) -> i64 {
+        match self.placement() {
+            Placement::Dedicated => facts.ram_mb,
+            Placement::Shared => facts.ram_mb * self.memory_percent() / 100,
+        }
+    }
+
+    /// The share of the memory a shared host's databases are sized for, in percent (ADR 0021); 100 on a dedicated host.
+    pub fn memory_percent(&self) -> i64 {
+        match self.placement() {
+            Placement::Dedicated => 100,
+            Placement::Shared => clamp(self.int("SHARED_MEMORY_PERCENT"), 10, 80),
+        }
     }
 
     pub fn mysql_enabled(&self) -> bool {
@@ -460,6 +555,16 @@ impl Problem {
 /// The pattern checks, in a fixed order: the key, the pattern its value must match, and what the refusal says it
 /// expects.
 const CHECKS: &[(&str, &str, &str)] = &[
+    (
+        "HOST_PLACEMENT",
+        r"^(dedicated|shared)$",
+        "dedicated or shared",
+    ),
+    (
+        "SHARED_MEMORY_PERCENT",
+        r"^([1-7][0-9]|80)$",
+        "a percentage from 10 to 80",
+    ),
     (
         "BACKUP_SERVER_DAYS",
         r"^[1-9][0-9]{0,3}$",
@@ -918,6 +1023,16 @@ impl Module {
         }
     }
 
+    /// What running the component does on a host of this placement (ADR 0021).
+    pub fn description_for(self, placement: Placement) -> &'static str {
+        match (self, placement) {
+            (Module::Harden, Placement::Shared) => {
+                "Installs the tools the agent lacks, reserves its ports and puts its own ports behind the port guard. SSH, the firewall, Docker's settings, kernel parameters and package updates stay as they are, and Docker is not restarted."
+            }
+            _ => self.description(),
+        }
+    }
+
     /// The name on screen ("Run MySQL Setup Again").
     pub fn title(self) -> &'static str {
         match self {
@@ -1015,6 +1130,11 @@ pub const SETTINGS: &[Setting] = &[
         key: "MYSQL_TRUSTED_SOURCES",
         pattern: r"[0-9a-fA-F.:/ ]{0,600}",
         modules: &[Module::Mysql],
+    },
+    Setting {
+        key: "SHARED_MEMORY_PERCENT",
+        pattern: r"[1-7][0-9]|80",
+        modules: &[Module::Mysql, Module::Postgresql],
     },
     Setting {
         key: "MYSQL_BUFFER_POOL_PERCENT",
@@ -1162,6 +1282,74 @@ mod tests {
         }
         assert!(find("S3_BUCKET").is_none());
         assert!(find("BACKUP_S3").is_none());
+    }
+
+    #[test]
+    fn a_shared_host_is_sized_for_its_share_of_the_memory() {
+        let dedicated = config("", &CLOUD_8);
+        assert_eq!(dedicated.placement(), Placement::Dedicated);
+        assert_eq!(dedicated.memory_mb(&CLOUD_8), 7923);
+        let shared = config("HOST_PLACEMENT=shared\n", &CLOUD_8);
+        assert!(shared.shared());
+        assert_eq!(shared.memory_mb(&CLOUD_8), 3961);
+        assert_eq!(shared.get("REDIS_MEMORY_MB"), "128");
+        assert_eq!(dedicated.get("REDIS_MEMORY_MB"), "256");
+        assert_eq!(shared.get("MYSQL_EXPECTED_DATABASES"), "33");
+        let small = config("HOST_PLACEMENT=shared\nSHARED_MEMORY_PERCENT=5\n", &CLOUD_8);
+        assert_eq!(small.memory_mb(&CLOUD_8), 792, "clamped to 10%");
+        assert_eq!(
+            messages(&small),
+            ["SHARED_MEMORY_PERCENT is invalid (expected: a percentage from 10 to 80)"]
+        );
+        assert_eq!(
+            (small.memory_percent(), dedicated.memory_percent()),
+            (10, 100)
+        );
+
+        // The plan says what it is a share of, and a dedicated host's plan stays as it was.
+        let plan = crate::capacity::plan(&shared, &CLOUD_8).unwrap();
+        assert_eq!(
+            plan.share,
+            Some(crate::capacity::Share {
+                server_ram: 7923,
+                percent: 50
+            })
+        );
+        assert_eq!((plan.ram, plan.system, plan.disk_system), (3961, 0, 10));
+        let text = plan.text();
+        assert!(
+            text.starts_with(&format!(
+                "Server: 7923 MB RAM, {} vCPU, {} GB disk, shared with Coolify\n\nMemory for the databases: 3961 MB (50%)\n",
+                CLOUD_8.cpus, CLOUD_8.disk_gb
+            )),
+            "{text}"
+        );
+        assert!(
+            !text.contains("swap") && !text.contains("System, Docker"),
+            "{text}"
+        );
+        assert_eq!(serde_json::to_value(&plan).unwrap()["share"]["percent"], 50);
+        let plan = crate::capacity::plan(&dedicated, &CLOUD_8).unwrap();
+        assert_eq!(plan.share, None);
+        assert!(serde_json::to_value(&plan).unwrap().get("share").is_none());
+    }
+
+    #[test]
+    fn an_unknown_placement_is_refused_and_counts_as_shared() {
+        let c = config("HOST_PLACEMENT=both\n", &CLOUD_8);
+        assert!(c.shared());
+        assert_eq!(
+            messages(&c),
+            ["HOST_PLACEMENT is invalid (expected: dedicated or shared)"]
+        );
+        assert_eq!(Placement::of_server(true), Placement::Shared);
+        assert_eq!(Placement::of_server(false), Placement::Dedicated);
+        assert!(!Placement::Shared.offers("SSH_HARDENING"));
+        assert!(Placement::Shared.offers("SHARED_MEMORY_PERCENT"));
+        assert!(!Placement::Dedicated.offers("SHARED_MEMORY_PERCENT"));
+        for k in DEDICATED_ONLY.iter().chain(SHARED_ONLY).chain(FROM_SERVER) {
+            assert!(find(k).is_some(), "{k}");
+        }
     }
 
     #[test]

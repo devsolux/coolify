@@ -29,14 +29,18 @@
     type SettingsChange,
     type SettingsData,
     sentence,
+    type Placement,
   } from '../lib/databaseHosts.svelte';
 
   let {
     uuid,
     server = '',
+    placement,
     onchanged,
   }: {
     uuid: string;
+    /** Where the host runs (ADR 0021): a shared host is limited to what is its own, and its pages say so. */
+    placement: Placement;
     /** The server's name, typed to confirm a removal. */
     server?: string;
     /** A removal changed the host's state. */
@@ -81,7 +85,7 @@
 
   async function load() {
     try {
-      const [f, r] = await Promise.all([databaseHostsUi.form(), databaseHostsUi.settings(uuid)]);
+      const [f, r] = await Promise.all([databaseHostsUi.form(uuid), databaseHostsUi.settings(uuid)]);
       form = f;
       read = r;
       seed(r.data);
@@ -216,7 +220,12 @@
   }
 
   const againActions = (module: string) =>
-    module === 'harden'
+    module === 'harden' && placement === 'shared'
+      ? [
+          "Applies the port guard for the database host's ports again, and installs the tools the agent lacks.",
+          "The server's SSH, firewall and system settings, and Docker, stay as they are.",
+        ]
+      : module === 'harden'
       ? [
           'Applies the saved SSH, firewall and port guard settings to the server again.',
           'If Coolify cannot connect afterwards, the server puts the old settings back within two minutes.',
@@ -337,7 +346,7 @@
   {/if}
 
   {#if hostNav.admin && server}
-    <DatabaseHostRemove {uuid} {server} hostState="ready" {onchanged} />
+    <DatabaseHostRemove {uuid} {server} {placement} hostState="ready" {onchanged} />
   {/if}
 </div>
 

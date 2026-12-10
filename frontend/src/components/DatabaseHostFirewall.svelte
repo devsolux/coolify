@@ -14,9 +14,25 @@
   import { diffForHumans } from '../lib/format';
   import { link } from '../lib/router.svelte';
   import { focusAfterUpdate } from '../lib/focus';
-  import { databaseHostsUi, sentence, type FirewallData, type HostServer, type Job, type Observed } from '../lib/databaseHosts.svelte';
+  import {
+    databaseHostsUi,
+    sentence,
+    type FirewallData,
+    type HostServer,
+    type Job,
+    type Observed,
+    type Placement,
+  } from '../lib/databaseHosts.svelte';
 
-  let { uuid }: { uuid: string } = $props();
+  let {
+    uuid,
+    placement,
+  }: {
+    uuid: string;
+    /** Where the host runs (ADR 0021): a shared host is limited to what is its own, and its pages say so. */
+    placement: Placement;
+  } = $props();
+  const shared = $derived(placement === 'shared');
 
   let read = $state<Observed<FirewallData> | null>(null);
   let problem = $state<string | null>(null);
@@ -153,10 +169,17 @@
       </Callout>
     {/if}
     {#if !d.installed}
-      <Callout type="info" title="No firewall yet">Server Hardening sets up the firewall and the port guard.</Callout>
+      <Callout type="info" title="No firewall yet">
+        {shared ? 'Server Hardening sets up the port guard.' : 'Server Hardening sets up the firewall and the port guard.'}
+      </Callout>
     {/if}
 
-    <SettingsSection title="Port Guard" description="Docker publishes container ports past the firewall; the guard closes them again unless a rule below opens them.">
+    <SettingsSection
+      title="Port Guard"
+      description={shared
+        ? "Docker publishes container ports past the firewall. The guard covers only the database host's ports: it closes them again unless a rule below opens them. The proxy and the applications on this server are left to Docker's own rules."
+        : 'Docker publishes container ports past the firewall; the guard closes them again unless a rule below opens them.'}
+    >
       {#if d.guard.length === 0}
         <p class="text-[13px] text-neutral-600 dark:text-fg-dim">Not set up.</p>
       {:else}
@@ -220,7 +243,9 @@
         </div>
       {/if}
       {#if byPort.length === 0}
-        <p class="text-[13px] text-neutral-600 dark:text-fg-dim">No rules. Published ports stay closed.</p>
+        <p class="text-[13px] text-neutral-600 dark:text-fg-dim">
+          {shared ? "No rules. The database host's published ports stay closed." : 'No rules. Published ports stay closed.'}
+        </p>
       {:else}
         <ul class="flex flex-col divide-y divide-neutral-200 dark:divide-white/[0.07]">
           {#each byPort as p (`${p.port}/${p.proto}`)}
@@ -240,9 +265,14 @@
       {/if}
     </SettingsSection>
 
-    <SettingsSection title="Published Ports" description="Every port a container publishes, and who can reach it.">
+    <SettingsSection
+      title="Published Ports"
+      description={shared ? 'Every port a container of the database host publishes, and who can reach it.' : 'Every port a container publishes, and who can reach it.'}
+    >
       {#if d.published.length === 0}
-        <p class="text-[13px] text-neutral-600 dark:text-fg-dim">No container publishes a port.</p>
+        <p class="text-[13px] text-neutral-600 dark:text-fg-dim">
+          {shared ? 'No container of the database host publishes a port.' : 'No container publishes a port.'}
+        </p>
       {:else}
         <!-- A table where there is room; on a phone each port is a stacked row, as the rules are. -->
         <ul class="flex flex-col divide-y divide-neutral-200 md:hidden dark:divide-white/[0.07]">

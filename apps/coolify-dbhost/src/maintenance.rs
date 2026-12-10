@@ -710,6 +710,14 @@ impl<'a> Maintenance<'a> {
         let quiet = |program: &str, args: &[&str]| {
             let _ = self.h.run(program, args, None);
         };
+        // A shared host (ADR 0021) prunes only its own containers: the others, the build cache, the journal and the logs
+        // are coolify-rs's and the server owner's.
+        let shared = self.c.shared();
+        let containers = if shared {
+            "label=coolify-dbhost.managed=true"
+        } else {
+            "label!=coolify-dbhost.managed=true"
+        };
         quiet(
             "docker",
             &[
@@ -719,47 +727,49 @@ impl<'a> Maintenance<'a> {
                 "--filter",
                 "until=24h",
                 "--filter",
-                "label!=coolify-dbhost.managed=true",
+                containers,
             ],
         );
         // Only images without a name: a newer patch release leaves the old one behind this way. Named images stay,
         // including the base of the PostgreSQL image, without which the next module run would build a newer one.
         quiet("docker", &["image", "prune", "--force"]);
-        quiet(
-            "docker",
-            &[
-                "builder",
-                "prune",
-                "--force",
-                "--all",
-                "--filter",
-                "until=168h",
-            ],
-        );
-        quiet("apt-get", &["clean", "-qq"]);
-        quiet(
-            "journalctl",
-            &["--quiet", "--vacuum-time=30d", "--vacuum-size=1G"],
-        );
-        quiet(
-            "find",
-            &[
-                "/var/log", "-xdev", "-type", "f", "(", "-name", "*.gz", "-o", "-name", "*.[0-9]",
-                ")", "-mtime", "+30", "-delete",
-            ],
-        );
-        quiet(
-            "find",
-            &[
-                "/var/crash",
-                "-xdev",
-                "-type",
-                "f",
-                "-mtime",
-                "+7",
-                "-delete",
-            ],
-        );
+        if !shared {
+            quiet(
+                "docker",
+                &[
+                    "builder",
+                    "prune",
+                    "--force",
+                    "--all",
+                    "--filter",
+                    "until=168h",
+                ],
+            );
+            quiet("apt-get", &["clean", "-qq"]);
+            quiet(
+                "journalctl",
+                &["--quiet", "--vacuum-time=30d", "--vacuum-size=1G"],
+            );
+            quiet(
+                "find",
+                &[
+                    "/var/log", "-xdev", "-type", "f", "(", "-name", "*.gz", "-o", "-name",
+                    "*.[0-9]", ")", "-mtime", "+30", "-delete",
+                ],
+            );
+            quiet(
+                "find",
+                &[
+                    "/var/crash",
+                    "-xdev",
+                    "-type",
+                    "f",
+                    "-mtime",
+                    "+7",
+                    "-delete",
+                ],
+            );
+        }
         // Exports hold every row of a database; they are for copying away, not for keeping here.
         if self.h.exists(EXPORTS_DIR) {
             let days = format!("+{EXPORT_DAYS}");
@@ -1239,6 +1249,37 @@ mod tests {
             h.content(&format!("{STATE_DIR}/{LAST_RUN_FILE}")).is_none(),
             "a cleanup is not the window"
         );
+    }
+
+    #[test]
+    fn a_shared_host_cleans_up_only_what_is_its_own() {
+        let h = Fake::default();
+        let log = Lines::default();
+        let c = config("HOST_PLACEMENT=shared\n");
+        Maintenance::new(
+            &h,
+            &log,
+            &c,
+            Options {
+                mode: Mode::Cleanup,
+                skip_check: false,
+                force_restart: false,
+            },
+        )
+        .run()
+        .unwrap();
+        assert!(h.ran("docker container prune --force --filter until=24h --filter label=coolify-dbhost.managed=true"));
+        assert!(!h.ran("docker container prune --force --filter until=24h --filter label!="));
+        for other in [
+            "docker builder prune",
+            "apt-get clean",
+            "journalctl --quiet --vacuum",
+            "find /var/log",
+            "find /var/crash",
+        ] {
+            assert!(!h.ran(other), "{other}");
+        }
+        assert!(h.ran("docker image prune --force"));
     }
 
     #[test]

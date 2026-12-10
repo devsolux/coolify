@@ -829,7 +829,9 @@ mod tests {
                 "BACKUP_S3_ACCESS_KEY_ID": "AKIA1",
             })
         };
-        let with_secrets = |mut r: Request| {
+        // coolify-rs names the placement of the server it recovers onto (ADR 0021).
+        let with_secrets = |r: Request| {
+            let mut r = r.arg("placement", "dedicated");
             r.secrets.insert("BACKUP_KEY", "k".repeat(64));
             r.secrets
                 .insert("BACKUP_S3_SECRET_ACCESS_KEY", "s3-secret".to_owned());
@@ -857,6 +859,18 @@ mod tests {
                 .arg("run", "../x"),
         );
         assert_eq!(refused(odd_run).field.as_deref(), Some("run"));
+        let mut unplaced = with_secrets(Request::new(JOB, Action::Recover).arg("values", s3()));
+        unplaced.args.remove("placement");
+        assert_eq!(refused(unplaced).field.as_deref(), Some("placement"));
+        let shared = with_secrets(Request::new(JOB, Action::Recover).arg("values", s3()))
+            .arg("placement", "shared");
+        let e = refused(shared);
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(
+            e.message.contains("Coolify does not run on this server"),
+            "{}",
+            e.message
+        );
         assert_eq!(
             refused(Request::new(JOB, Action::AgentUpdate)).code,
             ErrorCode::Refused

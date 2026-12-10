@@ -6,7 +6,7 @@
 
 use serde::Serialize;
 
-use crate::config::{self, KEYS, Key, Module};
+use crate::config::{self, KEYS, Key, Module, Placement};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,6 +139,13 @@ const SHOWN: &[Shown] = &[
         "PostgreSQL Allowed Addresses",
         "Addresses and networks that may reach PostgreSQL, separated by spaces. Empty means nobody from outside.",
         Addresses,
+    ),
+    f(
+        "SHARED_MEMORY_PERCENT",
+        Engines,
+        "Memory for Databases (%)",
+        "The share of this server's memory that MySQL, PostgreSQL and Redis are sized for. The rest stays with Coolify and its applications.",
+        Number,
     ),
     f(
         "MANAGED_MYSQL_ENABLED",
@@ -422,12 +429,12 @@ const SHOWN: &[Shown] = &[
         Text,
     ),
     Shown {
-        options: &["auto", "true", "false"],
+        options: &["auto", "always", "never"],
         ..f(
             "MAINTENANCE_RESTART",
             Advanced,
             "Restart in Maintenance",
-            "",
+            "auto restarts an engine when a changed configuration or a new patch image waits for it, always also restarts it every week, never leaves it running.",
             Choice,
         )
     },
@@ -518,12 +525,12 @@ const SHOWN: &[Shown] = &[
     ),
     f("DOCKERHUB_TOKEN", Advanced, "Docker Hub Token", "", Secret),
     Shown {
-        options: &["auto", "true", "false"],
+        options: &["auto", "force", "off"],
         ..f(
             "SSH_HARDENING",
             Advanced,
             "Harden SSH",
-            "auto hardens SSH when keys are set up for root.",
+            "auto hardens SSH when keys are set up for root, force hardens it anyway, off leaves it unchanged.",
             Choice,
         )
     },
@@ -569,9 +576,11 @@ fn field(k: &Key, s: &Shown) -> Field {
     }
 }
 
-/// Every setting, in [`KEYS`] order.
-pub fn fields() -> Vec<Field> {
+/// The settings of a host with this placement, in [`KEYS`] order (ADR 0021). The placement itself is coolify-rs's to
+/// set, from the server.
+pub fn fields(placement: Placement) -> Vec<Field> {
     KEYS.iter()
+        .filter(|k| placement.offers(k.name))
         .filter_map(|k| SHOWN.iter().find(|s| s.key == k.name).map(|s| field(k, s)))
         .collect()
 }
@@ -581,12 +590,23 @@ pub fn fields() -> Vec<Field> {
 mod tests {
     use super::*;
 
+    fn all() -> Vec<Field> {
+        let mut all = fields(Placement::Dedicated);
+        all.extend(
+            fields(Placement::Shared)
+                .into_iter()
+                .filter(|f| !Placement::Dedicated.offers(f.key)),
+        );
+        all
+    }
+
     #[test]
     fn every_setting_appears_once_and_secrets_stay_secret() {
-        let fields = fields();
-        assert_eq!(fields.len(), KEYS.len());
-        assert_eq!(SHOWN.len(), KEYS.len());
-        for k in KEYS {
+        let fields = all();
+        let from_server = config::FROM_SERVER;
+        assert_eq!(fields.len() + from_server.len(), KEYS.len());
+        assert_eq!(SHOWN.len() + from_server.len(), KEYS.len());
+        for k in KEYS.iter().filter(|k| !from_server.contains(&k.name)) {
             let f = fields.iter().find(|f| f.key == k.name).unwrap();
             assert_eq!(f.control == Control::Secret, k.secret, "{}", k.name);
             assert!(!f.label.is_empty());
@@ -598,5 +618,39 @@ mod tests {
             .collect();
         assert_eq!(editable.len(), config::SETTINGS.len());
         assert!(!editable.contains(&"MANAGED_MYSQL_ENABLED"));
+    }
+
+    #[test]
+    fn each_placement_sees_only_its_settings() {
+        let dedicated: Vec<&str> = fields(Placement::Dedicated).iter().map(|f| f.key).collect();
+        let shared: Vec<&str> = fields(Placement::Shared).iter().map(|f| f.key).collect();
+        assert!(
+            dedicated.contains(&"SSH_HARDENING") && !dedicated.contains(&"SHARED_MEMORY_PERCENT")
+        );
+        assert!(shared.contains(&"SHARED_MEMORY_PERCENT") && !shared.contains(&"SSH_HARDENING"));
+        for k in config::DEDICATED_ONLY {
+            assert!(!shared.contains(k), "{k}");
+        }
+        assert!(!dedicated.contains(&"HOST_PLACEMENT") && !shared.contains(&"HOST_PLACEMENT"));
+    }
+
+    #[test]
+    fn every_choice_is_a_valid_value() {
+        let facts = config::HostFacts {
+            ram_mb: 7923,
+            cpus: 4,
+            disk_gb: 150,
+        };
+        for f in all().iter().filter(|f| f.control == Control::Choice) {
+            for option in f.options {
+                let env = config::HostEnv::parse(&format!("{}={option}\n", f.key)).unwrap();
+                let problems = config::validate(&config::Config::resolve(&env, &facts));
+                assert!(
+                    problems.iter().all(|p| p.key.as_deref() != Some(f.key)),
+                    "{}={option}: {problems:?}",
+                    f.key
+                );
+            }
+        }
     }
 }

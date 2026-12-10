@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{Config, HostFacts};
 use crate::mycnf;
 
-/// System, Docker, SSH, Coolify's Sentinel and the health checks, in MB.
+/// System, Docker, SSH, Coolify's Sentinel and the health checks, in MB. A shared host's budget leaves them out already.
 pub const SYSTEM_MB: i64 = 600;
 /// MySQL beside its buffer pool: connections and caches.
 pub const MYSQL_OVERHEAD_MB: i64 = 350;
@@ -14,6 +14,13 @@ pub const MYSQL_OVERHEAD_MB: i64 = 350;
 pub const POSTGRES_OVERHEAD_MB: i64 = 150;
 pub const POSTGRES_BUDGET_CONNECTIONS: i64 = 50;
 pub const POSTGRES_MB_PER_CONNECTION: i64 = 8;
+
+/// A shared host's part of the server (ADR 0021): the server's whole memory, and the share of it the plan's `ram` is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Share {
+    pub server_ram: i64,
+    pub percent: i64,
+}
 
 /// The plan, with the fields of `coolify-dbhost capacity --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,11 +45,15 @@ pub struct Plan {
     pub backup_server_days: i64,
     pub mysql_enabled: bool,
     pub postgres_enabled: bool,
+    /// A shared host's part of the server; absent on a dedicated host, whose plan is the whole server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<Share>,
 }
 
 /// The plan for a resolved configuration. An oversized MySQL buffer pool is refused.
 pub fn plan(c: &Config, facts: &HostFacts) -> Result<Plan, mycnf::PoolTooLarge> {
-    let ram = facts.ram_mb;
+    let ram = c.memory_mb(facts);
+    let system = if c.shared() { 0 } else { SYSTEM_MB };
     let (mut mysql, mut pool, mut postgresql, mut shared) = (0, 0, 0, 0);
     if c.mysql_enabled() {
         pool = mycnf::sizing(c, facts)?.pool;
@@ -55,7 +66,7 @@ pub fn plan(c: &Config, facts: &HostFacts) -> Result<Plan, mycnf::PoolTooLarge> 
             + POSTGRES_BUDGET_CONNECTIONS * POSTGRES_MB_PER_CONNECTION;
     }
     let cache = ram * 10 / 100;
-    let left = ram - SYSTEM_MB - mysql - postgresql - cache;
+    let left = ram - system - mysql - postgresql - cache;
     let redis_limit = c.int("REDIS_MEMORY_MB");
     let redis_count = if left > 0 && redis_limit > 0 {
         left / redis_limit
@@ -66,7 +77,12 @@ pub fn plan(c: &Config, facts: &HostFacts) -> Result<Plan, mycnf::PoolTooLarge> 
     // Disk: 20% stay free; the backups on this server need about a third of what is left.
     let disk = facts.disk_gb;
     let usable = disk * 80 / 100;
-    let swap = (c.int("SWAP_SIZE_MB") + 512) / 1024;
+    // A shared host makes no swap file.
+    let swap = if c.shared() {
+        0
+    } else {
+        (c.int("SWAP_SIZE_MB") + 512) / 1024
+    };
     let backups = if c.local_enabled() {
         (usable - 10 - swap) / 3
     } else {
@@ -77,7 +93,7 @@ pub fn plan(c: &Config, facts: &HostFacts) -> Result<Plan, mycnf::PoolTooLarge> 
         ram,
         cpus: facts.cpus,
         disk,
-        system: SYSTEM_MB,
+        system,
         mysql,
         pool,
         postgresql,
@@ -93,6 +109,10 @@ pub fn plan(c: &Config, facts: &HostFacts) -> Result<Plan, mycnf::PoolTooLarge> 
         backup_server_days: c.int("BACKUP_SERVER_DAYS"),
         mysql_enabled: c.mysql_enabled(),
         postgres_enabled: c.postgres_enabled(),
+        share: c.shared().then(|| Share {
+            server_ram: facts.ram_mb,
+            percent: c.memory_percent(),
+        }),
     })
 }
 
@@ -104,17 +124,25 @@ impl Plan {
 
     /// The plan as text, for `coolify-dbhost capacity`.
     pub fn text(&self) -> String {
-        let mut out = format!(
-            "Server: {} MB RAM, {} vCPU, {} GB disk\n\nMemory\n",
-            self.ram, self.cpus, self.disk
-        );
+        let mut out = match &self.share {
+            None => format!(
+                "Server: {} MB RAM, {} vCPU, {} GB disk\n\nMemory\n",
+                self.ram, self.cpus, self.disk
+            ),
+            Some(s) => format!(
+                "Server: {} MB RAM, {} vCPU, {} GB disk, shared with Coolify\n\nMemory for the databases: {} MB ({}%)\n",
+                s.server_ram, self.cpus, self.disk, self.ram, s.percent
+            ),
+        };
         let mb = |out: &mut String, label: &str, v: i64| {
             out.push_str(&format!("  {label:<56} {v:>6} MB\n"))
         };
         let gb = |out: &mut String, label: &str, v: i64| {
             out.push_str(&format!("  {label:<56} {v:>6} GB\n"))
         };
-        mb(&mut out, "System, Docker, SSH, health checks", self.system);
+        if self.share.is_none() {
+            mb(&mut out, "System, Docker, SSH, health checks", self.system);
+        }
         if self.mysql_enabled {
             mb(
                 &mut out,
@@ -140,7 +168,11 @@ impl Plan {
             self.redis_count
         ));
         out.push_str("Disk\n");
-        gb(&mut out, "System, images and swap", self.disk_system);
+        if self.share.is_none() {
+            gb(&mut out, "System, images and swap", self.disk_system);
+        } else {
+            gb(&mut out, "System and images", self.disk_system);
+        }
         gb(&mut out, "Kept free (20%)", self.disk_free);
         gb(
             &mut out,
@@ -152,7 +184,11 @@ impl Plan {
         );
         gb(
             &mut out,
-            "Left for the data of all databases, WAL and binary logs",
+            if self.share.is_none() {
+                "Left for the data of all databases, WAL and binary logs"
+            } else {
+                "Left for the databases' data and logs, Coolify and its applications"
+            },
             self.disk_data,
         );
         out

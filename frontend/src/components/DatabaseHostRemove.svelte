@@ -12,15 +12,18 @@
   import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { notify } from '../lib/toast.svelte';
-  import { databaseHostsUi, hostNav, type Job } from '../lib/databaseHosts.svelte';
+  import { databaseHostsUi, hostNav, type Job, type Placement } from '../lib/databaseHosts.svelte';
 
   let {
     uuid,
     server,
+    placement,
     hostState,
     onchanged,
   }: {
     uuid: string;
+    /** Where the host runs (ADR 0021): a shared host is limited to what is its own, and its pages say so. */
+    placement: Placement;
     /** The server's name, typed to confirm. */
     server: string;
     /** The host's state: a host that was never set up can only be forgotten. */
@@ -95,8 +98,10 @@
   <div class="flex flex-col gap-3">
     {#if setUp}
       <p class="text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
-        Afterwards the server is an ordinary server in Coolify again. A removed host is not added again: to manage its
-        databases here later, recover its backups onto a new server.
+        {placement === 'shared'
+          ? 'Afterwards Coolify no longer looks after these databases, and the rest of the server is unchanged.'
+          : 'Afterwards the server is an ordinary server in Coolify again.'}
+        A removed host is not added again: to manage its databases here later, recover its backups onto another server.
       </p>
     {:else}
       <Callout type="info" title="Never set up">
@@ -133,7 +138,9 @@
         label: 'Stop the Timers and Remove the Agent',
         actions: [
           'Removes the agent, its units and the port guard, and so stops the backups, the health checks and the maintenance window, which run the agent.',
-          'If a container publishes a port beyond the server, the removal stops instead and the agent stays, to keep that port guarded.',
+          placement === 'shared'
+            ? "If a container of the database host publishes a port beyond the server, the removal stops instead and the agent stays, to keep that port guarded."
+            : 'If a container publishes a port beyond the server, the removal stops instead and the agent stays, to keep that port guarded.',
         ],
         defaultWarning: 'The agent stays on the server, for the timers and its command line.',
       },
@@ -141,7 +148,7 @@
     actions={[
       `Coolify stops managing ${server}: its pages, tasks and alerts in Coolify end.`,
       'The databases keep running on the server, with their data, accounts and certificates.',
-      'A removed host is not added again. To manage its databases in Coolify later, recover its backups onto a new server.',
+      'A removed host is not added again. To manage its databases in Coolify later, recover its backups onto another server.',
     ]}
     warningMessage="Applications keep connecting as before. Unless you stop the timers, the host keeps backing itself up and checking its health, but nobody watches it from Coolify any more."
     confirmationText={server}
@@ -164,7 +171,7 @@
       'Nothing on the server changes: its databases, timers and agent stay as they are.',
       'The tasks stay in Activity until they expire.',
       ...(setUp
-        ? ['This cannot be undone. A host that still runs is not added to Coolify again: only a recovery onto a new server brings its databases back.']
+        ? ['This cannot be undone. A host that still runs is not added to Coolify again: only a recovery onto another server brings its databases back.']
         : []),
     ]}
     warningMessage="Use this only when the server is gone for good, or when its setup failed. A host that still runs keeps backing itself up into the same place."

@@ -295,3 +295,47 @@ async fn a_database_host_takes_no_resource_from_the_ui() {
     assert_eq!(placed_on(&h, 913).await, 0);
     h.finish().await;
 }
+
+/// ADR 0021: the server coolify-rs runs on stays open to resources when it is a shared database host, under the
+/// Coolify host's own rule, while a dedicated host next to it still takes none.
+#[tokio::test]
+async fn the_coolify_host_takes_resources_as_a_shared_database_host() {
+    let h = Harness::with_extra_sql(FIXTURE).await;
+    coolify_dbhost_control::schema::migrate(&h.tdb.db)
+        .await
+        .unwrap();
+    exec(
+        &h,
+        "INSERT INTO coolify_rs_dbhosts.hosts (uuid, server_id, team_id, state) \
+         VALUES ('host-local', 901, 1, 'ready'), ('host-db', 903, 1, 'ready')",
+    )
+    .await;
+    grant(&h, json!([{"scope": "team", "levels": ["read", "write"]}])).await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    let r = bob
+        .post("/ui/databases", database("env-a", "dest-local"))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        denied(HOST_DENIED),
+        "the Coolify host's rule still holds"
+    );
+
+    let alice = Ui::login(&h, "alice@example.test").await;
+    for (path, body) in [
+        ("/ui/databases", database("env-a", "dest-local")),
+        ("/ui/applications", docker_image("dest-local")),
+    ] {
+        let r = alice.post(path, body).await;
+        assert_eq!(r.status, 201, "{path}: {}", r.body);
+    }
+    assert_eq!(placed_on(&h, 911).await, 2);
+    let r = alice
+        .post("/ui/databases", database("env-a", "dest-db"))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(r.json(), denied(guard::PLACE_REFUSED));
+    assert_eq!(placed_on(&h, 913).await, 0);
+    h.finish().await;
+}

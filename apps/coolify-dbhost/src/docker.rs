@@ -9,6 +9,37 @@ use coolify_dbhost::paths::NETWORK;
 use crate::host::Host;
 use crate::log::Sink;
 
+/// Whether a container is the agent's: it carries the agent's label, or it is MySQL or PostgreSQL, which the agent
+/// knows by their names.
+pub fn is_own(name: &str, label: &str) -> bool {
+    label == "true" || [crate::mysql::CONTAINER, crate::postgresql::CONTAINER].contains(&name)
+}
+
+/// The names of the agent's own containers in a state (`restarting`, `paused`, ...). A shared host (ADR 0021) watches
+/// only these: the other containers are coolify-rs's and its applications'.
+pub fn own_with_status(h: &dyn Host, status: &str) -> Vec<String> {
+    let filter = format!("status={status}");
+    let format = format!(
+        "{{{{.Names}}}}\t{{{{.Label \"{}\"}}}}",
+        crate::status::MANAGED_LABEL
+    );
+    h.run(
+        "docker",
+        &["ps", "--all", "--filter", &filter, "--format", &format],
+        None,
+    )
+    .map(|o| {
+        o.stdout
+            .lines()
+            .filter_map(|l| {
+                let (name, label) = l.split_once('\t').unwrap_or((l, ""));
+                (!name.is_empty() && is_own(name, label)).then(|| name.to_owned())
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// Whether the container exists.
 pub fn exists(h: &dyn Host, name: &str) -> bool {
     h.succeeds("docker", &["container", "inspect", name])

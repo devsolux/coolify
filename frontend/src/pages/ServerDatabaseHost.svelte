@@ -309,16 +309,16 @@
             <DatabaseHostRestore {uuid} />
           {/key}
         {:else if view === 'settings'}
-          <DatabaseHostSettings {uuid} server={serverName} onchanged={loadStatus} />
+          <DatabaseHostSettings {uuid} server={serverName} placement={status.placement} onchanged={loadStatus} />
         {:else}
-          <DatabaseHostFirewall {uuid} />
+          <DatabaseHostFirewall {uuid} placement={status.placement} />
         {/if}
       {/if}
 
       {#if view === 'overview' && status}
         {#if status.host && usable(status.host.state)}
           <!-- What needs attention (not live, a rollback) comes before the state the host was in. -->
-          <DatabaseHostOverview {uuid} onhost={(h) => status?.host && (status.host = { ...status.host, ...h })}>
+          <DatabaseHostOverview {uuid} placement={status.placement} onhost={(h) => status?.host && (status.host = { ...status.host, ...h })}>
             {#snippet header()}
               {#if status}{@render hostSection(status)}{/if}
             {/snippet}
@@ -326,7 +326,7 @@
         {:else}
           {@render hostSection(status)}
           {#if status.admin && serverName && status.host && (status.host.state === 'error' || status.host.state === 'agent_mismatch')}
-            <DatabaseHostRemove {uuid} server={serverName} hostState={status.host.state} onchanged={loadStatus} />
+            <DatabaseHostRemove {uuid} server={serverName} placement={status.placement} hostState={status.host.state} onchanged={loadStatus} />
           {/if}
         {/if}
       {/if}
@@ -453,7 +453,12 @@
 </ServerFrame>
 
 {#snippet hostSection(st: ServerStatus)}
-  <SettingsSection title="Database Host" description="A dedicated server that Coolify keeps for databases only: no proxy, no applications.">
+  <SettingsSection
+    title="Database Host"
+    description={st.placement === 'shared'
+      ? 'Databases that Coolify looks after on the server it runs on, beside its proxy and applications.'
+      : 'A dedicated server that Coolify keeps for databases only: no proxy, no applications.'}
+  >
     {#snippet actions()}
       {#if !st.host && st.eligible && st.admin}
         <a href="/database-hosts/recover?server={encodeURIComponent(uuid)}" use:link class="button">Recover Here</a>
@@ -513,7 +518,7 @@
                 <p class="text-sm font-medium text-neutral-950 dark:text-fg">This server can become a database host</p>
                 <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
                   {st.admin
-                    ? 'Coolify installs its agent on the server and checks it first. The check changes nothing else. Recover Here instead brings a lost database host back onto this server, from its backups.'
+                    ? `Coolify installs its agent on the server and checks it first. The check changes nothing else.${st.placement === 'shared' ? ' Coolify, its proxy and its applications stay on this server; the databases get a share of its memory.' : ''} Recover Here instead brings a lost database host back onto this server, from its backups.`
                     : 'Team owners and admins can make it one.'}
                 </p>
               </div>

@@ -67,7 +67,7 @@ export function serverNavContext(
         ...(s.functional ? [{ label: 'Vulnerabilities', icon: 'shield-alert', href: `${base}/security/vulnerabilities`, active: sub === 'vulnerabilities' }] : []),
       ] },
     { label: 'Transfer', icon: 'arrow-right', href: `${base}/transfer`, active: active === 'transfer', group: 'Operations', visible: !s.is_localhost && isAdmin, beta: true, disabled: off },
-    { label: 'Database Host', icon: 'database', href: `${base}/database-host`, active: active === 'database-host', group: 'Database Host', visible: databaseHosts && !s.is_localhost,
+    { label: 'Database Host', icon: 'database', href: `${base}/database-host`, active: active === 'database-host', group: 'Database Host', visible: databaseHosts,
       links: [
         { label: 'Overview', icon: 'grid', href: `${base}/database-host`, active: sub === 'overview' },
         ...(isHost

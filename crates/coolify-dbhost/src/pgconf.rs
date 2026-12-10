@@ -21,7 +21,7 @@ pub struct Sizing {
 }
 
 pub fn sizing(c: &Config, facts: &HostFacts) -> Sizing {
-    let ram = facts.ram_mb;
+    let ram = c.memory_mb(facts);
     let mut shared = ram * c.int("POSTGRES_SHARED_BUFFERS_PERCENT") / 100;
     if shared < 128 {
         shared = 128;
@@ -148,7 +148,7 @@ timezone = 'UTC'
 datestyle = 'iso, mdy'
 default_text_search_config = 'pg_catalog.english'
 "#,
-        ram = facts.ram_mb,
+        ram = c.memory_mb(facts),
         cpus = facts.cpus,
         disk = facts.disk_gb,
         port = PORT,

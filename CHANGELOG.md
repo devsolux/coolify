@@ -11,6 +11,21 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ## [Unreleased]
 
+### Added
+
+- The server coolify-rs runs on can become a database host, shared with coolify-rs, its proxy and its applications,
+  so an installation with one server can use database hosts
+  ([ADR 0021](docs/decisions/0021-database-host-on-the-coolify-server.md)). The agent leaves the server's SSH,
+  firewall, swap, kernel, Docker configuration and updates as they are, guards only its own ports, sizes the
+  databases for a share of the memory (**Memory for Databases (%)**, 50 by default), and cleans up and watches only
+  its own containers. Coolify keeps placing resources there and keeps its proxy. Every other server stays a
+  dedicated host, as before.
+
+### Fixed
+
+- The database host settings form offered values the agent refuses for **Harden SSH** (`true`, `false`) and
+  **Restart in Maintenance** (`true`, `false`). They are now `auto`, `force`, `off` and `auto`, `always`, `never`.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added

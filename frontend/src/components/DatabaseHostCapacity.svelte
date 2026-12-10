@@ -1,7 +1,8 @@
 <script lang="ts">
   // coolify-rs's own (ADR 0016): the capacity plan of a database host, as the agent computes it for the server's
   // hardware. A stacked bar of the memory budget with a legend that carries every figure (so nothing depends on the
-  // shades), then the disk and how many more Redis fit.
+  // shades), then the disk and how many more Redis fit. A shared host's plan (ADR 0021) is the databases' share of the
+  // memory, and says so, and its disk is shared with Coolify and its applications.
   import Callout from './Callout.svelte';
   import type { Capacity } from '../lib/databaseHosts.svelte';
 
@@ -22,9 +23,9 @@
   const disk = $derived(
     plan
       ? [
-          { label: 'Data', gb: plan.disk_data },
+          { label: plan.share ? 'Data, shared with Coolify and its applications' : 'Data', gb: plan.disk_data },
           { label: 'Backups on this server', gb: plan.disk_backups },
-          { label: 'System, images and swap', gb: plan.disk_system },
+          { label: plan.share ? 'System and images' : 'System, images and swap', gb: plan.disk_system },
           { label: 'Kept free', gb: plan.disk_free },
         ]
       : [],
@@ -41,8 +42,14 @@
   <div class="flex flex-col gap-4">
     <div>
       <div class="flex items-baseline justify-between gap-3">
-        <p class="text-sm font-medium text-black dark:text-fg">Memory</p>
-        <p class="text-[12px] tabular-nums text-neutral-600 dark:text-fg-dim">{plan.ram} MB · {plan.cpus} vCPU</p>
+        <p class="text-sm font-medium text-black dark:text-fg">{plan.share ? 'Memory for Databases' : 'Memory'}</p>
+        <p class="text-[12px] tabular-nums text-neutral-600 dark:text-fg-dim">
+          {#if plan.share}
+            {plan.ram} of {plan.share.server_ram} MB ({plan.share.percent}%) · {plan.cpus} vCPU
+          {:else}
+            {plan.ram} MB · {plan.cpus} vCPU
+          {/if}
+        </p>
       </div>
       <div class="mt-2 flex h-3 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-white/[0.06]" role="img" aria-label={summary}>
         {#each memory as p (p.label)}

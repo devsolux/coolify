@@ -1,9 +1,11 @@
-//! Which servers can become database hosts (ADR 0016, section 3), and why the others cannot.
+//! Which servers can become database hosts (ADR 0016, section 3, and ADR 0021), and why the others cannot.
 //!
-//! A database host is a dedicated server: validated, with its host key pinned, managed as root, with no
-//! Coolify resources and no Coolify proxy, and not the server coolify-rs runs on. The operating system and
-//! the virtualisation are the preflight's to check, on the server itself.
+//! Every server becomes a dedicated host: validated, with its host key pinned, managed as root, with no Coolify
+//! resources and no Coolify proxy. The server coolify-rs runs on becomes a shared host instead, beside coolify-rs, its
+//! proxy and its applications, which stay. The operating system and the virtualisation are the preflight's to check,
+//! on the server itself.
 
+use coolify_dbhost::config::Placement;
 use serde::Serialize;
 
 /// What the eligibility check reads about a server.
@@ -28,11 +30,17 @@ pub struct Candidate {
     pub enrolled: bool,
 }
 
+impl Candidate {
+    /// The placement the server gets: the coolify-rs server shares itself, every other server is dedicated.
+    pub fn placement(&self) -> Placement {
+        Placement::of_server(self.localhost)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     Enrolled,
-    CoolifyServer,
     Transferred,
     NotRoot,
     Unreachable,
@@ -48,9 +56,6 @@ impl Reason {
     pub fn message(self) -> &'static str {
         match self {
             Reason::Enrolled => "It is already a database host.",
-            Reason::CoolifyServer => {
-                "It runs coolify-rs. A database host needs a server of its own."
-            }
             Reason::Transferred => "It was transferred to another team.",
             Reason::NotRoot => "Its SSH user is not root. A database host is managed as root.",
             Reason::Unreachable => "It is not reachable. Validate the server first.",
@@ -67,14 +72,13 @@ impl Reason {
     }
 }
 
-/// Every reason the server cannot become a database host; empty when it can.
+/// Every reason the server cannot become a database host of its placement; empty when it can. A shared host keeps
+/// coolify-rs's proxy and resources, so only a dedicated one must be without them.
 pub fn reasons(c: &Candidate) -> Vec<Reason> {
+    let dedicated = c.placement() == Placement::Dedicated;
     let mut out = Vec::new();
     if c.enrolled {
         out.push(Reason::Enrolled);
-    }
-    if c.localhost {
-        out.push(Reason::CoolifyServer);
     }
     if c.transferred {
         out.push(Reason::Transferred);
@@ -88,10 +92,10 @@ pub fn reasons(c: &Candidate) -> Vec<Reason> {
     if !c.host_key_pinned {
         out.push(Reason::HostKeyNotPinned);
     }
-    if c.resources > 0 {
+    if dedicated && c.resources > 0 {
         out.push(Reason::HasResources);
     }
-    if c.proxy_type.as_deref() != Some("NONE") {
+    if dedicated && c.proxy_type.as_deref() != Some("NONE") {
         out.push(Reason::HasProxy);
     }
     if c.build_server {
@@ -125,7 +129,7 @@ mod tests {
     #[test]
     fn every_unmet_requirement_is_named() {
         let c = Candidate {
-            localhost: true,
+            localhost: false,
             user: "ubuntu".into(),
             functional: false,
             host_key_pinned: false,
@@ -140,7 +144,6 @@ mod tests {
             reasons(&c),
             [
                 Reason::Enrolled,
-                Reason::CoolifyServer,
                 Reason::Transferred,
                 Reason::NotRoot,
                 Reason::Unreachable,
@@ -150,6 +153,55 @@ mod tests {
                 Reason::BuildServer,
                 Reason::Swarm,
             ]
+        );
+    }
+
+    #[test]
+    fn the_coolify_rs_server_keeps_its_proxy_and_resources_as_a_shared_host() {
+        let c = Candidate {
+            localhost: true,
+            resources: 12,
+            proxy_type: Some("TRAEFIK".into()),
+            ..ready()
+        };
+        assert_eq!(c.placement(), Placement::Shared);
+        assert!(reasons(&c).is_empty());
+        assert_eq!(
+            reasons(&Candidate {
+                proxy_type: None,
+                ..c.clone()
+            }),
+            [],
+            "Coolify's default proxy stays too"
+        );
+        // Everything else still counts.
+        let c = Candidate {
+            user: "ubuntu".into(),
+            functional: false,
+            host_key_pinned: false,
+            build_server: true,
+            swarm: true,
+            enrolled: true,
+            ..c
+        };
+        assert_eq!(
+            reasons(&c),
+            [
+                Reason::Enrolled,
+                Reason::NotRoot,
+                Reason::Unreachable,
+                Reason::HostKeyNotPinned,
+                Reason::BuildServer,
+                Reason::Swarm,
+            ]
+        );
+        assert_eq!(
+            Candidate {
+                localhost: false,
+                ..ready()
+            }
+            .placement(),
+            Placement::Dedicated
         );
     }
 

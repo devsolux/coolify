@@ -50,7 +50,7 @@ impl std::error::Error for PoolTooLarge {}
 
 /// The MySQL sizing for a resolved configuration.
 pub fn sizing(c: &Config, facts: &HostFacts) -> Result<Sizing, PoolTooLarge> {
-    let ram = facts.ram_mb;
+    let ram = c.memory_mb(facts);
     let cpus = facts.cpus;
 
     // Buffer pool: a share of the host RAM, aligned to instances x chunk size.

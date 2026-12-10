@@ -110,6 +110,13 @@ fn port_owner(host: &dyn Host, proto: &str, port: &str) -> String {
     owners.join(",")
 }
 
+/// Whether one of the agent's own containers publishes the port beyond this server.
+fn own_publishes(host: &dyn Host, c: &Config, port: &str) -> bool {
+    crate::firewall::list(host, c)
+        .iter()
+        .any(|p| !p.local && p.port.to_string() == port)
+}
+
 /// Checks that the engines' public ports are free, or already published by their container.
 pub fn ports(host: &dyn Host, c: &Config) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -129,12 +136,20 @@ pub fn ports(host: &dyn Host, c: &Config) -> Vec<Finding> {
                 Level::Ok,
                 format!("{port}/tcp is free"),
             );
-        } else if owner == "docker-proxy" {
+        } else if owner == "docker-proxy" && (!c.shared() || own_publishes(host, c, port)) {
             add(
                 &mut out,
                 STEP_PORTS,
                 Level::Ok,
                 format!("{port}/tcp is published by a container of coolify-dbhost"),
+            );
+        } else if owner == "docker-proxy" {
+            // On a shared host the other containers are coolify-rs's and its applications'.
+            add(
+                &mut out,
+                STEP_PORTS,
+                Level::Error,
+                format!("{port}/tcp is published by another container on this server"),
             );
         } else {
             add(
@@ -595,6 +610,38 @@ mod tests {
         assert_eq!(
             lines(&ports(&h, &config(""))),
             ["ok no port is published to other servers"]
+        );
+    }
+
+    #[test]
+    fn a_shared_host_tells_its_ports_from_an_applications() {
+        let h = Fake::default();
+        for port in ["25060", "25061"] {
+            h.answer(
+                &format!("ss -tlnpH sport = :{port}"),
+                0,
+                &format!(
+                    "LISTEN 0 4096 0.0.0.0:{port} 0.0.0.0:* users:((\"docker-proxy\",pid=9,fd=4))\n"
+                ),
+            );
+        }
+        h.answer(
+            "docker ps --format",
+            0,
+            "my-app\t0.0.0.0:25060->5432/tcp\t\nmanaged-postgresql\t0.0.0.0:25061->5432/tcp\ttrue\n",
+        );
+        let f = ports(
+            &h,
+            &config(
+                "HOST_PLACEMENT=shared\nMYSQL_TRUSTED_SOURCES=203.0.113.7\nPOSTGRES_TRUSTED_SOURCES=203.0.113.7\nPUBLIC_HOST=db.example.com\n",
+            ),
+        );
+        assert_eq!(
+            lines(&f),
+            [
+                "error 25060/tcp is published by another container on this server",
+                "ok 25061/tcp is published by a container of coolify-dbhost",
+            ]
         );
     }
 

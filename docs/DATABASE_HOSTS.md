@@ -1,8 +1,11 @@
 # Database hosts
 
-A database host is a dedicated server that coolify-rs keeps for databases only. coolify-rs installs its agent,
-`coolify-dbhost`, on the server and drives it from the web UI. The design is in
-[ADR 0016](decisions/0016-database-hosts.md). Coolify has no database hosts: everything on this page is coolify-rs's own.
+A database host is a server where coolify-rs runs and looks after databases. It is either a dedicated server that
+coolify-rs keeps for databases only, or the server coolify-rs itself runs on, shared with coolify-rs, its proxy and its
+applications. coolify-rs installs its agent, `coolify-dbhost`, on the server and drives it from the web UI. The design
+is in [ADR 0016](decisions/0016-database-hosts.md), and the shared host in
+[ADR 0021](decisions/0021-database-host-on-the-coolify-server.md). Coolify has no database hosts: everything on this
+page is coolify-rs's own.
 
 **Status: complete, off by default** until the checklist on a real server
 ([Zenyx Cloud 8](../deploy/zenyx-cloud-8/README.md)) has been run. A server can be checked, set up and hardened as a database host,
@@ -44,23 +47,64 @@ If the schema exists, the guards below still apply. If database hosts exist, a w
 ## Which servers qualify
 
 A server of the team can become a database host when all of these hold. Otherwise the UI lists every reason that
-applies:
+applies. The server coolify-rs runs on becomes a [shared host](#a-database-host-on-the-coolify-rs-server), which keeps
+its resources and its proxy, so the two rows marked "dedicated" do not apply to it:
 
 | Requirement | Message when it does not hold |
 |---|---|
 | Not a database host yet (a host whose setup failed may be set up again) | It is already a database host. |
-| Not the server coolify-rs runs on | It runs coolify-rs. A database host needs a server of its own. |
 | Not transferred to another team | It was transferred to another team. |
 | SSH user `root` | Its SSH user is not root. A database host is managed as root. |
 | Validated: reachable and usable | It is not reachable. Validate the server first. |
 | A pinned host key, with host key checking on | Its SSH host key is not pinned. Validate the server, and keep host key checking on. |
-| No applications, databases or services | It has resources. A database host needs a server without applications, databases or services. |
-| Proxy type None | It has a Coolify proxy. Set the proxy to None first. |
+| No applications, databases or services (dedicated) | It has resources. A database host needs a server without applications, databases or services. |
+| Proxy type None (dedicated) | It has a Coolify proxy. Set the proxy to None first. |
 | Not a build server | It is a build server. |
 | Not in a Swarm | It is part of a Swarm. |
 
 The server also needs Ubuntu 24.04 LTS on KVM, at least 4 GB of RAM, 2 vCPU and a 40 GB disk. The server check
 tests these on the server. A Zenyx Cloud 8 (4 vCPU, 8 GB RAM, 150 GB disk) is the reference size.
+
+## A database host on the coolify-rs server
+
+An installation with a single server can make that server a database host too. Its placement is **shared**, and every
+other server's is **dedicated**. The server decides it: the server coolify-rs runs on (Coolify's `localhost`,
+`host.docker.internal`) can only be shared, and every other server only dedicated. coolify-rs does not store it; the
+agent keeps it in `host.env` as `HOST_PLACEMENT`, which coolify-rs sets at setup and at recovery, and nobody changes
+afterwards. The agent refuses a shared setup where no `coolify` container runs, and a dedicated one where it does.
+
+On a shared host, everything the agent does is limited to what is its own:
+
+- **Hardening** creates the agent's directories, reserves its local ports, installs only the tools it lacks without
+  upgrading anything, checks Docker (27 or later, with Compose), installs the port guard and signs in to Docker Hub
+  when a user is set. It leaves `daemon.json`, Docker's packages, ufw, sshd, fail2ban, kernel parameters, earlyoom,
+  swap, huge pages, the time zone, journald, apt's settings and the mode of `/data` as they are.
+- **Settings** that only configure those are not offered, and a value away from the default is refused:
+  `SERVER_TIMEZONE`, `APT_UPGRADE`, `SWAP_SIZE_MB`, `DOCKER_LIVE_RESTORE`, `SSH_ALLOWED_CIDRS`, `SSH_HARDENING`,
+  `FAIL2BAN_IGNORE_IPS`, `DOCKER_ADDRESS_POOL_BASE` and `DOCKER_ADDRESS_POOL_SIZE`.
+- **Memory**: the capacity plan sizes MySQL, PostgreSQL and Redis for `SHARED_MEMORY_PERCENT` of the memory
+  (**Memory for Databases (%)** under Engines, 50 by default, 10 to 80), with no system reserve and no swap of its
+  own. The rest is coolify-rs's, its database's, the proxy's and the applications'. It can be changed after setup and
+  applies to MySQL and PostgreSQL.
+- **The port guard** guards only the engines' public ports and the ports of the Firewall page's rules; everything else
+  returns to Docker's own chains, so the proxy and the applications stay reachable. See [The port guard](#the-port-guard).
+- **Cleanup, health checks and the published-port list** look only at the agent's own containers (the label
+  `coolify-dbhost.managed=true`, or `managed-mysql` and `managed-postgresql`). The build cache, the journal and the
+  logs in `/var/log` are left to Coolify and the server's owner, and the health checks do not ask for ufw.
+- **Removal** looks only at the agent's own published ports, so a shared host can always be removed with its agent.
+- **Recovery** onto the coolify-rs server makes a shared host from a dedicated host's backup: the settings a shared
+  host does not use are dropped, each with a note in the log. It restores neither `/root/.docker/config.json` nor the
+  mode of `/data`, and a shared host's backups do not carry that file.
+
+coolify-rs keeps placing resources on a shared host, under the rule for the server it runs on (only an owner or an
+admin places them there), and keeps its proxy there. Applications on that server reach the databases on the
+`databases` network. Coolify's image cleanup keeps running there, without the agent's images.
+
+A shared host fails with the server: Coolify, its applications and the databases go down together, and a restore
+starts with reinstalling Coolify. The applications and the databases also compete for the server's memory, CPU and
+disk. The setup, and a recovery onto that server, say so before they start. The capacity plan shows the databases'
+share next to the server's whole memory (`share` in `coolify-dbhost capacity --json`), and its disk plan counts the
+data together with Coolify and its applications.
 
 ## The server check
 
@@ -128,7 +172,8 @@ The hardening runs in this order:
    administrator key (otherwise the login methods stay as they are and the log says why);
 8. journald's size limits.
 
-The ufw and sshd changes are under the lockout guard.
+The ufw and sshd changes are under the lockout guard. A shared host's hardening is shorter: see
+[A database host on the coolify-rs server](#a-database-host-on-the-coolify-rs-server).
 
 ## Managed MySQL
 
@@ -575,6 +620,15 @@ through the trusted interfaces (`FIREWALL_TRUSTED_INTERFACES`), from the engines
 rules added on the Firewall page (`/etc/coolify-dbhost/firewall.rules`). Docker does not start without the guard,
 and every Docker start applies it again.
 
+On a shared host the guard returns everything it does not guard to Docker's chains. For each guarded port (an
+engine's public port, or a port of the Firewall page's rules), connections from its allowed sources pass and the rest
+are dropped; the proxy's and the applications' ports are left to Docker's own rules. Whatever comes from outside into
+the agent's own network (`databases`) without passing a published port, such as a packet a neighbour routes straight
+to a container's address, is dropped as well: a dedicated host's last rule does that, a shared host's returns. The
+guard takes the network's subnets from Docker and keeps them in `/var/lib/coolify-dbhost/own-networks` for when Docker
+is down, as at boot. Docker only wants the guard's unit there, and a failed re-apply after a Docker start does not stop
+Docker.
+
 ## The agent on the server
 
 An operator with SSH access can use the agent directly, as root:
@@ -643,7 +697,9 @@ comparison names the first line that differs and prints both files.
 ## Guards
 
 Once the schema exists, a server that is a database host refuses the following. This holds whether the feature is on
-or off:
+or off. A shared host, on the server coolify-rs runs on, takes resources and keeps its proxy, and Coolify's image
+cleanup runs there without the agent's images (its own `coolify-dbhost/...` builds and the images it pulls); the
+other guards hold for it too:
 
 | Action | Answer |
 |---|---|

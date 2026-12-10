@@ -521,8 +521,12 @@ pub async fn stop_proxy(
     Ok(())
 }
 
-/// coolify-rs's own rule (ADR 0016): no Coolify proxy on a database host, with the feature on or off.
+/// coolify-rs's own rule (ADR 0016): no Coolify proxy on a dedicated database host, with the feature on or off. The
+/// coolify-rs server keeps its proxy when it is a shared host (ADR 0021).
 async fn refuse_on_database_host(srv: &Srv) -> Result<(), String> {
+    if srv.is_localhost() {
+        return Ok(());
+    }
     match coolify_dbhost_control::guard::is_database_host(srv.db(), srv.id()).await {
         Ok(false) => Ok(()),
         Ok(true) => Err(coolify_dbhost_control::guard::PROXY_REFUSED.to_string()),

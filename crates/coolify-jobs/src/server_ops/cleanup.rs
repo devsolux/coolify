@@ -64,10 +64,13 @@ fn coolify_image_cleanup_command(helper: &str) -> String {
 }
 
 /// `buildImagePruneCommand`.
-fn image_prune_command(repos: &[String], helper: &str) -> String {
+fn image_prune_command(repos: &[String], helper: &str, keep: Option<&str>) -> String {
     let escaped = ere_escape(helper);
     let infra = format!("(^|/)coollabsio/coolify-helper:{escaped}$");
     let mut grep = "grep -v '<none>'".to_string();
+    if let Some(keep) = keep {
+        grep.push_str(&format!(" | grep -v -E {}", shell_arg(keep)));
+    }
     if !repos.is_empty() {
         let patterns = repos
             .iter()
@@ -327,19 +330,23 @@ pub async fn cleanup_docker(
     }
     c.application_images(&apps, &mut log).await?;
     // coolify-rs's own rule (ADR 0016): a database host keeps its volumes, its networks and the images its
-    // agent pulled (they carry no Coolify label). When the check itself fails, it is treated as one.
+    // agent pulled (they carry no Coolify label). When the check itself fails, it is treated as one. On the
+    // coolify-rs server, a shared host (ADR 0021), Coolify's image cleanup runs for the applications there and
+    // leaves the agent's images alone.
     let database_host = !matches!(
         coolify_dbhost_control::guard::is_database_host(srv.db(), srv.id()).await,
         Ok(false)
     );
-    let mut commands = vec![
-        container_prune_command(),
-        if database_host {
-            DANGLING_IMAGE_PRUNE.to_string()
-        } else {
-            image_prune_command(&repos, &helper)
-        },
-    ];
+    let image_prune = match (database_host, srv.is_localhost()) {
+        (false, _) => image_prune_command(&repos, &helper, None),
+        (true, true) => image_prune_command(
+            &repos,
+            &helper,
+            Some(coolify_dbhost_control::guard::AGENT_IMAGES),
+        ),
+        (true, false) => DANGLING_IMAGE_PRUNE.to_string(),
+    };
+    let mut commands = vec![container_prune_command(), image_prune];
     let active = if prune_build_cache_during_deployment {
         None
     } else {
@@ -669,7 +676,10 @@ mod tests {
 
     #[test]
     fn prune_commands() {
-        assert!(image_prune_command(&["a.b".into()], "1.0.19").contains(r"'^(a\.b)[_:@].+'"));
+        assert!(image_prune_command(&["a.b".into()], "1.0.19", None).contains(r"'^(a\.b)[_:@].+'"));
+        let shared = image_prune_command(&[], "1.0.19", Some("^(x/|y[:@])"));
+        assert!(shared.contains("| grep -v -E '^(x/|y[:@])' |"), "{shared}");
+        assert!(!image_prune_command(&[], "1.0.19", None).contains("x/"));
         assert!(coolify_image_cleanup_command("1.0.19").contains(r"coolify-helper:1\.0\.19$"));
     }
 
