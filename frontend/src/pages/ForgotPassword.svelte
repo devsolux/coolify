@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream auth/forgot-password.blade.php (Controller::forgot_password).
   import { onMount } from 'svelte';
+  import { branding } from '../lib/branding.svelte';
   import AuthAlert from '../components/AuthAlert.svelte';
   import AuthShell from '../components/AuthShell.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
@@ -47,7 +48,7 @@
 {#if throttled}
   <ErrorPage code={429} />
 {:else if guest}
-  <AuthShell title="coolify-rs" description="Enter your account email and we’ll send you a secure reset link.">
+  <AuthShell title={branding.name} description="Enter your account email and we’ll send you a secure reset link.">
     <div class="flex flex-col gap-4">
       {#if status}<AuthAlert type="success">{status}</AuthAlert>{/if}
       {#if errors.length}<AuthAlert type="error" messages={errors} />{/if}

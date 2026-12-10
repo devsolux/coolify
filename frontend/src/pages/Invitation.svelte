@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream invitation/accept.blade.php (Controller::{showInvitation, link}).
   import { untrack } from 'svelte';
+  import { branding } from '../lib/branding.svelte';
   import AuthShell from '../components/AuthShell.svelte';
   import Reicon from '../components/Reicon.svelte';
   import { ApiError } from '../lib/api';
@@ -58,11 +59,11 @@
 {#if failure}
   <ErrorPage code={failure.status === 404 ? 404 : 400} description={failure.status === 404 ? undefined : failure.message} />
 {:else if view}
-  <AuthShell title="coolify-rs" description="Review your invitation to join a team.">
+  <AuthShell title={branding.name} description="Review your invitation to join a team.">
     <div class="flex flex-col gap-4">
       <div class="auth-guidance">
         <Reicon name="teams" class="mt-0.5 size-4 shrink-0" />
-        <p>You have been invited to collaborate on coolify-rs.</p>
+        <p>You have been invited to collaborate on {branding.name}.</p>
       </div>
       <dl class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 text-sm dark:divide-white/10 dark:border-white/10">
         <div class="flex items-center justify-between gap-4 px-3 py-2.5">

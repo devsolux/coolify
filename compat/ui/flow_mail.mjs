@@ -1,6 +1,7 @@
-// Help and the test email through a local mailpit, the domain conflict modal, the upgrade modal, and
-// on coolify-rs only the paths that would leave this machine on the reference: Detect, Check now and
-// the feedback fake. The instance_settings row is saved and restored around each side.
+// The test email through a local mailpit, the domain conflict modal, the upgrade modal, and on
+// coolify-rs only the paths that would leave this machine on the reference: Detect and Check now.
+// coolify-rs has no Feedback form (ADR 0020), so it is checked to be gone, on coolify-rs only.
+// The instance_settings row is saved and restored around each side.
 // Mailpit: docker run -d --name batd-mailpit -p 127.0.0.1:18195:8025 -p 127.0.0.1:18194:1025 axllent/mailpit
 // The fake listener answers on 18197 and the instance has its COOLIFY_RS_* URLs pointed at it.
 //   node compat/ui/flow_mail.mjs 18086 batd1
@@ -25,30 +26,9 @@ await flow(
   async (h) => {
     const r = {};
     const start = auditMax();
-    // Help: validation, on both sides, with no mail settings. A valid form would go to Coolify's API.
-    await h.go('/');
-    await h.page.locator('.app-sidebar button:has-text("batd1")').last().click();
-    await h.page.waitForTimeout(300);
-    await h.page.locator('.listbox-option:visible', { hasText: 'Feedback' }).click();
-    await h.page.waitForTimeout(400);
-    await h.shot('m-help', false);
-    await h.page.locator('input[placeholder*="short summary"]:visible').fill('ab');
-    await h.page.locator('textarea[placeholder*="trying to do"]:visible').fill('short');
-    await h.page.locator('input[placeholder*="short summary"]:visible').evaluate((el) => (el.closest('form').noValidate = true));
-    await h.page.locator('button:visible', { hasText: 'Send feedback' }).click();
-    r.helpInvalid = await h.toasts(1200);
-    // With SMTP: the mail goes to mailpit.
-    await clearMails();
+    // SMTP through mailpit.
     const host = h.label === 'ref' ? 'host.docker.internal' : '127.0.0.1';
     tinker(`$s = App\\Models\\InstanceSettings::find(0); $s->smtp_enabled = true; $s->smtp_host = "${host}"; $s->smtp_port = 18194; $s->smtp_from_address = "flow@example.test"; $s->smtp_from_name = "Flow"; $s->smtp_encryption = "none"; $s->save();`);
-    await h.page.locator('input[placeholder*="short summary"]:visible').fill('Batch D subject');
-    await h.page.locator('textarea[placeholder*="trying to do"]:visible').fill('Details <b>of</b> the problem & more.');
-    await h.page.locator('button:visible', { hasText: 'Send feedback' }).click();
-    r.helpSent = await h.toasts(2500);
-    let list = await mails();
-    r.helpMail = list[0] ? await mailBody(list[0].ID) : null;
-    if (r.helpMail) r.helpMail.to = r.helpMail.to.map((t) => t.replace(/^feedback@.*/, 'feedback'));
-    await h.page.keyboard.press('Escape');
 
     // The test email of /settings/email.
     await clearMails();
@@ -60,7 +40,7 @@ await flow(
     await h.shot('m-email-test', false);
     await h.page.locator('button:visible', { hasText: 'Send email' }).first().click();
     r.testToast = await h.toasts(2500);
-    list = await mails();
+    const list = await mails();
     r.testMail = list[0] ? { subject: (await mailBody(list[0].ID)).subject, to: (await mailBody(list[0].ID)).to } : null;
     await h.page.locator('button:visible', { hasText: 'Send test' }).first().click();
     await h.page.waitForTimeout(200);
@@ -99,15 +79,15 @@ await flow(
       await h.page.getByRole('button', { name: /Check now/i }).click();
       console.log('rs check', await h.toasts(2000), psql(`select new_version_available from instance_settings where id=0`));
       psql(`update instance_settings set smtp_enabled=false where id=0`);
+      // The user menu has no Feedback and no Sponsor us, and the public feedback route is gone
+      // (crates/coolify-api/tests/ui_pages.rs checks both retired routes in full).
       await h.go('/');
       await h.page.locator('.app-sidebar button:has-text("batd1")').last().click();
       await h.page.waitForTimeout(300);
-      await h.page.locator('.listbox-option:visible', { hasText: 'Feedback' }).click();
-      await h.page.waitForTimeout(400);
-      await h.page.locator('input[placeholder*="short summary"]:visible').fill('Fake subject');
-      await h.page.locator('textarea[placeholder*="trying to do"]:visible').fill('Sent to the local fake.');
-      await h.page.locator('button:visible', { hasText: 'Send feedback' }).click();
-      console.log('rs feedback', await h.toasts(2000));
+      const menu = await h.page.locator('.top-user-menu-panel:visible').first().innerText();
+      if (/Feedback|Sponsor us/.test(menu)) throw new Error(`the user menu still offers feedback or sponsorship: ${menu}`);
+      const status = (await h.page.request.post(h.base + '/api/feedback', { data: {} })).status();
+      if (status !== 404) throw new Error(`POST /api/feedback answered ${status}, not 404`);
     }
     return r;
   },

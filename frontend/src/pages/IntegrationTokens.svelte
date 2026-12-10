@@ -3,6 +3,7 @@
   // livewire/security/integration-token-form.blade.php and
   // livewire/security/integration-token-editor.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Modal from '../components/Modal.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -15,7 +16,7 @@
   import { securityUi, type IntegrationToken } from '../lib/securityApi';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Integration Tokens | coolify-rs';
+  setTitle('Integration Tokens');
 
   const PROVIDER_NAMES: Record<string, string> = { cloudflare: 'Cloudflare', doppler: 'Doppler', infisical: 'Infisical', vault: 'HashiCorp Vault' };
   const box = 'rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim';
@@ -40,7 +41,7 @@
       ['permissionGroupKeys', JSON.stringify(permissions)],
       ['accountId', '*'],
       ['zoneId', 'all'],
-      ['name', tunnel ? 'coolify-rs DNS and Tunnel Management' : 'coolify-rs DNS Management'],
+      ['name', tunnel ? 'Coolify DNS and Tunnel Management' : 'Coolify DNS Management'],
       ['ref', 'coolify.io'],
     ]
       .map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`)
@@ -318,7 +319,7 @@
         {:else}
           <div class={box}>
             <div class="font-medium text-black dark:text-fg">Capability: Secrets (read-only)</div>
-            <p>coolify-rs reads secrets from this provider at deployment time and writes them into the generated <code>.{'env'}</code> file. Secret values are never stored in the coolify-rs database.</p>
+            <p>Coolify reads secrets from this provider at deployment time and writes them into the generated <code>.{'env'}</code> file. Secret values are never stored in the Coolify database.</p>
           </div>
         {/if}
 
@@ -332,7 +333,7 @@
                 <li>Account - Cloudflare Tunnel - Edit</li>
               {/if}
             </ul>
-            <p>Limit zone resources to the zones coolify-rs should manage.</p>
+            <p>Limit zone resources to the zones Coolify should manage.</p>
             <a href={templateUrl(capabilities)} target="_blank" rel="noopener noreferrer" class="button mt-2">
               Create token at Cloudflare
               <svg class="inline-flex w-3 h-3 dark:text-neutral-400 text-black" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -459,7 +460,7 @@
         {:else}
           <div class={box}>
             <div class="font-medium text-black dark:text-fg">Capability: Secrets (read-only)</div>
-            <p>coolify-rs reads secrets from this provider at deployment time. Secret values are never stored in the coolify-rs database.</p>
+            <p>Coolify reads secrets from this provider at deployment time. Secret values are never stored in the Coolify database.</p>
           </div>
         {/if}
 

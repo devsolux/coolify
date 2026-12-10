@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { setTitle } from '../lib/branding.svelte';
   // Port of upstream livewire/source/github/change.blade.php with permissions.blade.php
   // and resources.blade.php (+ Source\Github\Change), including the manifest flow.
   import Callout from '../components/Callout.svelte';
@@ -90,7 +91,7 @@
     const e = d.endpoints;
     endpoint = e.fqdn ?? e.ipv4 ?? e.ipv6 ?? e.app_url ?? '';
     githubRunners = !!d.organization && router.query('runners') === '1';
-    document.title = `${d.name || 'GitHub App'} | Sources | coolify-rs`;
+    setTitle(`${d.name || 'GitHub App'} | Sources`);
     setSourceCrumbs('github', d.uuid, d.has_installation);
     if (d.has_app_id) {
       const base = `/source/github/${d.uuid}`;
@@ -347,7 +348,7 @@
                         id="isSystemWide"
                         label="Availability"
                         disabled={inputsDisabled}
-                        helper="System-wide GitHub Apps can be used by every team on this coolify-rs instance."
+                        helper="System-wide GitHub Apps can be used by every team on this Coolify instance."
                         bind:value={form.isSystemWide}
                         options={[
                           { value: false, label: 'Only this team' },
@@ -374,7 +375,7 @@
                     required
                     bind:value={form.installationId}
                     error={err('installationId')}
-                    helper="{data.installation_account ? `Installed on ${data.installation_account}. ` : ''}To use this GitHub App with another account or organization, click Repositories and install it there. coolify-rs adds a new source for each installation."
+                    helper="{data.installation_account ? `Installed on ${data.installation_account}. ` : ''}To use this GitHub App with another account or organization, click Repositories and install it there. Coolify adds a new source for each installation."
                   />
                   <FormInput disabled={inputsDisabled} id="clientId" label="Client ID" type="password" required bind:value={form.clientId} />
                   <FormInput disabled={inputsDisabled} id="clientSecret" label="Client secret" type="password" required bind:value={form.clientSecret} />
@@ -398,12 +399,12 @@
                   <p>
                     Permanently delete
                     <strong class="font-semibold text-black dark:text-fg">{form.name || 'this GitHub App'}</strong>
-                    from coolify-rs. Applications using this source will need another Git provider configured.
+                    from Coolify. Applications using this source will need another Git provider configured.
                   </p>
                   <ul class="space-y-1 text-xs">
                     <li>• The App registration on GitHub is not removed automatically.</li>
                     <li>• Linked applications keep their Git settings until you change them.</li>
-                    <li>• This source cannot be restored from coolify-rs after deletion.</li>
+                    <li>• This source cannot be restored from Coolify after deletion.</li>
                   </ul>
                   {#snippet action()}
                     {#if data?.can_delete}
@@ -443,7 +444,7 @@
               </SettingsSection>
               <SettingsSection
                 title="GitHub deployments"
-                description="coolify-rs creates a GitHub deployment for each deployment and updates its status, so branches and pull requests show what is deployed."
+                description="Coolify creates a GitHub deployment for each deployment and updates its status, so branches and pull requests show what is deployed."
               >
                 <div class="grid gap-4 lg:grid-cols-3">
                   <FormInput id="deployments" label="Deployments" readonly placeholder="N/A" value={data.deployments ?? ''} helper="Repository permission. Write access is needed to create deployments and their statuses." />
@@ -471,7 +472,7 @@
               >
                 <div class="grid gap-4 lg:grid-cols-3">
                   <FormInput id="runners" label="Self-hosted runners" readonly placeholder="N/A" value={data.organization_self_hosted_runners ?? ''} helper="Organization permission. Write access is needed to register runners." />
-                  <FormInput id="actions" label="Actions" readonly placeholder="N/A" value={data.actions ?? ''} helper="Repository permission. Read access is needed for the Workflow job webhook event. With write access, coolify-rs cancels the workflow run of a job whose runner stopped." />
+                  <FormInput id="actions" label="Actions" readonly placeholder="N/A" value={data.actions ?? ''} helper="Repository permission. Read access is needed for the Workflow job webhook event. With write access, Coolify cancels the workflow run of a job whose runner stopped." />
                   <FormInput id="events" label="Webhook events" readonly placeholder="N/A" value={(data.webhook_events ?? []).join(', ')} helper="Refetch to update this list after you change the App on GitHub." />
                 </div>
                 {#if data.missing_runner_requirements.length > 0}
@@ -522,7 +523,7 @@
               <Listbox
                 id="use_custom_webhook_endpoint"
                 label="Webhook endpoint"
-                helper="Use a custom public URL when coolify-rs is behind a tunnel or reverse proxy."
+                helper="Use a custom public URL when Coolify is behind a tunnel or reverse proxy."
                 bind:value={useCustom}
                 options={[
                   { value: false, label: 'Use an instance endpoint' },
@@ -552,7 +553,7 @@
               <Listbox
                 id="preview_deployment_permissions"
                 label="Preview deployment access"
-                helper="Write access lets coolify-rs post deployment status and links on pull requests."
+                helper="Write access lets Coolify post deployment status and links on pull requests."
                 bind:value={previewPermissions}
                 options={[
                   { value: false, label: 'Do not update pull requests' },
@@ -562,7 +563,7 @@
               <Listbox
                 id="deployment_status_permissions"
                 label="GitHub deployments"
-                helper="Deployments (write) access lets coolify-rs show each deployment and its status on GitHub, so pull requests show the preview as deployed."
+                helper="Deployments (write) access lets Coolify show each deployment and its status on GitHub, so pull requests show the preview as deployed."
                 bind:value={deploymentStatusPermissions}
                 options={[
                   { value: false, label: 'Do not create GitHub deployments' },

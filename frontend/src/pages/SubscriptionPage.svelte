@@ -3,6 +3,7 @@
   // Subscription\Actions with their Blade views. Outside
   // Coolify Cloud both pages redirect to the dashboard, as their `mount` does.
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import Modal from '../components/Modal.svelte';
   import Reicon from '../components/Reicon.svelte';
@@ -59,14 +60,14 @@
     if (which === 'show') {
       if (!d.is_admin) return router.go('/', true);
       if (!d.has_subscription) return router.go('/subscription/new', true);
-      document.title = 'Subscription | coolify-rs';
+      setTitle('Subscription');
       data = d;
       qty = d.server_limits;
       loadRefund();
       return;
     }
     if (d.has_subscription && d.active) return router.go('/subscription', true);
-    document.title = 'Subscribe | coolify-rs';
+    setTitle('Subscribe');
     data = d;
     loading = d.has_subscription;
     if (d.has_subscription && d.is_admin) {
@@ -175,7 +176,7 @@
   const deleteAccountBox = {
     id: 'deleteAccount',
     label:
-      'Delete my account. Servers, projects, and Git sources of teams where I am the only member are removed from coolify-rs. Nothing is stopped or deleted on your servers.',
+      'Delete my account. Servers, projects, and Git sources of teams where I am the only member are removed from Coolify. Nothing is stopped or deleted on your servers.',
   };
 </script>
 

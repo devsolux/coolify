@@ -226,7 +226,7 @@
 {#if showProviders && data}
   <Modal title="Configure DNS" onclose={() => (showProviders = false)}>
     <div class="flex flex-col gap-3">
-      <p class="text-sm text-neutral-600 dark:text-fg-dim">coolify-rs matched each hostname to a zone available through your connected DNS providers.</p>
+      <p class="text-sm text-neutral-600 dark:text-fg-dim">Coolify matched each hostname to a zone available through your connected DNS providers.</p>
       {#if data.proposals.some((p) => !p.target)}
         <Callout type="warning" title="No public IP">{data.no_public_address_message}</Callout>
       {/if}
@@ -243,7 +243,7 @@
               <button type="button" class="button button-error" onclick={() => (replacing = p)}>Replace record</button>
             </div>
           {:else if p.managed}
-            <span class="text-xs text-green-600">Managed by coolify-rs</span>
+            <span class="text-xs text-green-600">Managed by Coolify</span>
           {:else if !p.target}
             <span class="text-xs text-neutral-500 dark:text-fg-dim">Add manually</span>
           {:else if data.can_update}

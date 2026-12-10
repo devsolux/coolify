@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream auth/reset-password.blade.php (NewPasswordController, ResetUserPassword).
   import { onMount } from 'svelte';
+  import { branding } from '../lib/branding.svelte';
   import AuthAlert from '../components/AuthAlert.svelte';
   import AuthShell from '../components/AuthShell.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -41,7 +42,7 @@
   }
 </script>
 
-<AuthShell title="Reset password" description="Choose a strong new password for your coolify-rs account.">
+<AuthShell title="Reset password" description="Choose a strong new password for your {branding.name} account.">
   <div class="flex flex-col gap-4">
     {#if errors.length}<AuthAlert type="error" messages={errors} />{/if}
     <form onsubmit={submit} class="flex flex-col gap-4">

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/project/clone-me.blade.php (+ Project\CloneMe).
   import Checkbox from '../components/Checkbox.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import FormInput from '../components/FormInput.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
@@ -50,7 +51,7 @@
     data = d;
     newName = d.new_name;
     uiApi.project(uuid).then((p) => setProjectCrumbs(p, env));
-    document.title = `${d.project_name.length > 10 ? `${d.project_name.slice(0, 10)}...` : d.project_name} > Clone | coolify-rs`;
+    setTitle(`${d.project_name.length > 10 ? `${d.project_name.slice(0, 10)}...` : d.project_name} > Clone`);
   }
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

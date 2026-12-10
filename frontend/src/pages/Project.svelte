@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/project/show.blade.php (environments list).
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import ViewToggle from '../components/ViewToggle.svelte';
   import Empty from '../components/Empty.svelte';
   import Dropdown from '../components/Dropdown.svelte';
@@ -37,7 +38,7 @@
       .then((d) => {
         data = d;
         setProjectCrumbs(d);
-        document.title = `${d.project.name.slice(0, 10)} > Environments | coolify-rs`;
+        setTitle(`${d.project.name.slice(0, 10)} > Environments`);
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 404) missing = true;

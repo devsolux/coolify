@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { setTitle } from '../lib/branding.svelte';
   // Port of upstream livewire/terminal/index.blade.php (App\Livewire\Terminal\Index).
   import Empty from '../components/Empty.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
@@ -13,7 +14,7 @@
   import { terminalApi } from '../lib/terminalApi';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Terminal | coolify-rs';
+  setTitle('Terminal');
 
   type Target = { value: string; label: string; name: string; server: string; type: 'server' | 'container' };
 

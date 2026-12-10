@@ -2,6 +2,7 @@
   // Port of upstream livewire/project/edit.blade.php with
   // livewire/project/delete-project.blade.php. coolify-rs has no project
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import { compressAvatar, uploadImage } from '../lib/teamsApi';
   import Empty from '../components/Empty.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -73,7 +74,7 @@
       saved = { name: d.project.name, description: d.project.description ?? '' };
       name = saved.name;
       description = saved.description;
-      document.title = `${d.project.name.slice(0, 10)} > Edit | coolify-rs`;
+      setTitle(`${d.project.name.slice(0, 10)} > Edit`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) missing = true;
       else throw e;

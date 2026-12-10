@@ -6,6 +6,9 @@
 //! `versions:refresh-local` (Coolify Cloud only), `cleanup:redis --clear-locks` and
 //! `horizon:snapshot` (no Redis, no Horizon), `uploads:clear` (the import route appends to the
 //! final file, so there is no chunk directory), and the `isDev()` branch of the schedule.
+//! `PullChangelog` is left out on purpose: What's New shows the changelog this build ships
+//! (`coolify_api::ui_changelog`, ADR 0020), so nothing downloads Coolify's release notes, and the
+//! monthly files an older build stored stay where they are, unread.
 //! `UpdateCoolifyJob` is in [`crate::updates`].
 
 use std::path::PathBuf;
@@ -56,7 +59,6 @@ pub enum KernelJob {
     ReconcileGithubRunners,
     CleanupUnreachableServers,
     PullTemplatesFromCdn,
-    PullChangelog,
     CheckForUpdates,
     RegenerateSslCert,
     CleanupDatabase,
@@ -199,7 +201,6 @@ pub fn schedule(
             KernelJob::CleanupUnreachableServers,
         ),
         cdn("PullTemplatesFromCDN", KernelJob::PullTemplatesFromCdn),
-        cdn("PullChangelog", KernelJob::PullChangelog),
         entry(
             "CleanupInstanceStuffsJob",
             "*/2 * * * *",
@@ -330,10 +331,6 @@ pub async fn run_job(jobs: &Jobs, job: KernelJob, now: DateTime<Utc>) -> Result<
             pull_templates_from_cdn().await;
             Ok(())
         }
-        KernelJob::PullChangelog => {
-            pull_changelog(now).await;
-            Ok(())
-        }
         KernelJob::CheckForUpdates => {
             check_for_updates(jobs, 3).await;
             Ok(())
@@ -349,8 +346,8 @@ pub async fn run_job(jobs: &Jobs, job: KernelJob, now: DateTime<Utc>) -> Result<
 /// Where coolify-rs keeps its files when `COOLIFY_RS_DATA_DIR` is not set: the image's data folder.
 pub const DEFAULT_DATA_DIR: &str = "/data/coolify-rs";
 
-/// `{COOLIFY_RS_DATA_DIR}`, upstream's `base_path()` for files it replaces at run time. Remote execution, the
-/// version file and the changelogs all use this one folder.
+/// `{COOLIFY_RS_DATA_DIR}`, upstream's `base_path()` for files it replaces at run time. Remote execution and the
+/// version files use this one folder.
 pub fn data_dir() -> PathBuf {
     std::env::var_os("COOLIFY_RS_DATA_DIR")
         .filter(|dir| !dir.is_empty())
@@ -767,29 +764,14 @@ fn templates_url() -> String {
         .unwrap_or_else(|_| "https://cdn.coollabs.io/coolify/service-templates-latest.json".into())
 }
 
-/// `config('constants.coolify.releases_url')`.
-fn releases_url() -> String {
-    std::env::var("RELEASES_URL")
-        .unwrap_or_else(|_| "https://cdn.coollabs.io/coolify/releases.json".into())
-}
-
-/// The release address of this installation, not upstream's. Without one, the versions file is
-/// upstream's, whose Coolify version says nothing about this build.
-pub fn own_update_address() -> Option<String> {
-    ["COOLIFY_RS_VERSIONS_URL", "VERSIONS_URL"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
-        .or_else(|| {
-            std::env::var("CDN_URL")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .map(|cdn| format!("{cdn}/coolify/versions.json"))
-        })
-}
-
-/// `config('constants.coolify.versions_url')`.
+/// `config('constants.coolify.versions_url')`, for the versions of the helper, Sentinel and
+/// Traefik on an installation without a release source: upstream's file (`VERSIONS_URL` and
+/// `CDN_URL` as upstream reads them). Its Coolify version is never read (ADR 0020).
 fn versions_url() -> String {
-    own_update_address().unwrap_or_else(|| "https://cdn.coollabs.io/coolify/versions.json".into())
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    var("VERSIONS_URL")
+        .or_else(|| var("CDN_URL").map(|cdn| format!("{cdn}/coolify/versions.json")))
+        .unwrap_or_else(|| "https://cdn.coollabs.io/coolify/versions.json".into())
 }
 
 /// `Http::retry($tries, ...)->timeout($seconds)->get($url)`: a connection error, a 429 or a 5xx
@@ -848,83 +830,6 @@ pub async fn fetch_templates_bundle(url: &str) -> bool {
     }
 }
 
-/// `PullChangelog::handle`.
-pub async fn pull_changelog(now: DateTime<Utc>) {
-    fetch_changelog(&releases_url(), &data_dir(), now).await;
-}
-
-/// `handle()` for one URL and directory.
-pub async fn fetch_changelog(url: &str, dir: &std::path::Path, now: DateTime<Utc>) {
-    let body = match cdn_get(url, 3, 30).await {
-        Ok((status, body)) if (200..300).contains(&status) => body,
-        Ok((status, _)) => {
-            tracing::error!(status, url = %url, "PullChangelogFromGitHub: Failed to fetch from CDN");
-            return;
-        }
-        Err(e) => {
-            tracing::error!(error = %e, "PullChangelogFromGitHub: Exception occurred");
-            return;
-        }
-    };
-    let Ok(Value::Array(releases)) = serde_json::from_str::<Value>(&body) else {
-        tracing::error!("PullChangelogFromGitHub: Exception occurred");
-        return;
-    };
-    if let Err(e) = save_changelog_entries(dir, &releases, now) {
-        tracing::error!(error = %e, "PullChangelogFromGitHub: Exception occurred");
-    }
-}
-
-/// `transformReleasesToChangelog` and `saveChangelogEntries`, for the first 10 releases.
-pub fn save_changelog_entries(
-    data_dir: &std::path::Path,
-    releases: &[Value],
-    now: DateTime<Utc>,
-) -> Result<(), String> {
-    let text = |r: &Value, k: &str| {
-        r.get(k)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    let mut months: std::collections::BTreeMap<String, Vec<(DateTime<Utc>, Value)>> =
-        std::collections::BTreeMap::new();
-    for release in releases.iter().take(10) {
-        if release.get("draft").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        let Ok(published) = DateTime::parse_from_rfc3339(&text(release, "published_at")) else {
-            continue;
-        };
-        let published = published.with_timezone(&Utc);
-        let tag = text(release, "tag_name");
-        let name = text(release, "name");
-        let body = text(release, "body");
-        let entry = json!({
-            "tag_name": tag,
-            "title": if name.is_empty() { tag.clone() } else { name },
-            "content": if body.is_empty() { "No release notes available.".to_owned() } else { body },
-            "published_at": published.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
-        });
-        months
-            .entry(published.format("%Y-%m").to_string())
-            .or_default()
-            .push((published, entry));
-    }
-    let dir = data_dir.join("changelogs");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    for (month, mut entries) in months {
-        entries.sort_by_key(|(published, _)| std::cmp::Reverse(*published));
-        let data = json!({
-            "entries": entries.into_iter().map(|(_, e)| e).collect::<Vec<_>>(),
-            "last_updated": now.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
-        });
-        let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(format!("{month}.json")), text).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
 /// `refresh_versions_file($tries)`: the data that was stored, or `None` when the CDN failed.
 pub async fn refresh_versions_file(jobs: &Jobs, tries: u32) -> Option<Value> {
     refresh_versions_from(jobs, &versions_url(), &data_dir(), tries).await
@@ -947,13 +852,23 @@ pub async fn refresh_versions_from(
     let parsed = serde_json::from_str::<Value>(&body)
         .ok()
         .filter(|v| v.is_object() || v.is_array());
-    let (true, Some(mut versions)) = ((200..300).contains(&status), parsed) else {
+    let (true, Some(versions)) = ((200..300).contains(&status), parsed) else {
         tracing::warn!(
             status,
             "Could not fetch versions.json from the CDN, using the local file"
         );
         return None;
     };
+    store_versions(jobs, versions, dir).await
+}
+
+/// The rest of `refresh_versions_file` for a versions file that was fetched: stores it in `dir`,
+/// and updates the helper version. What the servers then run.
+pub async fn store_versions(
+    jobs: &Jobs,
+    mut versions: Value,
+    dir: &std::path::Path,
+) -> Option<Value> {
     // The file lists coolify-rs releases, so it is compared with this release, not with the
     // Coolify version `jobs.version()` reports.
     let current = coolify_domain::version::RELEASE;
@@ -1019,29 +934,35 @@ pub fn best_version(latest: &str, existing: Option<&str>, current: &str) -> Stri
     best
 }
 
-/// `CheckForUpdatesJob::handle`: whether `new_version_available` is up to date.
+/// `CheckForUpdatesJob::handle`: whether `new_version_available` is up to date. With a release
+/// source, the Stable release is resolved ([`crate::updates::check_release`]) and its checked
+/// `versions.json` names the helper, Sentinel and Traefik versions. Without one, upstream's file
+/// names those, and no Coolify update is offered.
 pub async fn check_for_updates(jobs: &Jobs, tries: u32) -> bool {
-    let Some(versions) = refresh_versions_file(jobs, tries).await else {
-        return false;
-    };
-    check_traefik_versions(jobs).await;
-    // Upstream's version says nothing about this build, so it must not offer an upgrade.
-    if own_update_address().is_none() {
-        return true;
-    }
-    let latest = versions
-        .pointer("/coolify/v4/version")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let available =
-        version_compare(latest, coolify_domain::version::RELEASE) == std::cmp::Ordering::Greater;
-    match queries::set_new_version_available(&jobs.0.db, available).await {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::warn!(error = %e, "Could not check for Coolify updates");
-            false
+    let config = crate::updates::release::UpdateConfig::from_env();
+    let versions = match &config.source {
+        Some(source) => {
+            match crate::updates::check_release(
+                &jobs.0.db,
+                source,
+                coolify_domain::version::RELEASE,
+            )
+            .await
+            {
+                Ok(release) => store_versions(jobs, release.versions, &data_dir()).await,
+                Err(e) => {
+                    tracing::warn!(error = %e, "Could not check for Coolify updates");
+                    None
+                }
+            }
         }
+        None => refresh_versions_file(jobs, tries).await,
+    };
+    if versions.is_none() {
+        return false;
     }
+    check_traefik_versions(jobs).await;
+    true
 }
 
 /// `CheckTraefikVersionJob::handle`.
@@ -1114,7 +1035,6 @@ mod tests {
                 "RevalidateUnusableS3StoragesJob",
                 "ReconcileGithubRunnersJob",
                 "PullTemplatesFromCDN",
-                "PullChangelog",
                 "CleanupInstanceStuffsJob",
                 "CheckForUpdatesJob",
                 "ServerManagerJob",
@@ -1156,11 +1076,7 @@ mod tests {
     #[test]
     fn the_update_check_frequency_and_time_zone_are_the_instance_settings() {
         let entries = schedule(Some("30 2 * * *"), Some("Asia/Karachi"));
-        for name in [
-            "PullTemplatesFromCDN",
-            "PullChangelog",
-            "CheckForUpdatesJob",
-        ] {
+        for name in ["PullTemplatesFromCDN", "CheckForUpdatesJob"] {
             let entry = entries.iter().find(|e| e.name == name).unwrap();
             assert_eq!(entry.frequency, "30 2 * * *");
             assert_eq!(entry.timezone, "Asia/Karachi");
@@ -1198,34 +1114,6 @@ mod tests {
         assert_eq!(best_version("4.1.0", None, "4.0.0"), "4.1.0");
         assert_eq!(best_version("4.1.0", Some("4.2.0"), "4.0.0"), "4.2.0");
         assert_eq!(best_version("4.1.0", Some("4.0.5"), "4.3.0"), "4.3.0");
-    }
-
-    #[test]
-    fn changelog_files_are_grouped_by_month() {
-        let dir = std::env::temp_dir().join(format!(
-            "coolify-changelog-{}",
-            coolify_domain::new_public_id()
-        ));
-        let releases = vec![
-            json!({"tag_name": "v1", "name": "", "body": "", "draft": false, "published_at": "2026-09-01T10:00:00Z"}),
-            json!({"tag_name": "v2", "name": "Two", "body": "notes", "draft": false, "published_at": "2026-09-05T10:00:00Z"}),
-            json!({"tag_name": "v3", "name": "x", "body": "x", "draft": true, "published_at": "2026-08-05T10:00:00Z"}),
-            json!({"tag_name": "v4", "name": "Four", "body": "b", "draft": false, "published_at": "2026-07-05T10:00:00Z"}),
-        ];
-        save_changelog_entries(&dir, &releases, at(0, 0)).unwrap();
-        let september: Value = serde_json::from_str(
-            &std::fs::read_to_string(dir.join("changelogs/2026-09.json")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(september["entries"][0]["tag_name"], "v2");
-        assert_eq!(september["entries"][1]["title"], "v1");
-        assert_eq!(
-            september["entries"][1]["content"],
-            "No release notes available."
-        );
-        assert!(dir.join("changelogs/2026-07.json").exists());
-        assert!(!dir.join("changelogs/2026-08.json").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

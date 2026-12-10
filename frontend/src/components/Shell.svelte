@@ -2,7 +2,7 @@
   import DeploymentsIndicator from './DeploymentsIndicator.svelte';
   // Port of upstream layouts/app.blade.php: desktop top bar and sidebar,
   // mobile top bar with a slide-over sidebar, and the main column. The brand
-  // cell carries the coolify-rs wordmark and logo.
+  // cell carries the instance's display name and the logo (ADR 0020).
   import type { Snippet } from 'svelte';
   import Navbar from './Navbar.svelte';
   import Breadcrumb from './Breadcrumb.svelte';
@@ -16,6 +16,7 @@
   import { layout } from '../lib/layout.svelte';
   import { link, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
+  import { branding } from '../lib/branding.svelte';
 
   let { children, fullBleed = false }: { children: Snippet; fullBleed?: boolean } = $props();
 
@@ -53,16 +54,16 @@
         : 'w-56 px-4'}"
     >
       <div class="flex items-baseline gap-1.5 min-w-0">
-        <a href="/" use:link title="coolify-rs" class="flex shrink-0 items-center hover:opacity-80 transition-opacity">
+        <a href="/" use:link title={branding.name} class="flex min-w-0 shrink items-center hover:opacity-80 transition-opacity">
           {#if collapsed}
-            <img src="/coolify-rs-logo.svg" alt="coolify-rs" class="size-5" />
+            <img src="/coolify-rs-logo.svg" alt={branding.name} class="size-5" />
           {:else}
-            <span class="text-[15px] font-semibold tracking-tight text-black dark:text-white">coolify-rs</span>
+            <span dir="auto" class="truncate text-[15px] font-semibold tracking-tight text-black dark:text-white">{branding.name}</span>
           {/if}
         </a>
         {#if !collapsed}
           <span
-            class="text-xs opacity-90 min-w-0 truncate !text-[10.5px] font-medium text-neutral-400 dark:text-fg-faint !opacity-100 hover:!opacity-100 dark:hover:text-fg hover:text-black"
+            class="shrink-0 text-xs opacity-90 !text-[10.5px] font-medium text-neutral-400 dark:text-fg-faint !opacity-100 hover:!opacity-100 dark:hover:text-fg hover:text-black"
             title="v{version}">v{version}</span
           >
         {/if}
@@ -104,13 +105,14 @@
               <a
                 href="/"
                 use:link
-                title="coolify-rs"
-                class="text-[15px] font-semibold tracking-tight text-black transition-opacity hover:opacity-80 dark:text-white"
+                title={branding.name}
+                dir="auto"
+                class="min-w-0 truncate text-[15px] font-semibold tracking-tight text-black transition-opacity hover:opacity-80 dark:text-white"
               >
-                coolify-rs
+                {branding.name}
               </a>
               <span
-                class="text-xs opacity-90 !text-[10.5px] font-medium text-neutral-400 dark:text-fg-faint !opacity-100 hover:!opacity-100 hover:text-black dark:hover:text-fg"
+                class="shrink-0 text-xs opacity-90 !text-[10.5px] font-medium text-neutral-400 dark:text-fg-faint !opacity-100 hover:!opacity-100 hover:text-black dark:hover:text-fg"
                 >v{version}</span
               >
             </div>
@@ -154,7 +156,7 @@
         use:link
         class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 transition-opacity hover:opacity-80 dark:bg-white/[0.06]"
       >
-        <img src="/coolify-rs-logo.svg" alt="coolify-rs" class="w-[18px] h-[18px]" />
+        <img src="/coolify-rs-logo.svg" alt={branding.name} class="w-[18px] h-[18px]" />
       </a>
       <div class="min-w-0">
         <TeamSwitcher />
@@ -201,7 +203,7 @@
     <div class="w-full {layout.pageWidth === 'centered' ? 'mx-auto max-w-[1400px]' : 'max-w-none'}">
       {#if session.info?.features.read_only}
         <div class="mb-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
-          coolify-rs is in read-only mode: the database schema does not match this build. Changes are disabled.
+          Coolify is in read-only mode: the database schema does not match this build. Changes are disabled.
         </div>
       {/if}
       {@render children()}

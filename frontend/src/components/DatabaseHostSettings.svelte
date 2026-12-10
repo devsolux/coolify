@@ -219,7 +219,7 @@
     module === 'harden'
       ? [
           'Applies the saved SSH, firewall and port guard settings to the server again.',
-          'If coolify-rs cannot connect afterwards, the server puts the old settings back within two minutes.',
+          'If Coolify cannot connect afterwards, the server puts the old settings back within two minutes.',
         ]
       : [`Runs ${componentTitle(module)} with the saved settings. A restart it needs waits for the maintenance window.`];
 
@@ -247,7 +247,7 @@
   {:else}
     {#if !read.live}
       <Callout type="warning" title="Not live">
-        coolify-rs could not reach the server{sentence(read.error)} These are the settings it read
+        Coolify could not reach the server{sentence(read.error)} These are the settings it read
         {diffForHumans(read.observed_at)}; they cannot change until the server is back.
       </Callout>
     {/if}

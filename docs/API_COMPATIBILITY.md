@@ -34,13 +34,13 @@ is the authoritative list that the Rust route table is checked against.
   (`app/Http/Kernel.php:88-92`). Sanctum stateful middleware is disabled: bearer tokens only.
 - Rate limiting (`RouteServiceProvider.php:47-60`): `api/health` 1000/min; everything else
   `API_RATE_LIMIT` (default 200) per minute keyed by user id or client IP. `/api/v1/health` does *not* get the
-  1000/min exemption. `feedback` 3/min.
+  1000/min exemption. `feedback` 3/min (upstream only: coolify-rs removed the route, ADR 0020).
 
 | Lines | Prefix | Middleware (order) | Routes |
 |---|---|---|---|
 | 46 | `/api` | none | `GET /api/health` |
 | 47-51 | `/api/v1` | none | `GET /api/v1/health` |
-| 53-54 | `/api` | `throttle:feedback` | `POST /api/feedback` |
+| 53-54 | `/api` | `throttle:feedback` | `POST /api/feedback` (removed in coolify-rs: 404, ADR 0020) |
 | 56-64 | `/api/v1` | `api.ip.allowed`, `auth:sanctum`, `api.token.team`, `api.ability:write` | `GET/POST /disable`, `POST /mcp/enable`, `POST /mcp/disable` |
 | 65-454 | `/api/v1` | `auth:sanctum`, `api.token.team`, `ApiAllowed`, `api.sensitive`, then per-route `api.ability:*` | everything else |
 | 456-460 | `/api/v1` | none | `POST /sentinel/push` |
@@ -119,7 +119,7 @@ Timestamps: Laravel default ISO-8601 with microseconds and `Z`, e.g. `2026-10-26
 | GET | `/api/v1/version` | read | 200 `text/html`, raw version string, no `v` prefix |
 | GET | `/api/v1/disable` | write | 405 |
 | POST | `/api/v1/disable` | write | token team `!== '0'` → 403 `{"message":"You are not allowed to disable the API."}`; else 200 `{"message":"API disabled."}` |
-| POST | `/api/feedback` | none | out of scope (posts to a Discord webhook) |
+| POST | `/api/feedback` | none | removed (ADR 0020): coolify-rs answers `404` with the route-not-found body, whatever the body, and sends nothing. Upstream posts to Coolify Cloud, a Discord webhook or mail |
 
 ### Teams (`TeamController`) — hides `custom_server_limit`, `pivot`
 

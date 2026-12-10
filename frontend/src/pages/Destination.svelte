@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/destination/show.blade.php, resources.blade.php and sidebar.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Callout from '../components/Callout.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
@@ -45,7 +46,7 @@
       }
       data = d;
       name = saved = d.name;
-      document.title = section === 'resources' ? `${d.name} Resources | coolify-rs` : `${d.name} | Destination | coolify-rs`;
+      setTitle(section === 'resources' ? `${d.name} Resources` : `${d.name} | Destination`);
       const base = `/destination/${d.uuid}`;
       page.navContext = {
         label: 'Destinations',
@@ -182,13 +183,13 @@
               <div class="application-settings-form">
                 <SettingsSection id="destination-danger-section" title="Danger zone" description="Destructive actions for this destination cannot be undone.">
                   <DangerZone title="Delete destination">
-                    <p>Permanently delete <strong class="font-semibold">{data.name}</strong> from coolify-rs. The Docker network is also removed from the server.</p>
+                    <p>Permanently delete <strong class="font-semibold">{data.name}</strong> from Coolify. The Docker network is also removed from the server.</p>
                     <p>Delete or move every attached resource before deleting this destination.</p>
                     {#snippet action()}
                       {#if data?.network !== 'coolify'}
                         <button type="button" class="button button-error flex gap-2" disabled={!data?.can_update} onclick={() => (deleting = true)}>Delete destination</button>
                       {:else}
-                        <button type="button" class="button button-error" disabled title="The default coolify-rs destination cannot be deleted.">Delete destination</button>
+                        <button type="button" class="button button-error" disabled title="The default Coolify destination cannot be deleted.">Delete destination</button>
                       {/if}
                     {/snippet}
                   </DangerZone>

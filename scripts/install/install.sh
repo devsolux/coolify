@@ -3,7 +3,8 @@
 ## Running it again keeps the secrets, the database and the SSH key.
 
 ## Environment variables that can be set:
-## COOLIFY_RS_CDN - Where install.sh, upgrade.sh, the Compose files and versions.json are published (default: the latest GitHub release)
+## COOLIFY_RS_CDN - Where the releases are published (default: the GitHub releases of devsolux/coolify, read anonymously).
+##                  Any other address is a mirror: a folder with the files of one release and their SHA256SUMS.
 ## COOLIFY_RS_REGISTRY - Registry of the coolify-rs image (default: ghcr.io)
 ## COOLIFY_RS_IMAGE - Image name without registry and tag (default: devsolux/coolify-rs)
 ## COOLIFY_RS_PULL - Set to "false" when the coolify-rs image is already on this server and must not be pulled
@@ -36,7 +37,8 @@ existing_setting() {
     fi
 }
 CDN="${COOLIFY_RS_CDN:-$(existing_setting COOLIFY_RS_CDN)}"
-CDN="${CDN:-https://github.com/devsolux/coolify/releases/latest/download}"
+GITHUB_RELEASES="https://github.com/devsolux/coolify/releases"
+CDN="${CDN:-${GITHUB_RELEASES}/latest/download}"
 CDN="${CDN%/}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-$(existing_setting COOLIFY_RS_REGISTRY)}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-ghcr.io}"
@@ -556,10 +558,16 @@ if [ "$OS_TYPE" = 'amzn' ]; then
     dnf install -y findutils >/dev/null
 fi
 
-# Fetch versions.json once and parse all values from it
-VERSIONS_JSON=$(curl -L --silent $CDN/versions.json)
-LATEST_VERSION=$(echo "$VERSIONS_JSON" | grep -i version | xargs | awk '{print $2}' | tr -d ',')
-LATEST_HELPER_VERSION=$(echo "$VERSIONS_JSON" | grep -i version | xargs | awk '{print $6}' | tr -d ',')
+# The "version" of one section of versions.json, read from stdin: v4 (the release) or helper.
+versions_field() {
+    sed -n "/\"$1\"/,/}/s/.*\"version\": *\"\([^\"]*\)\".*/\1/p" | head -n1
+}
+
+# The release to install: the version given as the first argument, or the one the source names now. Its files then
+# come from that release only, and are checked against its SHA256SUMS (ADR 0020).
+VERSIONS_JSON=$(curl -fsSL --proto '=https,http' "$CDN/versions.json" 2>/dev/null || true)
+LATEST_VERSION=$(printf '%s\n' "$VERSIONS_JSON" | versions_field v4)
+LATEST_HELPER_VERSION=$(printf '%s\n' "$VERSIONS_JSON" | versions_field helper)
 
 if [ -z "$LATEST_HELPER_VERSION" ]; then
     LATEST_HELPER_VERSION=latest
@@ -579,6 +587,16 @@ if [ "$1" != "" ]; then
     LATEST_VERSION="${LATEST_VERSION,,}"
     LATEST_VERSION="${LATEST_VERSION#v}"
 fi
+
+if [[ ! "$LATEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+    echo "Could not find the release to install at $CDN/versions.json. Check the address, or pass the version: install.sh <version>"
+    exit 1
+fi
+# The folder of that release's files: on GitHub, its own tag; a mirror holds one release.
+case "$CDN" in
+"$GITHUB_RELEASES"/*) RELEASE_BASE="${GITHUB_RELEASES}/download/v${LATEST_VERSION}" ;;
+*) RELEASE_BASE="$CDN" ;;
+esac
 
 echo "---------------------------------------------"
 echo "| Operating System  | $OS_TYPE $OS_VERSION"
@@ -913,36 +931,70 @@ fi
 
 step_done
 
-step_start "Downloading required files from CDN"
-log "Downloading configuration files in parallel..."
+step_start "Downloading the release files" "v${LATEST_VERSION}"
+log "Downloading the files of v${LATEST_VERSION} from ${RELEASE_BASE} in parallel..."
 
-# Download files in parallel for faster installation
-curl -fsSL -L $CDN/docker-compose.yml -o /data/coolify/source/docker-compose.yml &
-PID1=$!
-curl -fsSL -L $CDN/docker-compose.prod.yml -o /data/coolify/source/docker-compose.prod.yml &
-PID2=$!
-curl -fsSL -L $CDN/env.production -o /data/coolify/source/.env.production &
-PID3=$!
-curl -fsSL -L $CDN/upgrade.sh -o /data/coolify/source/upgrade.sh &
-PID4=$!
-curl -fsSL -L $CDN/upgrade-postgres.sh -o /data/coolify/source/upgrade-postgres.sh &
-PID5=$!
+# The files go into place only once they all match the release's SHA256SUMS.
+RELEASE_FILES=(docker-compose.yml docker-compose.prod.yml env.production upgrade.sh upgrade-postgres.sh versions.json)
+DOWNLOAD_DIR=$(mktemp -d /data/coolify/source/.install-download.XXXXXX)
+
+# Removes what was downloaded, file by file, and the folder it was downloaded to.
+discard_downloads() {
+    local file
+    for file in SHA256SUMS SHA256SUMS.used "${RELEASE_FILES[@]}"; do
+        rm -f -- "${DOWNLOAD_DIR}/${file}"
+    done
+    rmdir -- "$DOWNLOAD_DIR" 2>/dev/null || true
+}
+
+PIDS=()
+for FILE in SHA256SUMS "${RELEASE_FILES[@]}"; do
+    curl -fsSL --proto '=https,http' "${RELEASE_BASE}/${FILE}" -o "${DOWNLOAD_DIR}/${FILE}" &
+    PIDS+=($!)
+done
 
 # Wait for all downloads to complete and check for errors
 DOWNLOAD_FAILED=false
-for PID in $PID1 $PID2 $PID3 $PID4 $PID5; do
-    if ! wait $PID; then
+for PID in "${PIDS[@]}"; do
+    if ! wait "$PID"; then
         DOWNLOAD_FAILED=true
     fi
 done
 
 if [ "$DOWNLOAD_FAILED" = true ]; then
-    echo " - ERROR: One or more downloads failed. Please check your network connection."
+    discard_downloads
+    echo " - ERROR: Could not download the files of v${LATEST_VERSION} from ${RELEASE_BASE}. Check the version and your network connection."
     exit 1
 fi
 
+# Every file must be listed in SHA256SUMS and match it, and versions.json must name this release.
+if ! (
+    cd "$DOWNLOAD_DIR" &&
+        for FILE in "${RELEASE_FILES[@]}"; do
+            awk -v name="$FILE" '$2 == name || $2 == "*" name { print $1 "  " name; found = 1; exit } END { exit !found }' SHA256SUMS || exit 1
+        done >SHA256SUMS.used &&
+        sha256sum -c --status SHA256SUMS.used
+); then
+    discard_downloads
+    echo " - ERROR: The files of v${LATEST_VERSION} at ${RELEASE_BASE} do not match its SHA256SUMS, so nothing was installed."
+    exit 1
+fi
+RELEASE_VERSION=$(versions_field v4 <"${DOWNLOAD_DIR}/versions.json")
+if [ "$RELEASE_VERSION" != "$LATEST_VERSION" ]; then
+    discard_downloads
+    echo " - ERROR: ${RELEASE_BASE} holds release ${RELEASE_VERSION:-unknown}, not ${LATEST_VERSION}, so nothing was installed."
+    exit 1
+fi
+RELEASE_HELPER_VERSION=$(versions_field helper <"${DOWNLOAD_DIR}/versions.json")
+LATEST_HELPER_VERSION="${RELEASE_HELPER_VERSION:-$LATEST_HELPER_VERSION}"
+SUMS_SHA256=$(sha256sum "${DOWNLOAD_DIR}/SHA256SUMS" | cut -d ' ' -f1)
+
+mv -f "${DOWNLOAD_DIR}/docker-compose.yml" "${DOWNLOAD_DIR}/docker-compose.prod.yml" "${DOWNLOAD_DIR}/upgrade.sh" \
+    "${DOWNLOAD_DIR}/upgrade-postgres.sh" /data/coolify/source/
+mv -f "${DOWNLOAD_DIR}/env.production" /data/coolify/source/.env.production
+discard_downloads
 chmod +x /data/coolify/source/upgrade.sh /data/coolify/source/upgrade-postgres.sh
-log "All configuration files downloaded successfully"
+log "The files of v${LATEST_VERSION} were downloaded and match its SHA256SUMS"
 step_done
 
 step_start "Setting up environment variables"
@@ -1016,8 +1068,6 @@ set_env_var "COOLIFY_RS_CDN" "$CDN"
 set_env_var "COOLIFY_RS_REGISTRY" "$COOLIFY_RS_REGISTRY"
 set_env_var "COOLIFY_RS_IMAGE" "$COOLIFY_RS_IMAGE"
 set_env_var "COOLIFY_RS_PULL" "$COOLIFY_RS_PULL"
-set_env_var "COOLIFY_RS_VERSIONS_URL" "$CDN/versions.json"
-set_env_var "COOLIFY_RS_UPGRADE_SCRIPT_URL" "$CDN/upgrade.sh"
 
 # Add default root user credentials from environment variables (ROOT_USERNAME is optional)
 if [ -n "$ROOT_USER_EMAIL" ] && [ -n "$ROOT_USER_PASSWORD" ]; then
@@ -1100,9 +1150,9 @@ if [ -n "${COOLIFY_RS_IMAGE_FILE:-}" ]; then
 fi
 # fd 3 is closed so the detached container restart in upgrade.sh does not hold the terminal open
 if [[ $- == *x* ]]; then
-    bash -x /data/coolify/source/upgrade.sh "${LATEST_VERSION:-latest}" "${LATEST_HELPER_VERSION:-latest}" "${REGISTRY_URL:-docker.io}" "true" 3>&-
+    bash -x /data/coolify/source/upgrade.sh "${LATEST_VERSION:-latest}" "${LATEST_HELPER_VERSION:-latest}" "${REGISTRY_URL:-docker.io}" "true" "$RELEASE_BASE" "$SUMS_SHA256" 3>&-
 else
-    bash /data/coolify/source/upgrade.sh "${LATEST_VERSION:-latest}" "${LATEST_HELPER_VERSION:-latest}" "${REGISTRY_URL:-docker.io}" "true" 3>&-
+    bash /data/coolify/source/upgrade.sh "${LATEST_VERSION:-latest}" "${LATEST_HELPER_VERSION:-latest}" "${REGISTRY_URL:-docker.io}" "true" "$RELEASE_BASE" "$SUMS_SHA256" 3>&-
 fi
 step_done
 

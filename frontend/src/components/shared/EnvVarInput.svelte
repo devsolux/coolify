@@ -255,5 +255,5 @@
   {/if}
 </div>
 {#if hasEdgeSpace}
-  <p class="mt-1 text-xs text-warning">The value starts or ends with a space. coolify-rs keeps the space.</p>
+  <p class="mt-1 text-xs text-warning">The value starts or ends with a space. Coolify keeps the space.</p>
 {/if}

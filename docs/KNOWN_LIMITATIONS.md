@@ -1,7 +1,7 @@
 # Known Limitations and Divergences
 
 coolify-rs aims to behave exactly like upstream Coolify: the same API responses, database rows, commands on servers
-and UI, with only the name and logo changed. It implements all of upstream's API operations and web pages. This page
+and UI, with only the logo changed and the differences below. It implements all of upstream's API operations and web pages. This page
 lists the differences we know of that a user, operator or API client can notice, so you can decide whether coolify-rs
 can replace Coolify for you. It is maintained with the code: an entry goes when its difference is fixed.
 
@@ -9,13 +9,18 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 
 ## Install and upgrades
 
-- **Install and update address.** Upstream installs and updates from Coolify's CDN. coolify-rs installs and updates
-  from its GitHub releases (`COOLIFY_RS_CDN`, default `https://github.com/devsolux/coolify/releases/latest/download`)
-  and pulls `ghcr.io/devsolux/coolify-rs` (`COOLIFY_RS_REGISTRY`). `REGISTRY_URL` applies to Coolify's helper image
-  only. Update checks read coolify-rs's own version file (`COOLIFY_RS_VERSIONS_URL` or `CDN_URL`).
-- **Update channels.** The Preview and Nightly channels of the update settings take a version only from a version
-  file that lists channels (`{"stable": …, "preview": …, "nightly": …}`); with a stable-only file every channel
-  gets the stable release. A custom image tag installs `ghcr.io/devsolux/coolify-rs:<tag>`.
+- **Install and update source.** Upstream installs and updates from Coolify's CDN. coolify-rs installs and updates
+  from the public GitHub releases of devsolux/coolify, read without an account, or from a mirror (`COOLIFY_RS_CDN`), and
+  pulls `ghcr.io/devsolux/coolify-rs` (`COOLIFY_RS_REGISTRY`). `REGISTRY_URL` applies to Coolify's helper image only.
+  The newest stable release is found through GitHub's release API (not a draft, not a prerelease, a `v` tag of a
+  stable version, from this repository), and every file of it is checked against its `SHA256SUMS` before an upgrade
+  changes anything; upstream reads `versions.json` from its CDN and checks nothing. GitHub's limit of 60 anonymous API
+  calls an hour per address applies. Without a source, updates are off (ADR 0020).
+- **Update channels.** Settings → Updates offers Stable and Custom image only. Upstream's Preview and Nightly are gone:
+  an instance stored on either, or on an unknown channel, reads as Stable, and the next save stores `stable`.
+  `previous_update_channel` is not used. A Custom image installs a tag of `ghcr.io/devsolux/coolify-rs` (letters,
+  digits, `_`, `.`, `-`), only when an instance admin starts it, never on a schedule. With `COOLIFY_RS_PULL=false` no
+  upgrade runs on a schedule. An upgrade never installs an equal or older version.
 - **Existing Coolify databases.** Each release names the Coolify releases it takes over: Coolify 4.7.9 and 4.7.10 for
   1.0.0, which have the same schema (see [MIGRATING.md](MIGRATING.md)). coolify-rs does not upgrade an older Coolify
   database: it refuses to start on one from a Coolify release before 4.7.9 and leaves it unchanged until Coolify
@@ -24,7 +29,7 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   (`compat/baseline/historical-migrations.txt`) are accepted.
 - **Version.** `GET /api/v1/version`, notification footers and server transfer bundles report the Coolify version a
   release implements (`4.7.10`), not the coolify-rs version: API clients and Coolify instances compare them with
-  Coolify releases. The dashboard and the upgrade checks use the coolify-rs version.
+  Coolify releases. The dashboard, What's New and the upgrade checks use the coolify-rs version.
 - **Install layout.** No SSH key files or multiplexing sockets on disk (at start coolify-rs deletes the files in
   `/data/coolify/ssh/keys`, which upstream writes again from the database before it uses a key), ports 6001 and 6002
   are not published, and there are no `applications`, `databases`, `services` or `backups` mounts. The terminal websocket is served at
@@ -60,6 +65,9 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 
 ## API
 
+- **`POST /api/feedback` is gone.** Upstream forwards feedback to Coolify Cloud, a Discord webhook or by mail, with its
+  own throttle. coolify-rs answers it, whatever the body, as a route that does not exist (`404`), and sends nothing
+  (ADR 0020).
 - **No MCP server.** Upstream serves an MCP endpoint at `/mcp` (`routes/ai.php`, `App\Mcp\Servers\CoolifyServer` and
   its tools). coolify-rs does not: `/mcp` and the MCP tools are not ported. Only the `POST /api/v1/mcp/enable` and
   `/mcp/disable` switch exists, which stores the setting and changes nothing else.
@@ -85,6 +93,19 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
 
 ## UI
 
+- **The product name and the instance's name.** The UI calls the product "Coolify" and shows the instance's name
+  (`instance_name`, or "Coolify" when it is blank) as the wordmark next to coolify-rs's own logo, on the sign-in pages
+  and in every title ("Update Settings | My Instance"; upstream's `layouts/base.blade.php` writes "[My Instance] Update
+  Settings | Coolify"). A name of only spaces or zero-width characters counts as blank. The first HTML of every page
+  carries it in `<title>`,
+  `application-name`, `apple-mobile-web-app-title`, `og:site_name`, `og:title` and `twitter:title`, also for signed-out
+  visitors. That HTML is validated by an `ETag` and has no `Last-Modified`.
+- **What's New** shows the releases of coolify-rs's own `CHANGELOG.md`, shipped with the build, and links them to
+  devsolux/coolify; upstream shows Coolify's changelog from its CDN. Read marks of Coolify's releases stay in
+  `user_changelog_reads` and count for nothing.
+- **No Feedback and no sponsorship.** The user menu has no Feedback form and no "Sponsor us" link, onboarding has no
+  "Contact support" button, and the monthly sponsorship popup and its Advanced Settings switch are gone. The
+  `is_sponsorship_popup_enabled` column keeps its value and is ignored. The notifications reminder stays.
 - **Member access grants on resource pages.** The API checks the grants of members and tokens on every project,
   environment and resource endpoint, and the UI hides what a member cannot see and blocks team-level pages. Resource
   pages of applications and databases follow the grants; the pages of services, environment variables, storages,
@@ -138,9 +159,11 @@ can replace Coolify for you. It is maintained with the code: an entry goes when 
   checkbox, toggle or radio about 1.5:1, under the WCAG minimums of 4.5:1 and 3:1. All are upstream's classes
   (`callout.blade.php`, `modal-confirmation.blade.php`, `forms/env-var-input.blade.php`, `forms/checkbox.blade.php`),
   which the UI ports unchanged (ADR 0008); the pages of database hosts, coolify-rs's own, use them as they are too.
-- **The name "Coolify" stays in places, on purpose.** Backend messages and stored strings (for example "Created by
-  Coolify") keep upstream's wording so API responses stay identical, and lines that name upstream itself (the
-  "Love Coolify?" popup, Coolify Cloud, Coolify v5, affiliate links) are kept.
+- **"Coolify" in messages.** The UI's text and the messages coolify-rs writes itself (for example "This endpoint is
+  not implemented in Coolify yet.") name the product Coolify (ADR 0020). Stored strings and messages ported from
+  upstream keep upstream's wording (for example "Created by Coolify"), and lines that name upstream itself (Coolify
+  Cloud, Coolify v5, affiliate links) are kept. Text that sends users to the PHP application says "upstream
+  Coolify".
 
 ## Deployments
 
@@ -307,8 +330,8 @@ These differences are deliberate.
   before ("billion laughs") would otherwise exhaust its memory. A larger document is refused with "Aliases would copy
   more than 16 MiB of data.", where upstream parses it.
 - **Release notes** in "What's new" show HTML written in their Markdown as text, and links whose target has a scheme
-  other than `http`, `https` or `mailto` point to `#`. Upstream renders that HTML: the notes include contributors'
-  pull request titles, and the page shows the result as markup.
+  other than `http`, `https` or `mailto` point to `#`. Upstream renders that HTML. Relative links point into the
+  repository at the release's tag.
 - **Endpoint hosts the HTTP client reads differently.** A backup storage endpoint (S3, SFTP, FTPS, WebDAV), a
   notification or provider URL, and the target of a server transfer are refused when the host holds `\`, or when the
   HTTP client (WHATWG URL parsing) would connect to another host than the one checked: an IPv4 address in a short,

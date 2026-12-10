@@ -3,6 +3,7 @@
   // livewire/security/cloud-init-script-form.blade.php and the modal of
   // livewire/security/cloud-init-script/show.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Modal from '../components/Modal.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -14,7 +15,7 @@
   import { securityUi, ago, type ScriptRow } from '../lib/securityApi';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Cloud-Init Scripts | coolify-rs';
+  setTitle('Cloud-Init Scripts');
 
   let scripts = $state<ScriptRow[] | null>(null);
   async function load() {

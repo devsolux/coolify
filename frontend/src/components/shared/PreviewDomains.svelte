@@ -43,7 +43,7 @@
   const dnsType = (s: string) => (s === 'ok' ? 'success' : s === 'failed' ? 'error' : s === 'skipped' ? 'warning' : 'neutral');
   const dnsLabel = (s: string) =>
     s === 'ok' ? 'DNS matches' : s === 'failed' ? 'DNS mismatch' : s === 'skipped' ? 'DNS skipped' : s === 'checking' ? 'Checking DNS...' : s === 'pending' ? 'Not checked' : 'DNS unknown';
-  const dnsUnavailable = () => notify.info('DNS checks are not available in coolify-rs yet.');
+  const dnsUnavailable = () => notify.info('DNS checks are not available in Coolify yet.');
   const message = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
   async function handle(call: () => Promise<DomainAnswer>, done: () => void, setError: (m: string) => void, retry: (force: boolean) => Promise<void>) {

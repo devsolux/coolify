@@ -1,5 +1,6 @@
 <script lang="ts">
   import Shell from './components/Shell.svelte';
+  import { setTitle } from './lib/branding.svelte';
   import Toasts from './components/Toasts.svelte';
   import IconTooltip from './components/IconTooltip.svelte';
   import Login from './pages/Login.svelte';
@@ -202,8 +203,8 @@
   };
   $effect(() => {
     const name = router.current.name;
-    if (titles[name]) document.title = `${titles[name]} | coolify-rs`;
-    else if (name === 'unported') document.title = 'coolify-rs';
+    if (titles[name]) setTitle(titles[name]);
+    else if (name === 'unported') setTitle();
   });
 
   const params = $derived(router.current.params);

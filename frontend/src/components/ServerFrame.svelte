@@ -2,6 +2,7 @@
   // The common part of a server page: loads the server (menu, top bar, title),
   // answers "not found" and wraps the page in the server layout.
   import type { Snippet } from 'svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from './Empty.svelte';
   import ServerLayout from './ServerLayout.svelte';
   import type { ServerFacts } from '../lib/api';
@@ -38,7 +39,7 @@
         return;
       }
       facts = ctx.facts;
-      document.title = `${limit(ctx.facts.name)} > ${title} | coolify-rs`;
+      setTitle(`${limit(ctx.facts.name)} > ${title}`);
       onloaded?.(ctx.facts);
     });
   });

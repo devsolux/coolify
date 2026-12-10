@@ -743,10 +743,6 @@ async fn cdn_jobs_use_a_local_fake() {
     );
     endpoint.reply("/bad.json", "[]");
     endpoint.reply(
-        "/releases.json",
-        r#"[{"tag_name": "v9", "name": "Nine", "body": "b", "draft": false, "published_at": "2026-09-05T10:00:00Z"}]"#,
-    );
-    endpoint.reply(
         "/versions.json",
         // A helper version of the pinned line: v4.7.10 replaces one of another line, such as
         // 9.0.0, with the minimum version of `upstream.json` (bf55cbcec).
@@ -762,13 +758,6 @@ async fn cdn_jobs_use_a_local_fake() {
 
     // A bundle that is not a map keeps the current one.
     assert!(!kernel::fetch_templates_bundle(&format!("{base}/bad.json")).await);
-    kernel::fetch_changelog(&format!("{base}/releases.json"), dir.path(), now()).await;
-    let month: Value = serde_json::from_str(
-        &std::fs::read_to_string(dir.path().join("changelogs/2026-09.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(month["entries"][0]["title"], "Nine");
-
     let versions =
         kernel::refresh_versions_from(&jobs, &format!("{base}/versions.json"), dir.path(), 1)
             .await
@@ -1015,4 +1004,117 @@ async fn deployments_of_stopped_workers_fail() {
     assert!(logs.contains(coolify_jobs::applications::stopped_workers::STOPPED_WORKER_REASON));
     // A deployment that is no longer in progress is not failed again.
     assert_eq!(jobs.fail_deployments_of_stopped_workers().await.unwrap(), 0);
+}
+
+/// `UpdateCoolify` (ADR 0020): a custom image and an image built or loaded on the server are never
+/// upgraded on a schedule, and without a release source nothing upgrades. None of these reach the
+/// network or a server.
+#[tokio::test]
+async fn what_is_never_upgraded_on_a_schedule() {
+    use coolify_jobs::updates::release::{Source, UpdateConfig};
+    use coolify_jobs::updates::{UpdateError, start_update, upgrade_manually_with};
+    let dir = tempfile::tempdir().unwrap();
+    let t = TestDb::new(SEED).await;
+    let remote =
+        coolify_remote::Remote::new(coolify_remote::RemoteConfig::new(dir.path())).unwrap();
+    let jobs = Jobs::new(t.db.clone(), remote, None);
+    // A source no request ever reaches: a test that went to the network would fail.
+    let unreachable = Some(Source::Mirror {
+        base: "http://127.0.0.1:1".to_owned(),
+    });
+    let config = |source: Option<Source>, pull: bool| UpdateConfig {
+        source,
+        pull,
+        image: "ghcr.io/devsolux/coolify-rs".to_owned(),
+    };
+    let set = |sql: &'static str| sqlx::raw_sql(sql).execute(t.db.pool());
+
+    set("UPDATE instance_settings SET is_auto_update_enabled = true, update_channel = 'custom', update_custom_tag = 'pr-1' WHERE id = 0")
+        .await
+        .unwrap();
+    // Custom image: never scheduled.
+    let r = start_update(
+        &jobs,
+        &config(unreachable.clone(), true),
+        "1.0.1",
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(r, Ok(false));
+    // By hand, it goes to the source, which here cannot answer: an error, and nothing started.
+    let r = start_update(
+        &jobs,
+        &config(unreachable.clone(), true),
+        "1.0.1",
+        true,
+        None,
+    )
+    .await;
+    assert!(
+        matches!(r, Err(UpdateError::Failed(ref m)) if m.contains("127.0.0.1:1")),
+        "{r:?}"
+    );
+    // An image tag stored by something else than the form is refused before anything is fetched.
+    set("UPDATE instance_settings SET update_custom_tag = 'ghcr.io/evil/image:1' WHERE id = 0")
+        .await
+        .unwrap();
+    let r = start_update(
+        &jobs,
+        &config(unreachable.clone(), true),
+        "1.0.1",
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(
+        r,
+        Err(UpdateError::Failed(
+            "ghcr.io/evil/image:1 is not an image tag, so the upgrade was not started.".to_owned()
+        ))
+    );
+
+    // Stable, with automatic updates on, but the image is local: never scheduled.
+    set("UPDATE instance_settings SET update_channel = 'stable', update_custom_tag = NULL WHERE id = 0")
+        .await
+        .unwrap();
+    let r = start_update(
+        &jobs,
+        &config(unreachable.clone(), false),
+        "1.0.1",
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(r, Ok(false));
+    // Automatic updates off: nothing either.
+    set("UPDATE instance_settings SET is_auto_update_enabled = false WHERE id = 0")
+        .await
+        .unwrap();
+    let r = start_update(
+        &jobs,
+        &config(unreachable.clone(), true),
+        "1.0.1",
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(r, Ok(false));
+
+    // No release source: the schedule does nothing, and an upgrade by hand says why.
+    let r = start_update(&jobs, &config(None, true), "1.0.1", false, None).await;
+    assert_eq!(r, Ok(false));
+    let e = upgrade_manually_with(&jobs, &config(None, true), "1.0.1")
+        .await
+        .unwrap_err();
+    assert!(
+        e.contains("no release source") && e.contains("COOLIFY_RS_CDN"),
+        "{e}"
+    );
+    let new_version: bool =
+        sqlx::query_scalar("SELECT new_version_available FROM instance_settings WHERE id = 0")
+            .fetch_one(t.db.pool())
+            .await
+            .unwrap();
+    assert!(!new_version);
 }

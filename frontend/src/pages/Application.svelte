@@ -5,6 +5,7 @@
   // deployment/show.blade.php: the heading, the application menu (shown by the
   // main sidebar) and the section.
   import ApplicationBackups from '../components/ApplicationBackups.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import VolumeBackups from '../components/shared/VolumeBackups.svelte';
   import { volumeBackupsUi } from '../lib/volumeBackupsApi';
   import Empty from '../components/Empty.svelte';
@@ -159,7 +160,7 @@
     }
     record = r;
     const suffix = dep ? 'Deployment' : active === 'deployment' ? 'Deployments' : active === 'backups' ? 'Backups' : 'Configuration';
-    document.title = `${limit10(r.name ?? '')} > ${suffix} | coolify-rs`;
+    setTitle(`${limit10(r.name ?? '')} > ${suffix}`);
     setNav(r);
     loadSecurity();
     if (backup) {

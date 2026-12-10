@@ -2,6 +2,7 @@
   // Port of upstream livewire/profile/index.blade.php (App\Livewire\Profile\Index), the
   // two-factor forms that post to Fortify, and x-unsaved-bar.
   import { untrack } from 'svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Reicon from '../components/Reicon.svelte';
   import Callout from '../components/Callout.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
@@ -18,6 +19,8 @@
   import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { notify } from '../lib/toast.svelte';
+
+  setTitle('Profile');
 
   let data = $state<ProfileData | null>(null);
   let name = $state('');
@@ -183,8 +186,6 @@
   const status = $derived(data?.status);
   const twoFactorSetup = $derived(status === 'two-factor-authentication-enabled');
 </script>
-
-<svelte:head><title>Profile | coolify-rs</title></svelte:head>
 
 {#if data}
   <div>
@@ -385,7 +386,7 @@
         <div class="application-settings-section-body">
           <DangerZone title="Delete account">
             {#if data.account_blockers.length === 0}
-              <p>Permanently delete your account from coolify-rs. This action cannot be undone.</p>
+              <p>Permanently delete your account from Coolify. This action cannot be undone.</p>
               <ul class="space-y-1 text-xs">
                 <li>• Teams where you are the only member are deleted.</li>
                 <li>• You are removed from all other teams.</li>

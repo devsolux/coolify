@@ -2,6 +2,7 @@
   // Port of App\Livewire\DeployCanvas with livewire/deploy-canvas.blade.php. The page is a shell:
   // upstream's Svelte canvas in src/upstream/js/canvas/deploy calls /canvas/api with the session.
   import { reicons } from '../upstream/reicons';
+  import { setTitle } from '../lib/branding.svelte';
   import CanvasHost from '../components/CanvasHost.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import { get } from '../lib/serverApi';
@@ -24,7 +25,7 @@
   const safe = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
   const tag = (attr: string, v: unknown) => `<script type="application/json" ${attr}>${safe(v)}</` + `script>`;
 
-  document.title = 'Deploy canvas | coolify-rs';
+  setTitle('Deploy canvas');
 
   let shell = $state<Shell | null>(null);
   let resetting = $state(false);
@@ -43,7 +44,7 @@
   {#if resetting}
     <ConfirmModal
       title="Reset the canvas?"
-      warningMessage="Your steps and their settings are removed from the canvas. Resources that you already deployed stay in coolify-rs."
+      warningMessage="Your steps and their settings are removed from the canvas. Resources that you already deployed stay in Coolify."
       actions={['Remove every step from the canvas.']}
       confirmWithText={false}
       step2ButtonText="Reset"

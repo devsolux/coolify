@@ -327,7 +327,7 @@
         <div>
           <h2 id="choose-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Choose a Server</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
-            coolify-rs installs its agent, coolify-dbhost, on the server and checks that the server suits a database
+            Coolify installs its agent, coolify-dbhost, on the server and checks that the server suits a database
             host. The check reads the server and changes nothing else.
           </p>
         </div>
@@ -336,7 +336,7 @@
           servers={servers}
           bind:selected
           emptyTitle="No server can become a database host"
-          emptyDescription="Add a dedicated Ubuntu 24.04 server that coolify-rs reaches as root, with a pinned host key and nothing deployed on it."
+          emptyDescription="Add a dedicated Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it."
         />
 
         {#if startProblem}

@@ -1,5 +1,6 @@
 //! What the layout shows on every page: `App\Livewire\LayoutPopups`, `DeploymentsIndicator`,
-//! `Dashboard\ActiveDeployments` and the data of `GlobalSearch`.
+//! `Dashboard\ActiveDeployments` and the data of `GlobalSearch`. Of the popups, only the reminder to
+//! turn on notifications is left: the sponsorship reminder is gone (ADR 0020).
 //!
 //! `GlobalSearch::loadSearchableItems` keeps the resources in a cache for 300 seconds, which models
 //! clear on every change (`ClearsGlobalSearchCache`). Reading them for each opening shows the same
@@ -54,9 +55,7 @@ async fn any_notification_enabled(state: &AppState, team_id: i64) -> Result<bool
 }
 
 async fn layout(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> ApiResult {
-    let row = coolify_db::instance_settings::row(&state.db).await?;
     Ok(ok(json!({
-        "is_sponsorship_popup_enabled": row.get("is_sponsorship_popup_enabled"),
         "any_notification_enabled": any_notification_enabled(&state, ctx.team_id).await?,
     }))
     .into_response())

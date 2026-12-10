@@ -5,7 +5,9 @@ The instance runs against its own new database on the dev Postgres, so it cannot
 reference or of anyone else. Only these schedule keys are allowed (`COOLIFY_RS_SCHEDULER_ONLY`): one
 task, one database backup and one volume backup on its own containers, the Kernel's jobs, and a second
 server row marked as a build server, so `ServerManagerJob` only checks its connection. Docker cleanup
-is not allowed, because it prunes the shared VM. CDN and notification traffic goes to a local fake.
+is not allowed, because it prunes the shared VM. CDN and notification traffic goes to a local fake,
+and so does the update check: the fake is a release mirror with its SHA256SUMS (ADR 0020). The instance
+runs with COOLIFY_RS_PULL=false, so the update schedule never starts an upgrade.
 
 Everything created is written to the state file before it is created and removed by name at the end;
 `--cleanup <state>` finishes a run that crashed.
@@ -15,6 +17,7 @@ Everything created is written to the state file before it is created and removed
 Exit status 1 when a check fails.
 """
 import argparse
+import hashlib
 import http.server
 import json
 import os
@@ -135,8 +138,12 @@ def main():
         fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
         threading.Thread(target=fake.serve_forever, daemon=True).start()
         fake_url = f"http://127.0.0.1:{fake.server_address[1]}"
-        Fake.answers["/versions.json"] = json.dumps({"coolify": {"v4": {"version": "99.0.0"}, "helper": {"version": "1.0.19"}, "sentinel": {"version": "0.0.1"}}, "traefik": {}})
-        Fake.answers["/releases.json"] = json.dumps([{"tag_name": "v99", "name": "Ninety nine", "body": "notes", "draft": False, "published_at": "2026-10-05T10:00:00Z"}])
+        # A release mirror: the files of one release and their SHA256SUMS.
+        mirror = {n: f"# jobs window {n}\n" for n in ("upgrade.sh", "docker-compose.yml", "docker-compose.prod.yml", "env.production", "upgrade-postgres.sh")}
+        mirror["versions.json"] = json.dumps({"coolify": {"v4": {"version": "99.0.0"}, "helper": {"version": "1.0.19"}, "sentinel": {"version": "0.0.1"}}, "traefik": {}})
+        for n, text in mirror.items():
+            Fake.answers[f"/mirror/{n}"] = text
+        Fake.answers["/mirror/SHA256SUMS"] = "".join(f"{hashlib.sha256(t.encode()).hexdigest()}  {n}\n" for n, t in mirror.items())
         Fake.answers["/templates.json"] = json.dumps({"jobs-window-template": {"documentation": "x", "slogan": "y", "compose": "c"}})
 
         # The database: the schema, the fixtures, the key of the test server (still encrypted).
@@ -200,7 +207,7 @@ INSERT INTO webhook_notification_settings (team_id, webhook_enabled, webhook_url
         data_dir.mkdir(parents=True, exist_ok=True)
         only = ",".join(
             ["scheduled-task:1", "scheduled-backup:1", "scheduled-volume-backup:1", "server:2"]
-            + [f"kernel:{k}" for k in ("ServerManagerJob", "CleanupInstanceStuffsJob", "PullTemplatesFromCDN", "PullChangelog", "CheckForUpdatesJob")]
+            + [f"kernel:{k}" for k in ("ServerManagerJob", "CleanupInstanceStuffsJob", "PullTemplatesFromCDN", "CheckForUpdatesJob")]
         )
         env = dict(os.environ)
         env.update({
@@ -215,8 +222,8 @@ INSERT INTO webhook_notification_settings (team_id, webhook_enabled, webhook_url
             "COOLIFY_RS_SSH_BINARY": str(ROOT / "scripts/ssh-via-orb.sh"),
             "COOLIFY_RS_TEMPLATES_URL": f"{fake_url}/templates.json",
             "COOLIFY_RS_TEMPLATES_DIR": str(data_dir),
-            "RELEASES_URL": f"{fake_url}/releases.json",
-            "VERSIONS_URL": f"{fake_url}/versions.json",
+            "COOLIFY_RS_CDN": f"{fake_url}/mirror",
+            "COOLIFY_RS_PULL": "false",
             "APP_ID": "jobs-window",
             "RUST_LOG": "info,sqlx=warn",
         })
@@ -260,9 +267,13 @@ INSERT INTO webhook_notification_settings (team_id, webhook_enabled, webhook_url
 
         # CDN jobs.
         versions = json.loads((data_dir / "versions.json").read_text()) if (data_dir / "versions.json").exists() else {}
-        check("versions.json from the fake", versions.get("coolify", {}).get("v4", {}).get("version") == "99.0.0")
+        check("versions.json from the mirror's release", versions.get("coolify", {}).get("v4", {}).get("version") == "99.0.0")
+        cached = json.loads((data_dir / "release.json").read_text()) if (data_dir / "release.json").exists() else {}
+        check("the checked release is cached with its source", cached.get("version") == "99.0.0" and cached.get("source") == f"mirror:{fake_url}/mirror", str(cached))
+        check("SHA256SUMS read before the release", any(p == "/mirror/SHA256SUMS" for (_, p, _) in Fake.seen))
         check("new_version_available", dev_sql(db, "SELECT new_version_available FROM instance_settings WHERE id = 0") == "t")
-        check("changelog from the fake", (data_dir / "changelogs/2026-10.json").exists())
+        check("no changelog download: What's New reads the shipped CHANGELOG.md", not (data_dir / "changelogs").exists() and not any("releases" in p for (_, p, _) in Fake.seen))
+        check("no upgrade started", not any(p.startswith("/mirror/") and p.rsplit("/", 1)[-1] in ("upgrade.sh", "docker-compose.yml") for (_, p, _) in Fake.seen))
         check("templates from the fake", "jobs-window-template" in (data_dir / "service-templates-latest.json").read_text() if (data_dir / "service-templates-latest.json").exists() else False)
 
         # Notifications through the fake channel.

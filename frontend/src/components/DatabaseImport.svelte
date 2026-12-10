@@ -187,7 +187,7 @@
     {#if data.unsupported}
       <Empty title="Restore is not supported" description="This database type does not currently support backup imports." iconName="database" size="sm" />
     {:else if !data.status.startsWith('running')}
-      <Empty title="Start the database first" description="The database must be running before coolify-rs can restore a backup." iconName="database" size="sm" />
+      <Empty title="Start the database first" description="The database must be running before Coolify can restore a backup." iconName="database" size="sm" />
     {:else}
       <div class="flex flex-col gap-6">
         <Callout type="danger" title="Restoring a backup changes database data">
@@ -200,9 +200,9 @@
           <div class="mt-4 space-y-4">
             {#if type === 'standalone-postgresql' && dumpAll}
               <Callout type="warning" title="Full restore runs as a superuser">
-                Restoring all databases needs a PostgreSQL superuser (it recreates databases and roles), so coolify-rs cannot restrict it. Only use a backup you trust.
+                Restoring all databases needs a PostgreSQL superuser (it recreates databases and roles), so Coolify cannot restrict it. Only use a backup you trust.
                 <span class="mt-1 block">
-                  The backup also replaces PostgreSQL administrator role passwords, including the destination administrator password. If the administrator password changes, update it in coolify-rs's database configuration after the restore.
+                  The backup also replaces PostgreSQL administrator role passwords, including the destination administrator password. If the administrator password changes, update it in Coolify's database configuration after the restore.
                 </span>
               </Callout>
             {/if}
@@ -255,8 +255,8 @@
               </div>
               {#if restoreMysqlUsers}
                 <Callout type="warning" title="Restoring users changes passwords">
-                  The backup replaces all users, passwords, and privileges, including the root password. After the next restart of the database, the passwords from the backup apply, so the credentials coolify-rs stores for this database, and its health check, may stop working.
-                  <span class="mt-1 block">Update the passwords in coolify-rs's database configuration after the restore.</span>
+                  The backup replaces all users, passwords, and privileges, including the root password. After the next restart of the database, the passwords from the backup apply, so the credentials Coolify stores for this database, and its health check, may stop working.
+                  <span class="mt-1 block">Update the passwords in Coolify's database configuration after the restore.</span>
                 </Callout>
               {/if}
             {/if}
@@ -265,7 +265,7 @@
                 <Listbox
                   id="sqliteDatabase"
                   label="Restore into"
-                  helper="The database file the backup replaces. coolify-rs preselects the file named in the backup file name."
+                  helper="The database file the backup replaces. Coolify preselects the file named in the backup file name."
                   disabled={!canUpdate}
                   bind:value={sqliteDatabase}
                   onchange={refreshCommand}
@@ -302,7 +302,7 @@
                     rows={10}
                     readonly
                     label="Import command"
-                    helper="coolify-rs detects the backup format (SQL, archive, gzip, bz2, xz, zip, or tar) before it changes the database."
+                    helper="Coolify detects the backup format (SQL, archive, gzip, bz2, xz, zip, or tar) before it changes the database."
                     disabled={!canUpdate}
                     value={restoreCommand}
                   />

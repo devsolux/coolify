@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/security/cloud-provider-token/show.blade.php (the page).
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import FormInput from '../components/FormInput.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import UnsavedBar from '../components/UnsavedBar.svelte';
@@ -27,7 +28,7 @@
     name = t.name;
     description = t.description ?? '';
     saved = JSON.stringify([name, description]);
-    document.title = `${t.name} | Cloud Tokens | coolify-rs`;
+    setTitle(`${t.name} | Cloud Tokens`);
   }
   load();
 

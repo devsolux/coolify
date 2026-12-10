@@ -49,7 +49,7 @@ export interface CreatableItem {
 }
 
 export const layoutUi = {
-  layout: () => request<{ is_sponsorship_popup_enabled: boolean; any_notification_enabled: boolean }>('GET', '/ui/layout'),
+  layout: () => request<{ any_notification_enabled: boolean }>('GET', '/ui/layout'),
   deployments: () => request<{ deployments: QueueRow[] }>('GET', '/ui/layout/deployments'),
   recent: () => request<{ active: QueueRow[]; recent: QueueRow[] }>('GET', '/ui/layout/recent-deployments'),
   searchItems: () => request<{ resources: SearchItem[]; services: CreatableItem[] }>('GET', '/ui/search/items'),
@@ -107,15 +107,15 @@ export function navigationItems(c: NavContext, teamId: number | undefined): Sear
   if (teamId === 0) {
     out.push(
       nav('Settings', 'Instance settings and configuration', '/settings', 'settings general configuration instance url domain name timezone public ip https redirect'),
-      nav('Advanced Settings', 'Registration, API access, MCP server, DNS validation and telemetry', '/settings/advanced', 'settings advanced registration api access allowed ips mcp server dns validation custom dns domain connect confirmation telemetry sponsorship cdn'),
-      nav('Update Settings', 'Configure coolify-rs auto updates', '/settings/updates', 'settings updates auto update upgrade version frequency'),
+      nav('Advanced Settings', 'Registration, API access, MCP server, DNS validation and telemetry', '/settings/advanced', 'settings advanced registration api access allowed ips mcp server dns validation custom dns domain connect confirmation telemetry cdn'),
+      nav('Update Settings', 'Configure Coolify auto updates', '/settings/updates', 'settings updates auto update upgrade version frequency'),
       nav(
         'Image Scanning Settings',
         'Allow image scanning, the vulnerability database, and default scan rules',
         '/settings/image-scanning',
         'settings image scanning vulnerabilities cve scan rules grype database mirror alert block deploys security',
       ),
-      nav('Instance Backup', 'Back up the coolify-rs instance database', '/settings/backup', 'settings instance backup coolify database restore'),
+      nav('Instance Backup', 'Back up the Coolify instance database', '/settings/backup', 'settings instance backup coolify database restore'),
       nav('Instance Email', 'Configure SMTP or Resend for system emails', '/settings/email', 'settings instance email smtp resend transactional mail'),
       nav('Authentication', 'Configure OAuth login providers', '/settings/oauth', 'settings authentication oauth sso login providers github google gitlab azure'),
     );

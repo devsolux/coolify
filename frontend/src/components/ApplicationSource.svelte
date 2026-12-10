@@ -232,7 +232,7 @@
     >
       <UnsavedBar {dirty} {saving} onsave={submit} onreset={() => (form = { ...saved })} />
 
-      <SettingsSection title="Repository" description="Configure the Git repository, branch, and commit coolify-rs deploys.">
+      <SettingsSection title="Repository" description="Configure the Git repository, branch, and commit Coolify deploys.">
         {#snippet actions()}
           <div class="flex flex-wrap items-center gap-2">
             <!-- v4.7.9 (409950003): only a link that exists is shown. -->
@@ -269,7 +269,7 @@
           id="ssh-host-keys"
           title="SSH host keys"
           flush
-          description="The host keys that git over SSH accepts for self-hosted Git hosts. On the first deployment, coolify-rs saves the key that the host sends, and later deployments fail if the key changes. To accept a new key (also of a submodule host), click Fetch current host key, compare the fingerprint with the fingerprint from the administrator of the Git host, and click Accept. GitHub, GitLab.com, and Bitbucket Cloud always accept their published keys. If GitHub or Bitbucket Cloud changes its keys, click Fetch current host key to read the new keys from their official HTTPS endpoint. If GitLab.com changes its keys, click Fetch current host key and compare the fingerprint with the keys on docs.gitlab.com."
+          description="The host keys that git over SSH accepts for self-hosted Git hosts. On the first deployment, Coolify saves the key that the host sends, and later deployments fail if the key changes. To accept a new key (also of a submodule host), click Fetch current host key, compare the fingerprint with the fingerprint from the administrator of the Git host, and click Accept. GitHub, GitLab.com, and Bitbucket Cloud always accept their published keys. If GitHub or Bitbucket Cloud changes its keys, click Fetch current host key to read the new keys from their official HTTPS endpoint. If GitLab.com changes its keys, click Fetch current host key and compare the fingerprint with the keys on docs.gitlab.com."
         >
           {#snippet actions()}
             {#if canUpdate}
@@ -365,7 +365,7 @@
       {#if data.deployment_type_other}
         <SettingsSection
           title="HTTPS credentials"
-          description="The username and password or access token coolify-rs uses to clone a private repository from a custom Git host (Azure DevOps, Bitbucket, Gitea, and others) over HTTP(S). coolify-rs sends them only to the host of the repository URL and never shows the saved password or token."
+          description="The username and password or access token Coolify uses to clone a private repository from a custom Git host (Azure DevOps, Bitbucket, Gitea, and others) over HTTP(S). Coolify sends them only to the host of the repository URL and never shows the saved password or token."
         >
           {#snippet actions()}
             {#if data?.has_git_https_password && canUpdate}
@@ -396,7 +396,7 @@
     </form>
 
     {#if data.private_key_id != null}
-      <SettingsSection title="Deploy key" description="The SSH key coolify-rs uses to clone this private repository." flush>
+      <SettingsSection title="Deploy key" description="The SSH key Coolify uses to clone this private repository." flush>
         <div class="data-table">
           <div
             class="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[13px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint"
@@ -452,7 +452,7 @@
         </div>
       </SettingsSection>
     {:else if canUpdate}
-      <SettingsSection title="Git source" description="Switch the Git provider App coolify-rs uses to clone this repository.">
+      <SettingsSection title="Git source" description="Switch the Git provider App Coolify uses to clone this repository.">
         <div class="grid gap-2 sm:grid-cols-2">
           {#if data.current_source}
             <div

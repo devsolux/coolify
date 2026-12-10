@@ -5,6 +5,7 @@
   // ID or package. coolify-rs has no push channel, so the page reloads its results every
   // RELOAD_INTERVAL seconds instead of on scan events.
   import { untrack } from 'svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Callout from '../components/Callout.svelte';
   import Empty from '../components/Empty.svelte';
   import Pager from '../components/Pager.svelte';
@@ -74,7 +75,7 @@
     statuses: string[];
   }
 
-  document.title = 'Security | coolify-rs';
+  setTitle('Security');
 
   const groupLabel = 'px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-fg-faint';
   const muted = 'text-[11px] text-neutral-500 dark:text-fg-faint';

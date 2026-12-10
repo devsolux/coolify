@@ -13,6 +13,10 @@ else
     REGISTRY_URL="docker.io"
 fi
 SKIP_BACKUP=${4:-false}
+# The folder of the release's files and the SHA-256 of its SHA256SUMS. Coolify passes both (ADR 0020): the release it
+# resolved and checked, so every file below comes from that release, never from an address that moves to a newer one.
+ASSET_BASE=${5:-}
+SUMS_SHA256=${6:-}
 STATUS_FILE="/data/coolify/source/.upgrade-status"
 STATUS_LOCK_FILE="/data/coolify/source/.upgrade-status.lock"
 BACKUP_DIR="/data/coolify/backups/coolify-rs-upgrades"
@@ -23,8 +27,15 @@ existing_setting() {
     grep "^$1=" "$ENV_FILE" 2>/dev/null | head -n1 | cut -d '=' -f2- || true
 }
 CDN="${COOLIFY_RS_CDN:-$(existing_setting COOLIFY_RS_CDN)}"
-CDN="${CDN:-https://github.com/devsolux/coolify/releases/latest/download}"
+GITHUB_RELEASES="https://github.com/devsolux/coolify/releases"
+CDN="${CDN:-${GITHUB_RELEASES}/latest/download}"
 CDN="${CDN%/}"
+if [ -n "$ASSET_BASE" ]; then
+    CDN="${ASSET_BASE%/}"
+elif [ "$CDN" = "${GITHUB_RELEASES}/latest/download" ] && [[ "$LATEST_IMAGE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    # Run by hand for a version: the files of that release, not of whatever release is the latest by then.
+    CDN="${GITHUB_RELEASES}/download/v${LATEST_IMAGE}"
+fi
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-$(existing_setting COOLIFY_RS_REGISTRY)}"
 COOLIFY_RS_REGISTRY="${COOLIFY_RS_REGISTRY:-ghcr.io}"
 COOLIFY_RS_IMAGE="${COOLIFY_RS_IMAGE:-$(existing_setting COOLIFY_RS_IMAGE)}"
@@ -143,7 +154,7 @@ ensure_coolify_network() {
     local gateway
     gateway=$(network_gateway_with_prefix coolify)
     if [ -n "$gateway" ]; then
-        local message="Docker Engine $(docker version --format '{{.Server.Version}}' 2>/dev/null) reports the gateway of the 'coolify' network as ${gateway}, which coolify-rs cannot read (Docker Engine bug, fixed in 28.0.1). Run 'systemctl restart docker' (this restarts all containers) or upgrade Docker Engine, then upgrade coolify-rs again."
+        local message="Docker Engine $(docker version --format '{{.Server.Version}}' 2>/dev/null) reports the gateway of the 'coolify' network as ${gateway}, which Coolify cannot read (Docker Engine bug, fixed in 28.0.1). Run 'systemctl restart docker' (this restarts all containers) or upgrade Docker Engine, then upgrade Coolify again."
         log "ERROR: ${message}"
         write_status "error" "$message"
         echo "     ERROR: ${message}"
@@ -196,22 +207,46 @@ if ! DOWNLOAD_DIR=$(mktemp -d /data/coolify/source/.upgrade-download.XXXXXX); th
 fi
 trap 'rm -rf "$DOWNLOAD_DIR"' EXIT
 
+# Stops the upgrade before anything changed: $1 is the message.
+abort_download() {
+    log "ERROR: $1"
+    write_status "error" "$1"
+    echo "     ERROR: $1. Aborting upgrade."
+    exit 1
+}
+
 # Downloads ${CDN}/$1 to the download directory as $2. Stops the upgrade when the download fails.
 download() {
     log "Downloading $1 from ${CDN}/$1"
-    if ! curl -fsSL "${CDN}/$1" -o "${DOWNLOAD_DIR}/$2" 2>>"$LOGFILE"; then
+    if ! curl -fsSL --proto '=https,http' "${CDN}/$1" -o "${DOWNLOAD_DIR}/$2" 2>>"$LOGFILE"; then
         log "ERROR: Failed to download ${CDN}/$1"
-        write_status "error" "Failed to download $1"
-        echo "     ERROR: Failed to download ${CDN}/$1. Aborting upgrade."
-        exit 1
+        abort_download "Failed to download $1 from ${CDN}"
     fi
 }
-download docker-compose.yml docker-compose.yml
-download docker-compose.prod.yml docker-compose.prod.yml
-download env.production .env.production
-download upgrade-postgres.sh upgrade-postgres.sh
+
+# Downloads ${CDN}/$1 as $2 and checks it against the release's SHA256SUMS.
+download_checked() {
+    local expected
+    download "$1" "$2"
+    expected=$(awk -v name="$1" '$2 == name || $2 == "*" name { print $1; exit }' "${DOWNLOAD_DIR}/SHA256SUMS")
+    if [ -z "$expected" ]; then
+        abort_download "The SHA256SUMS of the release does not list $1"
+    fi
+    if ! echo "${expected}  ${DOWNLOAD_DIR}/$2" | sha256sum -c --status 2>>"$LOGFILE"; then
+        abort_download "$1 does not match the SHA256SUMS of the release"
+    fi
+}
+
+download SHA256SUMS SHA256SUMS
+if [ -n "$SUMS_SHA256" ] && ! echo "${SUMS_SHA256}  ${DOWNLOAD_DIR}/SHA256SUMS" | sha256sum -c --status 2>>"$LOGFILE"; then
+    abort_download "The SHA256SUMS at ${CDN} is not the one Coolify checked"
+fi
+download_checked docker-compose.yml docker-compose.yml
+download_checked docker-compose.prod.yml docker-compose.prod.yml
+download_checked env.production .env.production
+download_checked upgrade-postgres.sh upgrade-postgres.sh
 chmod +x "${DOWNLOAD_DIR}/upgrade-postgres.sh"
-log "Configuration files downloaded successfully"
+log "Configuration files downloaded and checked against SHA256SUMS"
 echo "     Done."
 
 # Extract all images from the downloaded docker-compose configuration
@@ -243,6 +278,15 @@ fi
 
 log "Images to pull:"
 echo "$IMAGES" | while read img; do log "  - $img"; done
+
+# An image built or loaded on this server must be here before anything changes.
+COOLIFY_RS_IMAGE_REF="${COOLIFY_RS_REGISTRY}/${COOLIFY_RS_IMAGE}:${LATEST_IMAGE}"
+if [ "$COOLIFY_RS_PULL" = "false" ] && ! docker image inspect "$COOLIFY_RS_IMAGE_REF" >/dev/null 2>&1; then
+    log "ERROR: $COOLIFY_RS_IMAGE_REF is not on this server and COOLIFY_RS_PULL=false"
+    write_status "error" "$COOLIFY_RS_IMAGE_REF is not on this server, and this installation does not pull images (COOLIFY_RS_PULL=false). Load it first."
+    echo "     ERROR: $COOLIFY_RS_IMAGE_REF is not on this server. Aborting upgrade."
+    exit 1
+fi
 
 log_section "Backing up the database"
 echo "     Backing up the database..."
@@ -370,7 +414,6 @@ fi
 
 # Pull all images from compose config
 # Using a for loop to avoid subshell issues with exit
-COOLIFY_RS_IMAGE_REF="${COOLIFY_RS_REGISTRY}/${COOLIFY_RS_IMAGE}:${LATEST_IMAGE}"
 for IMAGE in $IMAGES; do
     if [ "$IMAGE" = "$COOLIFY_RS_IMAGE_REF" ] && [ "$COOLIFY_RS_PULL" = "false" ]; then
         if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -469,7 +512,7 @@ nohup bash -c "
         log 'Docker compose up did not finish waiting, but the coolify container is running'
     else
         log 'ERROR: Docker compose up failed and the coolify container is not running'
-        write_status 'error' \"coolify-rs did not start. Check the upgrade log: \$LOGFILE\"
+        write_status 'error' \"Coolify did not start. Check the upgrade log: \$LOGFILE\"
         exit 1
     fi
 

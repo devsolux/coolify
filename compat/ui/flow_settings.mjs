@@ -59,9 +59,6 @@ await flow(port, user, async (h) => {
   await h.page.getByRole('button', { name: /Save changes/ }).first().click();
   r.okAdvanced = await h.toasts();
   r.advRow = row('custom_dns_servers, allowed_ips, webhook_allowed_internal_hosts, image_cdn_url');
-  await h.listbox('Sponsorship reminders', 'Disabled');
-  r.instantToast = await h.toasts();
-  r.instantRow = row('is_sponsorship_popup_enabled');
   await h.listbox('Passkeys', 'Disabled');
   r.passkey = await h.toasts();
   r.passkeyRow = row('is_passkey_enabled');

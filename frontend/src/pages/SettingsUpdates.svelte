@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/settings/updates.blade.php (App\Livewire\Settings\Updates).
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
   import Reicon from '../components/Reicon.svelte';
@@ -13,7 +14,7 @@
   import { settingsUi, type ActionResult, type UpgradeState, type Values } from '../lib/settingsApi';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Update Settings | coolify-rs';
+  setTitle('Update Settings');
 
   let form = $state<Values | null>(null);
   let saved = $state<Values>({});
@@ -75,7 +76,7 @@
         }}
       >
         <UnsavedBar {dirty} {saving} onsave={() => run('submit')} onreset={() => form && (form = { ...saved })} />
-        <SettingsSection title="Updates" description="Install the latest coolify-rs version manually when an update is available.">
+        <SettingsSection title="Updates" description="Install the latest Coolify version manually when an update is available.">
           {#snippet actions()}
             <UpgradeBadge fullButton state={upgrade} />
             <button type="button" class="button" onclick={() => run('check')}>
@@ -87,13 +88,11 @@
             <Listbox
               id="update_channel"
               label="Channel"
-              helper="The versions this instance upgrades to."
+              helper="The releases this instance upgrades to."
               bind:value={form.update_channel}
               options={[
-                { value: 'stable', label: 'Stable', description: 'Stable releases' },
-                { value: 'preview', label: 'Preview', description: 'Betas and release candidates, then the stable release' },
-                { value: 'nightly', label: 'Nightly', description: 'Early access to the next version, two builds each day. Less tested' },
-                { value: 'custom', label: 'Custom image', description: 'A pinned image, such as the build of a pull request' },
+                { value: 'stable', label: 'Stable', description: 'The newest stable release published at github.com/devsolux/coolify' },
+                { value: 'custom', label: 'Custom image', description: 'A tag of the Coolify image, such as the build of a pull request' },
               ]}
             />
 
@@ -111,26 +110,33 @@
               <div class="hidden lg:block"></div>
             {/if}
 
-            {#if form.update_channel === 'stable'}
+            {#if upgrade?.updates_off}
               <div class="lg:col-span-2">
-                <Callout type="info" title="Try the next version early">
-                  The Nightly channel installs a build of the next version two times each day. Nightly builds get less testing and can break this
-                  instance.
+                <Callout type="warning" title="Updates are off">
+                  This installation has no release source, so it does not check for or install updates, and the frequencies below have
+                  no effect. Set COOLIFY_RS_CDN in /data/coolify/source/.env (the installer sets it), then recreate the Coolify container
+                  as described in
+                  <a
+                    class="underline"
+                    href="https://github.com/devsolux/coolify/blob/v{upgrade.current_version}/docs/INSTALL.md#change-a-setting"
+                    target="_blank"
+                    rel="noopener noreferrer">Change a setting</a
+                  >: a restart keeps the old values.
                 </Callout>
               </div>
-            {:else if form.update_channel === 'nightly'}
+            {:else if upgrade?.local_image}
               <div class="lg:col-span-2">
-                <Callout type="danger" title="Nightly builds can break this instance">
-                  Nightly builds are untested builds of the next version. Things can break at any time and breaking changes are possible, including
-                  database changes a stable release does not expect. Back up first and use nightly only on an instance you can rebuild. After
-                  switching back to stable, the instance keeps getting the nightlies of its version until that version is released as stable.
+                <Callout type="info" title="This instance runs a local image">
+                  COOLIFY_RS_PULL is false, so Coolify never upgrades on a schedule. An upgrade you start here needs its image, of a
+                  release or a custom tag, on this server already.
                 </Callout>
               </div>
-            {:else if form.update_channel === 'custom'}
+            {/if}
+            {#if form.update_channel === 'custom'}
               <div class="lg:col-span-2">
                 <Callout type="danger" title="A custom image can break this instance">
-                  The image installs only when you upgrade to it here, and automatic updates pause until you switch back to a channel. Pull
-                  request builds are untested and can include database changes a later release does not expect.
+                  The image installs only when you upgrade to it here, never on a schedule: automatic updates pause until you switch back to
+                  Stable. Pull request builds are untested and can include database changes a later release does not expect.
                 </Callout>
               </div>
             {/if}

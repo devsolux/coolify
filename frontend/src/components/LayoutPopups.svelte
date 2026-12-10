@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/layout-popups.blade.php and components/popup.blade.php. The real-time
   // warning is left out: coolify-rs has no Echo connection, and upstream shows it only when one fails.
+  // So is the sponsorship popup (ADR 0020): only the notification reminder remains.
   import Reicon from './Reicon.svelte';
   import { layoutUi } from '../lib/layoutApi';
   import { link } from '../lib/router.svelte';
@@ -32,19 +33,15 @@
     }
   }
 
-  let sponsorshipEnabled = $state(false);
   let notificationDisabled = $state(false);
-  let sponsorship = $state(monthly('popupSponsorship'));
   let notification = $state(monthly('popupNotification'));
   let visible = $state(false);
-  let sponsorshipCompact = $state(false);
   let notificationCompact = $state(false);
 
   // `currentTeam()` decides; a team switch reloads the data.
   $effect(() => {
     void session.info?.current_team?.id;
     layoutUi.layout().then((d) => {
-      sponsorshipEnabled = !!d.is_sponsorship_popup_enabled;
       notificationDisabled = !d.any_notification_enabled;
     });
   });
@@ -52,12 +49,10 @@
   $effect(() => {
     // `bannerVisibleAfter: 300`.
     const show = setTimeout(() => (visible = true), 300);
-    const a = setTimeout(() => (sponsorshipCompact = true), COLLAPSE_AFTER);
-    const b = setTimeout(() => (notificationCompact = true), COLLAPSE_AFTER);
+    const compact = setTimeout(() => (notificationCompact = true), COLLAPSE_AFTER);
     return () => {
       clearTimeout(show);
-      clearTimeout(a);
-      clearTimeout(b);
+      clearTimeout(compact);
     };
   });
 
@@ -67,58 +62,6 @@
   const shell =
     'relative mx-auto flex w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-modal transition-all duration-300 dark:border-white/[0.1] dark:bg-surface';
 </script>
-
-{#if visible && sponsorshipEnabled && sponsorship}
-  <span>
-    <div class={banner}>
-      <div class="{shell} {sponsorshipCompact ? 'max-w-sm gap-3 p-4' : 'max-w-2xl gap-5 p-5 sm:p-6'}">
-        <button
-          type="button"
-          aria-label="Dismiss sponsorship reminder"
-          class={close}
-          onclick={() => {
-            sponsorship = false;
-            remember('popupSponsorship');
-          }}
-        >
-          <Reicon name="x" class="size-3.5" />
-        </button>
-        <div class="flex items-start gap-4 pr-8">
-          {#if !sponsorshipCompact}
-            <div class="hidden size-12 shrink-0 items-center justify-center rounded-xl border border-neutral-200 bg-neutral-50 sm:flex dark:border-white/[0.08] dark:bg-white/[0.04]">
-              <img src="/heart.png" alt="" class="size-9" />
-            </div>
-          {/if}
-          <div class="min-w-0">
-            <h2 class="text-[15px]! leading-5! font-semibold! text-black dark:text-fg">Love Coolify? Support our work.</h2>
-            {#if !sponsorshipCompact}
-              <p class="mt-1 text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">
-                Coolify is profitable thanks to <span class="font-semibold text-coollabs dark:text-brand-light">you</span>. Your support helps us build more features and keep improving the project.
-              </p>
-            {/if}
-          </div>
-        </div>
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <a target="_blank" href="https://github.com/sponsors/coollabsio" class="button button-highlighted h-9 justify-center sm:flex-1">GitHub Sponsors</a>
-          {#if !sponsorshipCompact}
-            <a target="_blank" href="https://opencollective.com/coollabsio/donate?interval=month&amount=10&name=&legalName=&email=" class="button h-9 justify-center sm:flex-1">Open Collective</a>
-            <a href="https://donate.stripe.com/8x2bJ104ifmB9kB45u38402" target="_blank" class="button h-9 justify-center sm:flex-1">Stripe</a>
-            <button
-              type="button"
-              class="h-9 cursor-pointer px-2 text-[12px] font-medium text-neutral-500 transition-colors hover:text-black sm:shrink-0 dark:text-fg-dim dark:hover:text-fg"
-              onclick={() => {
-                sponsorship = false;
-                remember('popupSponsorship');
-              }}
-            >
-              Maybe next time
-            </button>
-          {/if}
-        </div>
-      </div>
-    </div>
-  </span>
-{/if}
 
 {#if visible && notificationDisabled && notification}
   <span>

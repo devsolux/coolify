@@ -281,13 +281,13 @@
     <div id="dbh-notices" tabindex="-1" class="flex flex-col gap-3 outline-none" aria-live="polite">
       {#if !read.live}
         <Callout type="warning" title="Not live">
-          coolify-rs could not reach the server{sentence(read.error)} These figures are from
+          Coolify could not reach the server{sentence(read.error)} These figures are from
           {diffForHumans(read.observed_at)} ({localDateTime(read.observed_at)}).
         </Callout>
       {/if}
       {#if d.lockout_rollback}
         <Callout type="danger" title="A change was undone">
-          coolify-rs could not connect after the {d.lockout_rollback.what} change, so the server put the old settings
+          Coolify could not connect after the {d.lockout_rollback.what} change, so the server put the old settings
           back ({localDateTime(d.lockout_rollback.at)}). Check the addresses in Settings, then run the change again.
           <a href="{base}/activity" use:link class="underline">Show Activity</a>
         </Callout>
@@ -566,7 +566,7 @@
           </p>
           {#if !health.live}
             <p class="mt-1 text-[12px] text-neutral-600 dark:text-fg-dim">
-              coolify-rs could not reach the server{sentence(health.error)} This is the reading from
+              Coolify could not reach the server{sentence(health.error)} This is the reading from
               {diffForHumans(health.observed_at)}.
             </p>
           {:else if healthProblem}
@@ -669,7 +669,7 @@
     </SettingsSection>
 
     {#if d.containers !== undefined}
-      <SettingsSection title="Containers" description="The containers coolify-rs runs on this server, as Docker lists them.">
+      <SettingsSection title="Containers" description="The containers Coolify runs on this server, as Docker lists them.">
         {#if d.containers === null}
           <p class="flex items-center gap-1.5 text-[13px] text-warning-700 dark:text-warning-400">
             <Reicon name="alert-triangle" class="size-3.5 shrink-0" />

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/admin/index.blade.php.
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -11,7 +12,7 @@
   type Page = { name: string; email: string; active: number; inactive: number; impersonating: boolean };
   type Found = { id: number; name: string; email: string; active: boolean };
 
-  document.title = 'Admin | coolify-rs';
+  setTitle('Admin');
 
   let data = $state<Page | null>(null);
   let forbidden = $state(false);
@@ -70,7 +71,7 @@
     {#if data.impersonating}
       <Callout type="warning" title="Impersonation is active">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <span>You are viewing coolify-rs as {data.name}.</span>
+          <span>You are viewing Coolify as {data.name}.</span>
           <button type="button" class="button" onclick={back}>Return to root user</button>
         </div>
       </Callout>

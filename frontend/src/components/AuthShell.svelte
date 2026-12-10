@@ -10,7 +10,7 @@
     <div class="auth-shell-content">
       <div class="auth-card">
         <div class="auth-card-heading">
-          <h1>{title}</h1>
+          <h1 dir="auto" class="[overflow-wrap:anywhere]">{title}</h1>
           {#if description}<p>{description}</p>{/if}
         </div>
         <div class="auth-card-body">

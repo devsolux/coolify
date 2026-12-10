@@ -184,11 +184,11 @@ impl IntoResponse for ApiError {
             ),
             Self::NotPorted => (
                 StatusCode::NOT_IMPLEMENTED,
-                json!({"message": "This endpoint is not implemented in coolify-rs yet."}),
+                json!({"message": "This endpoint is not implemented in Coolify yet."}),
             ),
             Self::ReadOnly(reason) => (
                 StatusCode::SERVICE_UNAVAILABLE,
-                json!({"message": "coolify-rs is in read-only mode.", "reason": reason}),
+                json!({"message": "Coolify is in read-only mode.", "reason": reason}),
             ),
             Self::Internal => (
                 StatusCode::INTERNAL_SERVER_ERROR,

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/server/delete.blade.php.
   import Empty from '../components/Empty.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import DangerZone from '../components/DangerZone.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import ServerLayout from '../components/ServerLayout.svelte';
@@ -40,7 +41,7 @@
       }
       facts = ctx.facts;
       confirm = ctx.list.confirm;
-      document.title = `${ctx.facts.name.slice(0, 10)} > Delete Server | coolify-rs`;
+      setTitle(`${ctx.facts.name.slice(0, 10)} > Delete Server`);
     });
   });
 
@@ -92,12 +93,12 @@
     <div class="application-settings-form w-full">
       {#if !facts.is_coolify_host}
         <div class="server-danger-section">
-          <SettingsSection title="Delete server" description="Permanently remove this server and its configuration from coolify-rs.">
+          <SettingsSection title="Delete server" description="Permanently remove this server and its configuration from Coolify.">
             <DangerZone title="This action cannot be undone">
               <p>
-                The server will be removed from coolify-rs.
+                The server will be removed from Coolify.
                 {#if facts.transferred}
-                  This server was transferred to another coolify-rs instance. Only the records on this instance are deleted, also the records of its resources. The
+                  This server was transferred to another Coolify instance. Only the records on this instance are deleted, also the records of its resources. The
                   server, its containers, and its data stay as they are.
                 {:else if plan && plan.resources_to_delete.length > 0}
                   It currently contains managed resources. Enable force deletion in the confirmation only if those resources should also be removed.
@@ -141,8 +142,8 @@
   <ConfirmModal
     title="Confirm Server Deletion?"
     actions={facts.transferred
-      ? ['This server and the records of its resources will be permanently deleted from this coolify-rs instance. Nothing on the server changes.']
-      : ['This server will be permanently deleted from coolify-rs.', ...(plan?.detached_applications ?? []).map((a) => a.action)]}
+      ? ['This server and the records of its resources will be permanently deleted from this Coolify instance. Nothing on the server changes.']
+      : ['This server will be permanently deleted from Coolify.', ...(plan?.detached_applications ?? []).map((a) => a.action)]}
     {checkboxes}
     confirmWithText={confirm.text}
     confirmWithPassword={confirm.password}

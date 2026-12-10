@@ -4,6 +4,7 @@
   // livewire/shared-variables/server/index.blade.php with
   // components/shared-variables/view-controls.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import SectionHeading from '../components/SectionHeading.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
@@ -16,7 +17,7 @@
   // svelte-ignore state_referenced_locally
   const label = kind === 'shared-projects' ? 'projects' : kind === 'shared-environments' ? 'environments' : 'servers';
   // svelte-ignore state_referenced_locally
-  document.title = `${label === 'projects' ? 'Project' : label === 'environments' ? 'Environment' : 'Server'} Variables | coolify-rs`;
+  setTitle(`${label === 'projects' ? 'Project' : label === 'environments' ? 'Environment' : 'Server'} Variables`);
   const storageKey = `shared-variables-${label}-view`;
 
   let data = $state<Owners | null>(null);

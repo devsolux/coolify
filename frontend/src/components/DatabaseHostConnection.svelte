@@ -230,7 +230,7 @@
         ></textarea>
       </section>
 
-      <p class="text-[12px] text-neutral-600 dark:text-fg-dim">coolify-rs recorded in the audit log that you viewed these details.</p>
+      <p class="text-[12px] text-neutral-600 dark:text-fg-dim">Coolify recorded in the audit log that you viewed these details.</p>
     </div>
   {/if}
   {#snippet footer()}

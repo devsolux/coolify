@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Differential check of notifications, tags, shared variables, audit events, instance
-email settings, MCP switches, feedback and integration tokens: reference vs coolify-rs.
+email settings, MCP switches, the retired feedback route and integration tokens: reference vs
+coolify-rs.
 
     COOLIFY_RS_BASE=http://127.0.0.1:18086 compat/diff/settings_diff.py
 
@@ -259,9 +260,13 @@ def mcp():
 
 
 def feedback():
-    same("feedback missing", "POST", "/api/feedback", {})
-    same("feedback short", "POST", "/api/feedback", {"content": "short"})
-    same("feedback ok", "POST", "/api/feedback", {"content": "long enough content"})
+    """`POST /api/feedback` is retired in coolify-rs (ADR 0020): it answers as the reference answers
+    a route that does not exist, whatever the body, and sends nothing anywhere."""
+    for name, body in (("missing", {}), ("short", {"content": "short"}), ("ok", {"content": "long enough content"})):
+        a = call("ref", "POST", "/api/feedback-is-retired", body, "acme_owner_root")
+        b = call("rs", "POST", "/api/feedback", body, "acme_owner_root")
+        na, nb = norm(a[1]), norm(b[1])
+        record(f"feedback retired {name}", a[0] == b[0] == 404 and na == nb, f"ref {a[0]} {na[:500]}\n  rs  {b[0]} {nb[:500]}")
 
 
 def integration():

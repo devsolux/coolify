@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream auth/login.blade.php (components/auth/shell.blade.php markup).
   import { onMount } from 'svelte';
+  import { branding } from '../lib/branding.svelte';
   import AuthAlert from '../components/AuthAlert.svelte';
   import AuthShell from '../components/AuthShell.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
@@ -99,7 +100,7 @@
 {#if throttled}
   <ErrorPage code={429} />
 {:else}
-<AuthShell title="coolify-rs" description="Sign in to manage your applications and infrastructure.">
+<AuthShell title={branding.name} description="Sign in to manage your applications and infrastructure.">
   <div class="flex flex-col gap-4">
     {#if status}<AuthAlert type="success">{status}</AuthAlert>{/if}
     {#if flashError}<AuthAlert type="error">{flashError}</AuthAlert>{/if}
@@ -182,7 +183,7 @@
 
   {#snippet footer()}
     {#if guest?.is_registration_enabled}
-      <span>New to coolify-rs?</span>
+      <span>New to {branding.name}?</span>
       <a href="/register" use:link class="auth-text-link">Register</a>
     {:else if guest?.can_register_with_oauth}
       <span>Only OAuth registration is enabled.</span>

@@ -12,14 +12,37 @@ const ALLOWED: Record<string, string[]> = {
   p: ['class'],
 };
 
-function clean(node: Node, doc: Document): Node[] {
+/** The markup of release notes (`GET /ui/changelog`, `content_html`), which the server renders from Markdown. */
+export const RELEASE_NOTES: Record<string, string[]> = {
+  ...ALLOWED,
+  h1: ['class'],
+  h2: ['class'],
+  h3: ['class'],
+  h4: ['class'],
+  ul: ['class'],
+  ol: ['class'],
+  li: ['class'],
+  code: ['class'],
+  strong: ['class'],
+  em: ['class'],
+  blockquote: ['class'],
+  hr: ['class'],
+  table: ['class'],
+  thead: ['class'],
+  tbody: ['class'],
+  tr: ['class'],
+  th: ['class'],
+  td: ['class'],
+};
+
+function clean(node: Node, doc: Document, allowed: Record<string, string[]>): Node[] {
   if (node.nodeType === Node.TEXT_NODE) return [doc.createTextNode(node.textContent ?? '')];
   if (node.nodeType !== Node.ELEMENT_NODE) return [];
   const el = node as Element;
   const tag = el.tagName.toLowerCase();
-  const children = () => Array.from(el.childNodes).flatMap((c) => clean(c, doc));
+  const children = () => Array.from(el.childNodes).flatMap((c) => clean(c, doc, allowed));
   if (tag === 'script' || tag === 'style') return [];
-  const attrs = ALLOWED[tag];
+  const attrs = allowed[tag];
   if (!attrs) return children();
   const out = doc.createElement(tag);
   for (const name of attrs) {
@@ -44,10 +67,10 @@ export function escapeHtml(text: string | null | undefined): string {
     .replace(/'/g, '&#039;');
 }
 
-export function sanitizeHtml(html: string | null | undefined): string {
+export function sanitizeHtml(html: string | null | undefined, allowed: Record<string, string[]> = ALLOWED): string {
   if (!html) return '';
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
   const box = document.createElement('div');
-  box.append(...Array.from(doc.body.childNodes).flatMap((c) => clean(c, document)));
+  box.append(...Array.from(doc.body.childNodes).flatMap((c) => clean(c, document, allowed)));
   return box.innerHTML;
 }

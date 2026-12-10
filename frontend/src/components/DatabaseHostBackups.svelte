@@ -174,13 +174,13 @@
     <div class="flex flex-col gap-3" aria-live="polite">
       {#if problem}
         <div role="alert" class="flex flex-col gap-3">
-          <Callout type="danger" title="The backups could not be refreshed">{problem} This is what coolify-rs read before.</Callout>
+          <Callout type="danger" title="The backups could not be refreshed">{problem} This is what Coolify read before.</Callout>
           <button type="button" class="button w-fit" onclick={load}>Try Again</button>
         </div>
       {/if}
       {#if !read.live}
         <Callout type="warning" title="Not live">
-          coolify-rs could not reach the server{sentence(read.error)} This is the list from {diffForHumans(read.observed_at)}.
+          Coolify could not reach the server{sentence(read.error)} This is the list from {diffForHumans(read.observed_at)}.
         </Callout>
       {/if}
       {#if !on}

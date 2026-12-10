@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/tags/show.blade.php with livewire/tags/partials/new-tag-form.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Modal from '../components/Modal.svelte';
   import Dropdown from '../components/Dropdown.svelte';
@@ -21,7 +22,7 @@
 
   let { tagName }: { tagName?: string } = $props();
 
-  document.title = 'Tags | coolify-rs';
+  setTitle('Tags');
 
   let tags = $state<TagRow[] | null>(null);
   let canCreate = $state(false);

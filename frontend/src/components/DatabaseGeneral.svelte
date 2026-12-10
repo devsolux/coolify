@@ -73,7 +73,7 @@
       column: 'redis_conf',
       label: 'Custom Redis / Valkey configuration',
       section: 'Override only the Redis / Valkey directives you need. All other defaults remain active.',
-      helper: 'coolify-rs automatically applies requirepass using the password above. If you override requirepass here, keep both values identical.',
+      helper: 'Coolify automatically applies requirepass using the password above. If you override requirepass here, keep both values identical.',
       placeholder: '# maxmemory 256mb\n    # maxmemory-policy allkeys-lru\n    # timeout 300',
     },
     keydb: {
@@ -828,7 +828,7 @@
         {@render hiddenInput('Custom Docker options', 'customDockerRunOptionsHidden')}
       {:else}
         <FormInput
-          helper="Add supported docker run options used when the container starts. Unsupported options can interfere with coolify-rs automation."
+          helper="Add supported docker run options used when the container starts. Unsupported options can interfere with Coolify automation."
           placeholder="--cap-add SYS_ADMIN --device=/dev/fuse"
           id="customDockerRunOptions"
           label="Custom Docker options"

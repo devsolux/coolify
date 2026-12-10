@@ -324,7 +324,7 @@
           <h2 id="choose-title" tabindex="-1" class="text-[15px]! font-semibold! text-black outline-none dark:text-fg"><span class="sr-only">Step {step} of {STEPS.length}{': '}</span>Choose a New Server</h2>
           <p class="mt-1 text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
             A recovery brings a lost database host back on a new server, from its backups in S3: its databases, accounts,
-            certificates and settings. The new server must be empty. coolify-rs installs its agent there and checks the
+            certificates and settings. The new server must be empty. Coolify installs its agent there and checks the
             server first; the check changes nothing else.
           </p>
         </div>
@@ -333,7 +333,7 @@
           servers={servers}
           bind:selected
           emptyTitle="No server can take over"
-          emptyDescription="Add a new, empty Ubuntu 24.04 server that coolify-rs reaches as root, with a pinned host key and nothing deployed on it."
+          emptyDescription="Add a new, empty Ubuntu 24.04 server that Coolify reaches as root, with a pinned host key and nothing deployed on it."
           unavailableTitle="Servers That Cannot Take Over"
         />
 
@@ -449,7 +449,7 @@
               />
               <p id="backup-key-help" class="text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">
                 The key you saved when the lost host was set up: the one line of its backup.key. The backups cannot be
-                read without it. It goes to the new server, and coolify-rs keeps no copy.
+                read without it. It goes to the new server, and Coolify keeps no copy.
               </p>
               {@render problemAt(KEY)}
             </div>

@@ -3,6 +3,7 @@
   // livewire/project/database/backup-edit/{general,s3,retention}.blade.php (BackupEdit) and the list
   // of livewire/project/database/backup-executions.blade.php (BackupExecutions).
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
@@ -16,7 +17,7 @@
   import { settingsUi, type BackupPayload, type Values } from '../lib/settingsApi';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Instance Backup | coolify-rs';
+  setTitle('Instance Backup');
 
   let data = $state<BackupPayload | null>(null);
   let description = $state('');
@@ -238,7 +239,7 @@
               </SettingsSection>
             </form>
 
-            <SettingsSection title="Backup before update" description="Back up the coolify-rs database before an update is installed. If the backup fails, the update is not installed.">
+            <SettingsSection title="Backup before update" description="Back up the Coolify database before an update is installed. If the backup fails, the update is not installed.">
               <div class="max-w-md">
                 <Listbox
                   id="is_backup_before_update_enabled"
@@ -331,7 +332,7 @@
             </section>
           {:else}
             <SettingsSection title="Instance backup">
-              <Empty title="Backup is not configured" description="coolify-rs needs an internal database resource to create automatic backups." iconName="database" size="sm">
+              <Empty title="Backup is not configured" description="Coolify needs an internal database resource to create automatic backups." iconName="database" size="sm">
                 {#snippet contents()}
                   <button type="button" class="button button-highlighted" onclick={() => run('configure')}>Configure backup</button>
                 {/snippet}

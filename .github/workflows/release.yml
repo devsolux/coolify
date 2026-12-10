@@ -3,9 +3,10 @@ name: release
 # Started by hand on a release tag v<version> on main, never by pushing the tag: `make release VERSION=x.y.z`
 # tags main and starts it, `make release-publish VERSION=x.y.z` starts it again (or
 # `gh workflow run release.yml --ref v<version>`). It publishes the image ghcr.io/devsolux/coolify-rs:<version>
-# for amd64 and arm64, and a GitHub release whose assets are the installer files. The installer's default address
-# is https://github.com/devsolux/coolify/releases/latest/download, so the latest release is what new installs and
-# the Upgrade button get.
+# for amd64 and arm64, and a GitHub release whose assets are the installer files with their SHA256SUMS
+# (scripts/release-assets.sh). Installations find the newest published, non-draft, non-prerelease release through
+# GitHub's API, anonymously, and then use that release's own tag: its files must match its SHA256SUMS, and its
+# versions.json must name its version, which is the image tag (ADR 0020). There is no other channel.
 #
 # Only the highest release tag on main becomes :latest and the latest GitHub release. A patch for an older series
 # leaves both where they are, and a pre-release (x.y.z-rc.1) is published as one and never becomes either. Started
@@ -227,12 +228,7 @@ jobs:
         with:
           persist-credentials: false
       - name: installer files
-        run: |
-          mkdir dist
-          cp scripts/install/install.sh scripts/install/upgrade.sh scripts/install/upgrade-postgres.sh \
-             scripts/install/docker-compose.yml scripts/install/docker-compose.prod.yml \
-             scripts/install/env.production scripts/install/versions.json dist/
-          (cd dist && sha256sum -- * > SHA256SUMS)
+        run: scripts/release-assets.sh dist
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

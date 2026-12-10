@@ -3,6 +3,7 @@
   // livewire/notifications/slack.blade.php, livewire/notifications/telegram.blade.php,
   // livewire/notifications/pushover.blade.php and livewire/notifications/webhook.blade.php.
   import FormInput from '../components/FormInput.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Listbox from '../components/Listbox.svelte';
   import UnsavedBar from '../components/UnsavedBar.svelte';
   import SettingsSection from '../components/SettingsSection.svelte';
@@ -47,7 +48,7 @@
       heading: 'Webhook',
       description: 'Send JSON event payloads to your own HTTP endpoint.',
       single: true,
-      fields: [{ column: 'webhook_url', label: 'Webhook URL', helper: 'coolify-rs sends POST requests to this HTTP or HTTPS endpoint.' }],
+      fields: [{ column: 'webhook_url', label: 'Webhook URL', helper: 'Coolify sends POST requests to this HTTP or HTTPS endpoint.' }],
     },
     telegram: {
       title: 'Telegram Notifications',
@@ -74,7 +75,7 @@
   let { channel }: { channel: string } = $props();
   const config = $derived(configs[channel]);
   $effect(() => {
-    document.title = `${config.title} | coolify-rs`;
+    setTitle(`${config.title}`);
   });
 
   let data = $state<ChannelData | null>(null);

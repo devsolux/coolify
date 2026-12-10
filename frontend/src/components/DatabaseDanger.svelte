@@ -42,7 +42,7 @@
       id: 'delete_backups',
       label: 'Permanently delete all database and storage backups of this resource, on the server and on S3.',
       checked: false,
-      defaultWarning: 'The database and storage backups of this resource stay on the server and on S3. coolify-rs no longer manages them, so you must delete them yourself.',
+      defaultWarning: 'The database and storage backups of this resource stay on the server and on S3. Coolify no longer manages them, so you must delete them yourself.',
     },
   ];
 
@@ -82,7 +82,7 @@
 <div>
   {#if !functional}
     <Callout type="warning" title="Server is not reachable" class="mb-4">
-      coolify-rs cannot stop or remove Docker resources on this server. Deleting removes this {resourceLabel} from coolify-rs only. Its containers, volumes, networks, and
+      Coolify cannot stop or remove Docker resources on this server. Deleting removes this {resourceLabel} from Coolify only. Its containers, volumes, networks, and
       configuration files remain on the server and can start again when the server is back.
     </Callout>
   {/if}
@@ -114,7 +114,7 @@
       <ul class="space-y-1 text-xs">
         <li>• Active deployments will be stopped.</li>
         <li>• Selected volumes and stored data may be permanently removed.</li>
-        <li>• This {resourceLabel} cannot be restored from coolify-rs after deletion.</li>
+        <li>• This {resourceLabel} cannot be restored from Coolify after deletion.</li>
       </ul>
       {#snippet action()}
         {#if canDelete}

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream auth/register.blade.php (Fortify::registerView, CreateNewUser).
   import { onMount } from 'svelte';
+  import { branding } from '../lib/branding.svelte';
   import AuthAlert from '../components/AuthAlert.svelte';
   import AuthShell from '../components/AuthShell.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
@@ -60,13 +61,13 @@
 {#if throttled}
   <ErrorPage code={429} />
 {:else if guest}
-  <AuthShell title="coolify-rs" description={guest.is_first_user ? 'Create the root account for this instance.' : 'Create your account to get started.'} footer={guest.is_first_user ? undefined : footer}>
+  <AuthShell title={branding.name} description={guest.is_first_user ? 'Create the root account for this instance.' : 'Create your account to get started.'} footer={guest.is_first_user ? undefined : footer}>
     <div class="flex flex-col gap-4">
       {#if guest.is_root_user_predefined}
         <AuthAlert type="warning">
           <p class="font-medium">Root user not created</p>
           <p class="mt-0.5 text-black/70 dark:text-white/70">
-            coolify-rs creates the root account from the ROOT_USER_* values in /data/coolify/source/.env, but it rejected them. Read the reason in the logs, then run the installer again with corrected values:
+            Coolify creates the root account from the ROOT_USER_* values in /data/coolify/source/.env, but it rejected them. Read the reason in the logs, then run the installer again with corrected values:
           </p>
           <code class="mt-2 block font-mono text-xs">docker logs coolify</code>
         </AuthAlert>
@@ -74,7 +75,7 @@
         <AuthAlert type="warning">
           <p class="font-medium">Setup window closed</p>
           <p class="mt-0.5 text-black/70 dark:text-white/70">
-            You can create the root account only in the first {guest.root_setup_minutes} minutes after coolify-rs starts. To open the window again, run this command on the server, then reload this page:
+            You can create the root account only in the first {guest.root_setup_minutes} minutes after Coolify starts. To open the window again, run this command on the server, then reload this page:
           </p>
           <code class="mt-2 block font-mono text-xs">docker restart coolify</code>
         </AuthAlert>
@@ -82,7 +83,7 @@
         <AuthAlert type="warning">
           <p class="font-medium">Full instance access</p>
           <p class="mt-0.5 text-black/70 dark:text-white/70">
-            This first account becomes the root user. Create it within {guest.root_setup_minutes} minutes after coolify-rs starts.
+            This first account becomes the root user. Create it within {guest.root_setup_minutes} minutes after Coolify starts.
           </p>
         </AuthAlert>
       {/if}

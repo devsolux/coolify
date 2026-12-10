@@ -3,6 +3,7 @@
   // picker livewire/project/new/select.blade.php (Project\New\Select). A resource type coolify-rs
   // cannot create yet is listed as upstream lists it and says so when it is chosen.
   import NewDockerImage from '../components/NewDockerImage.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import NewPublicRepository from '../components/NewPublicRepository.svelte';
   import NewPrivateRepository from '../components/NewPrivateRepository.svelte';
   import NewDeployKeyRepository from '../components/NewDeployKeyRepository.svelte';
@@ -42,7 +43,7 @@
     {
       id: 'public',
       name: 'Public Git Repository',
-      description: 'Deploy any public Git repository. coolify-rs builds it from source, no credentials required.',
+      description: 'Deploy any public Git repository. Coolify builds it from source, no credentials required.',
       documentation: 'https://coolify.io/docs/applications/ci-cd',
       logo: logo('public-repo'),
     },
@@ -283,7 +284,7 @@
         project = d;
         setProjectCrumbs(d, env);
         const name = d.project.name;
-        document.title = `${name.length > 10 ? name.slice(0, 10) + '...' : name} > New | coolify-rs`;
+        setTitle(`${name.length > 10 ? name.slice(0, 10) + '...' : name} > New`);
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 404) missing = true;
@@ -356,7 +357,7 @@
   async function setType(type: string) {
     if (selecting) return;
     if (!type.startsWith('one-click-service-') && !portedDatabases.includes(type) && !portedApplications.includes(type)) {
-      notify.info('Not available in coolify-rs yet', 'This resource type cannot be created in coolify-rs yet. Use Coolify for this resource for now.');
+      notify.info('Not available in Coolify yet', 'This resource type cannot be created here yet. Use upstream Coolify for this resource for now.');
       return;
     }
     selectedType = type;
@@ -913,7 +914,7 @@
                           {/if}
                         </div>
                         <p class="text-[12px] leading-5 text-neutral-600 dark:text-fg-dim {viewClasses.description}">
-                          {service.slogan || service.description || 'Deploy this service with a ready-to-use coolify-rs template.'}
+                          {service.slogan || service.description || 'Deploy this service with a ready-to-use Coolify template.'}
                         </p>
                         <div class="flex items-center gap-1.5 {viewClasses.footer}">
                           <a

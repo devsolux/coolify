@@ -162,7 +162,7 @@
   <section class="application-settings-workspace w-full max-w-none">
     <header class="settings-mobile-header xl:hidden">
       <h1 class="settings-mobile-title">Instance Settings</h1>
-      <p class="settings-mobile-description">Configure global settings for this coolify-rs instance.</p>
+      <p class="settings-mobile-description">Configure global settings for this Coolify instance.</p>
     </header>
     <div class="min-w-0">
       <form
@@ -202,7 +202,7 @@
                   {@render bound(p, 'base_url', {
                     label: 'Issuer URL',
                     required: true,
-                    helper: 'OpenID Provider issuer URL, for example https://example.okta.com. coolify-rs uses it to discover the authorization, token, userinfo, and JWKS endpoints. For Microsoft Entra ID, use https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0 and add the optional ID token claims email and xms_edov to the app registration.',
+                    helper: 'OpenID Provider issuer URL, for example https://example.okta.com. Coolify uses it to discover the authorization, token, userinfo, and JWKS endpoints. For Microsoft Entra ID, use https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0 and add the optional ID token claims email and xms_edov to the app registration.',
                   })}
                 {/if}
                 {@render bound(p, 'client_id', { label: 'Client ID', required: true })}

@@ -4,10 +4,10 @@
   // DigitalOcean and Hostinger cards open `Server\New\By*` in a modal. Without `selectedTokenUuid` those stop at
   // step 1, whose Continue goes to `server.create.token`, so upstream's `from_onboarding` branch never runs.
   import type { Snippet } from 'svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import CheckpointItem from '../components/CheckpointItem.svelte';
   import FormInput from '../components/FormInput.svelte';
   import FormTextarea from '../components/FormTextarea.svelte';
-  import HelpForm from '../components/HelpForm.svelte';
   import Listbox from '../components/Listbox.svelte';
   import Modal from '../components/Modal.svelte';
   import ProcessDialog from '../components/ProcessDialog.svelte';
@@ -23,7 +23,7 @@
   import { session } from '../lib/session.svelte';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Onboarding | coolify-rs';
+  setTitle('Onboarding');
 
   type Option = { value: number; label: string };
   type Server = { id: number; uuid: string; name: string; ip: string; port: number; user: string };
@@ -58,7 +58,6 @@
   let serverReachable = $state(true);
   let minDockerVersion = $state('24');
   let errors = $state<Record<string, string[]>>({});
-  let helpOpen = $state(false);
   let advancedOpen = $state(false);
   let validating = $state(false);
   let progress = $state<ValidationProgress | null>(null);
@@ -280,13 +279,6 @@
   </div>
 {/snippet}
 
-{#snippet help()}
-  <button type="button" class={pillButton} onclick={() => (helpOpen = true)}>
-    <Reicon name="feedback" class="size-3.5 shrink-0" />
-    Contact support
-  </button>
-{/snippet}
-
 {#snippet high(text: string)}<span class="text-helper">{text}</span>{/snippet}
 
 <main class="min-h-screen flex items-center justify-center p-4">
@@ -296,7 +288,7 @@
         {#if currentState === 'welcome'}
           <div class="w-full max-w-3xl">
             <div class="mb-6 text-center">
-              <h1 class="text-2xl! font-semibold!">Welcome to coolify-rs</h1>
+              <h1 class="text-2xl! font-semibold!">Welcome to Coolify</h1>
               <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">Connect your first server and start deploying in minutes.</p>
             </div>
             <SettingsSection title="What you will set up" flush>
@@ -321,7 +313,6 @@
                   <Reicon name="arrow-right" class="size-3.5 shrink-0" />
                   Skip setup
                 </button>
-                {@render help()}
               </div>
             </div>
           </div>
@@ -334,7 +325,7 @@
                 <p class="mb-3 text-sm text-neutral-500 dark:text-neutral-400">Use this machine or connect a server you already manage.</p>
                 <div class="grid w-full grid-cols-1 gap-4 lg:grid-cols-2">
                   <button class={card} onclick={() => setServerType('localhost')}>
-                    <span role="button" tabindex="-1" aria-label="About this machine" title="The machine running coolify-rs. Not recommended for production workloads due to resource contention." class={info}>i</span>
+                    <span role="button" tabindex="-1" aria-label="About this machine" title="The machine running Coolify. Not recommended for production workloads due to resource contention." class={info}>i</span>
                     <div class="flex flex-col gap-4 text-left">
                       <svg class="size-10" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                         <path
@@ -345,7 +336,7 @@
                       </svg>
                       <div>
                         <h3 class="mb-1 text-[14px] font-semibold">This machine</h3>
-                        <p class="text-sm dark:text-neutral-400">Deploy on the server running coolify-rs. Best for testing and single-server setups.</p>
+                        <p class="text-sm dark:text-neutral-400">Deploy on the server running Coolify. Best for testing and single-server setups.</p>
                       </div>
                     </div>
                   </button>
@@ -439,7 +430,7 @@
                   <p class="mb-2">If the connection details are correct, please ensure:</p>
                   <ul class="list-disc list-inside">
                     <li>The correct public key is in your <code class="bg-red-200 dark:bg-red-900 px-1 rounded-sm">~/.ssh/authorized_keys</code> file for the specified user</li>
-                    <li>Or skip the boarding process and manually add a new private key to coolify-rs and the server</li>
+                    <li>Or skip the boarding process and manually add a new private key to Coolify and the server</li>
                   </ul>
                 </div>
                 <p class="mb-4">
@@ -494,7 +485,7 @@
                 <span class={keyIcon}><Reicon name="plus" class="size-4" /></span>
                 <span class="min-w-0">
                   <span class="block text-[13px] font-semibold">Generate new key</span>
-                  <span class="mt-0.5 block text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">Create an ED25519 key pair in coolify-rs.</span>
+                  <span class="mt-0.5 block text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">Create an ED25519 key pair in Coolify.</span>
                 </span>
               </button>
             </div>
@@ -502,7 +493,7 @@
           {#snippet keyDetails()}
             <p>{@render high('SSH Key Authentication:')} Uses public-key cryptography for secure, password-less server access.</p>
             <p>{@render high('Public Key Deployment:')} Add the public key to your server's <code class={code}>~/.ssh/authorized_keys</code> file.</p>
-            <p>{@render high('Key Generation:')} coolify-rs generates ED25519 keys by default for optimal security and performance.</p>
+            <p>{@render high('Key Generation:')} Coolify generates ED25519 keys by default for optimal security and performance.</p>
           {/snippet}
           {@render step('SSH Authentication', 'Configure SSH key-based authentication for secure server access.', keyActions, keyDetails)}
         {:else if currentState === 'create-private-key'}
@@ -545,7 +536,7 @@
             </form>
           {/snippet}
           {#snippet createKeyDetails()}
-            <p>{@render high('Key Storage:')} Private keys are encrypted at rest in coolify-rs's database.</p>
+            <p>{@render high('Key Storage:')} Private keys are encrypted at rest in Coolify's database.</p>
             <p>{@render high('Public Key Distribution:')} Deploy the public key to <code class={code}>~/.ssh/authorized_keys</code> on your target server for the specified user.</p>
             <p>{@render high('Key Format:')} Supports ED25519, ECDSA, and RSA (2048 bits or more) key types in OpenSSH format.</p>
           {/snippet}
@@ -604,14 +595,14 @@
             </div>
           {/snippet}
           {#snippet validateDetails()}
-            <p>{@render high('Automated Setup:')} coolify-rs installs Docker Engine, Docker Compose, and configures system requirements automatically.</p>
+            <p>{@render high('Automated Setup:')} Coolify installs Docker Engine, Docker Compose, and configures system requirements automatically.</p>
             <p>
               {@render high('Version Requirements:')} Minimum Docker Engine {minDockerVersion}.x required.
               <a target="_blank" class="underline hover:text-coollabs" href="https://docs.docker.com/engine/install/#server">Manual installation guide</a>
             </p>
             <p>{@render high('System Configuration:')} Sets up Docker networks, proxy configuration, and resource monitoring.</p>
           {/snippet}
-          {@render step('Server Validation', `coolify-rs will automatically install Docker ${minDockerVersion}+ if not present.`, validateActions, validateDetails)}
+          {@render step('Server Validation', `Coolify will automatically install Docker ${minDockerVersion}+ if not present.`, validateActions, validateDetails)}
         {:else if currentState === 'create-project'}
           {@render progressBar(3)}
           {#snippet projectActions()}
@@ -669,7 +660,6 @@
                   <Reicon name="arrow-right" class="size-3.5 shrink-0" />
                   Go to dashboard
                 </button>
-                {@render help()}
               </div>
             </div>
           </div>
@@ -687,7 +677,6 @@
               <Reicon name="restart" class="size-3.5 shrink-0" />
               Restart
             </button>
-            {@render help()}
           </div>
         </div>
       {/if}
@@ -699,10 +688,6 @@
   <ProcessDialog title="Server validation" closeWithX size="xl" onclose={() => (validating = false)}>
     <ValidateServer {progress} canRetry onretry={startValidation} onclose={() => (validating = false)} />
   </ProcessDialog>
-{/if}
-
-{#if helpOpen}
-  <HelpForm title="Need Help?" onclose={() => (helpOpen = false)} />
 {/if}
 
 {#if provision}

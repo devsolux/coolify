@@ -51,16 +51,20 @@ try {
       await h.page.goto(h.base + '/');
       await h.page.waitForTimeout(2500);
       await h.shot('l-popups', false);
+      // Only the notification reminder: coolify-rs has no sponsorship popup (ADR 0020).
       r.popupText = await h.page.evaluate(() =>
-        [...document.querySelectorAll('h2')].map((e) => e.innerText).filter((t) => /notifications enabled|Love Coolify/.test(t)),
+        [...document.querySelectorAll('h2')].map((e) => e.innerText).filter((t) => /notifications enabled/.test(t)),
       );
       await h.page.getByRole('button', { name: /accept and close/i }).first().click({ timeout: 2000 }).catch(() => {});
       await h.page.waitForTimeout(400);
       await h.shot('l-popups2', false);
       r.afterAccept = await h.page.evaluate(() => localStorage.getItem('popupNotification') !== null);
+      // The reference's sponsorship popup is dismissed so that it covers nothing; coolify-rs has none.
       await h.page.getByRole('button', { name: /maybe next time/i }).first().click({ timeout: 2000 }).catch(() => {});
       await h.page.waitForTimeout(400);
-      r.afterMaybe = await h.page.evaluate(() => localStorage.getItem('popupSponsorship') !== null);
+      if (h.label === 'rs' && (await h.page.evaluate(() => /Love Coolify|Sponsor us/.test(document.body.innerText)))) {
+        throw new Error('coolify-rs shows the sponsorship popup');
+      }
 
       // The dashboard with deployments, and the indicator.
       await h.go('/');

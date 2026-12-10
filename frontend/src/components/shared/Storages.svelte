@@ -449,7 +449,7 @@
       {:else}
         <form class="flex w-full flex-col gap-4" onsubmit={(e) => submitNew(e, 'volume', { name, mount_path: mountPath }, 'volumes')}>
           <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">
-            Mount a Docker volume inside the container. coolify-rs adds the prefix <code class="break-all">{data?.uuid ?? uuid}-</code> to the name, so that the volume name is unique on the server.
+            Mount a Docker volume inside the container. Coolify adds the prefix <code class="break-all">{data?.uuid ?? uuid}-</code> to the name, so that the volume name is unique on the server.
           </p>
           <div class="flex flex-col gap-4">
             <FormInput placeholder="pv-name" id="name" label="Name" required helper="Volume name." bind:value={name} error={error?.field('name')} />
@@ -469,7 +469,7 @@
             <code class="break-all">{previewPath}</code>
           </div>
           <FormInput placeholder="/etc/nginx/nginx.conf" id="file_storage_path" label="Destination Path" required helper="File location inside the container" bind:value={filePath} error={error?.field('file_storage_path')} />
-          <FormInput placeholder="/srv/config/app.conf" id="file_storage_source" label="Source Path" helper="Optional. File location on the host: an absolute path anywhere on the host, or a path relative to the resource directory. Empty: coolify-rs keeps the file in the resource directory. coolify-rs never deletes a file outside the resource directory." bind:value={fileSource} />
+          <FormInput placeholder="/srv/config/app.conf" id="file_storage_source" label="Source Path" helper="Optional. File location on the host: an absolute path anywhere on the host, or a path relative to the resource directory. Empty: Coolify keeps the file in the resource directory. Coolify never deletes a file outside the resource directory." bind:value={fileSource} />
           <FormTextarea label="Content" id="file_storage_content" bind:value={fileContent} />
           <div class="flex justify-end pt-2"><button type="submit" class="button">Add file</button></div>
         </div>
@@ -478,7 +478,7 @@
   {:else if modal === 'host-file'}
     <Modal narrow title="Add host file mount" onclose={() => (modal = null)}>
       <form class="flex w-full flex-col gap-4" onsubmit={(e) => submitNew(e, 'host-file', { host_file_storage_source: hostSource, host_file_storage_destination: hostDestination }, 'files')}>
-        <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">Bind an existing host file into the container. coolify-rs will not modify or delete the source file.</p>
+        <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">Bind an existing host file into the container. Coolify will not modify or delete the source file.</p>
         <div class="flex flex-col gap-4">
           <FormInput placeholder="/etc/nginx/nginx.conf" id="host_file_storage_source" label="Host File Path" required helper="Existing file on the host system." bind:value={hostSource} error={error?.field('host_file_storage_source')} />
           <FormInput placeholder="/etc/nginx/nginx.conf" id="host_file_storage_destination" label="Destination Path" required helper="File location inside the container." bind:value={hostDestination} error={error?.field('host_file_storage_destination')} />
@@ -491,7 +491,7 @@
       <form class="flex w-full flex-col gap-4" onsubmit={(e) => submitNew(e, 'directory', { file_storage_directory_source: dirSource, file_storage_directory_destination: dirDestination }, 'directories')}>
         <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">Bind a directory from the host system into the container.</p>
         <div class="flex flex-col gap-4">
-          <FormInput placeholder="{hostPath}/etc/nginx" id="file_storage_directory_source" label="Source Directory" required helper="Directory on the host: an absolute path anywhere on the host, or a path relative to the resource directory. coolify-rs creates it when it is missing, and never deletes a directory outside the resource directory." bind:value={dirSource} error={error?.field('file_storage_directory_source')} />
+          <FormInput placeholder="{hostPath}/etc/nginx" id="file_storage_directory_source" label="Source Directory" required helper="Directory on the host: an absolute path anywhere on the host, or a path relative to the resource directory. Coolify creates it when it is missing, and never deletes a directory outside the resource directory." bind:value={dirSource} error={error?.field('file_storage_directory_source')} />
           <FormInput placeholder="/etc/nginx" id="file_storage_directory_destination" label="Destination Directory" required helper="Directory inside the container." bind:value={dirDestination} error={error?.field('file_storage_directory_destination')} />
           <div class="flex justify-end pt-2"><button type="submit" class="button">Add directory</button></div>
         </div>
@@ -525,7 +525,7 @@
         <ul class="mt-2 ml-4 list-disc">
           <li>Changing the name does not rename or move the Docker volume.</li>
           <li>After the next restart or deployment, the resource uses the Docker volume <strong>{rename.to}</strong>. If that volume does not exist, Docker creates it empty.</li>
-          <li>Your data stays in <strong>{rename.from}</strong>. coolify-rs does not copy it, and does not delete it when you delete this resource.</li>
+          <li>Your data stays in <strong>{rename.from}</strong>. Coolify does not copy it, and does not delete it when you delete this resource.</li>
           <li>To keep your data, stop the resource and copy the data into the new volume before you start it again.</li>
         </ul>
       </Callout>

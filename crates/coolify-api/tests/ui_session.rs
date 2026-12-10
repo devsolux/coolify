@@ -795,7 +795,8 @@ async fn serves_the_web_ui_with_security_headers() {
     // Client-side routes fall back to index.html.
     let page = h.request("GET", "/projects/abc", &[], None).await;
     assert_eq!(page.status, 200);
-    assert!(page.body.contains("<title>ui</title>"));
+    // The shell, with the instance's display name as its title (ADR 0020).
+    assert_eq!(page.body, "<!doctype html><title>Coolify</title>");
     let csp = page.csp.unwrap_or_default();
     assert!(
         csp.contains("default-src 'self'") && csp.contains("frame-ancestors 'none'"),
@@ -811,6 +812,218 @@ async fn serves_the_web_ui_with_security_headers() {
     assert_eq!(h.request("GET", "/ui/nope", &[], None).await.status, 404);
     // Writes to UI paths are refused.
     assert_eq!(h.request("POST", "/projects", &[], None).await.status, 405);
+    h.finish().await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+const SHELL: &str = r#"<!doctype html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="application-name" content="Coolify" />
+<meta name="apple-mobile-web-app-title" content="Coolify" />
+<meta property="og:site_name" content="Coolify" />
+<meta property="og:title" content="Coolify" />
+<meta name="twitter:title" content="Coolify" />
+<title>Coolify</title>
+</head><body><div id="app"></div></body></html>"#;
+
+/// What the shell must say for `name`: the title and the five site-name tags, nothing else changed.
+fn shell_with(name: &str) -> String {
+    SHELL
+        .replace("<title>Coolify</title>", &format!("<title>{name}</title>"))
+        .replace(r#"content="Coolify""#, &format!(r#"content="{name}""#))
+}
+
+fn header<'a>(h: &'a axum::http::HeaderMap, name: &str) -> &'a str {
+    h.get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
+}
+
+/// `instance_settings.instance_name` is the name the HTML shell shows (ADR 0020), saved through the
+/// admin's General settings, escaped, and never hidden by a cached copy of an older name.
+#[tokio::test]
+async fn the_shell_shows_the_instance_display_name() {
+    let dir = std::env::temp_dir().join(format!("coolify-rs-shell-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("index.html"), SHELL).unwrap();
+    std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
+    std::fs::write(dir.join("logo.svg"), "<svg/>").unwrap();
+    let h = Harness::with_ui(dir.clone()).await;
+
+    // No name stored: the default, for guests too.
+    let (status, head, body) = h.raw("GET", "/", &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(body, shell_with("Coolify"));
+    assert!(header(&head, "content-type").starts_with("text/html"));
+    assert_eq!(header(&head, "cache-control"), "no-cache, no-transform");
+    assert_eq!(header(&head, "x-content-type-options"), "nosniff");
+    assert_eq!(header(&head, "x-frame-options"), "DENY");
+    assert_eq!(header(&head, "referrer-policy"), "same-origin");
+    assert!(header(&head, "content-security-policy").contains("frame-ancestors 'none'"));
+    assert_eq!(header(&head, "content-length"), body.len().to_string());
+    // The file's date says nothing about the name, so only the ETag validates the shell.
+    assert!(head.get("last-modified").is_none());
+    let first = header(&head, "etag").to_owned();
+    assert!(first.starts_with('"') && first.len() > 2, "{first}");
+    for path in ["/projects/abc", "/index.html", "/login"] {
+        let (status, _, body) = h.raw("GET", path, &[]).await;
+        assert_eq!(
+            (status.as_u16(), body.as_str()),
+            (200, shell_with("Coolify").as_str()),
+            "{path}"
+        );
+    }
+
+    // HEAD: the same headers, no body.
+    let (status, head_only, body) = h.raw("HEAD", "/", &[]).await;
+    assert_eq!(status, 200);
+    assert!(body.is_empty());
+    assert_eq!(header(&head_only, "etag"), first);
+    assert_eq!(
+        header(&head_only, "content-length"),
+        shell_with("Coolify").len().to_string()
+    );
+
+    // Revalidation with the current ETag, also as a weak validator in a list.
+    let (status, head, body) = h.raw("GET", "/", &[("if-none-match", &first)]).await;
+    assert_eq!((status.as_u16(), body.as_str()), (304, ""));
+    assert_eq!(header(&head, "etag"), first);
+    assert_eq!(header(&head, "x-frame-options"), "DENY");
+    let weak = format!("\"other\", W/{first}");
+    assert_eq!(h.raw("GET", "/x", &[("if-none-match", &weak)]).await.0, 304);
+    // A date is not enough: the shell is answered whole.
+    let (status, _, body) = h
+        .raw(
+            "GET",
+            "/",
+            &[("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT")],
+        )
+        .await;
+    assert_eq!(
+        (status.as_u16(), body.as_str()),
+        (200, shell_with("Coolify").as_str())
+    );
+
+    // Static files are served as they are, with their own validators and caching.
+    let (status, head, body) = h.raw("GET", "/logo.svg", &[]).await;
+    assert_eq!((status.as_u16(), body.as_str()), (200, "<svg/>"));
+    assert_eq!(header(&head, "cache-control"), "no-cache");
+    let modified = header(&head, "last-modified").to_owned();
+    assert!(!modified.is_empty());
+    assert_eq!(
+        h.raw("GET", "/logo.svg", &[("if-modified-since", &modified)])
+            .await
+            .0,
+        304
+    );
+    let (_, head, body) = h.raw("GET", "/assets/app.js", &[]).await;
+    assert_eq!(body, "console.log(1)");
+    assert_eq!(
+        header(&head, "cache-control"),
+        "public, max-age=31536000, immutable"
+    );
+
+    // An instance admin renames the instance through General settings.
+    let (cookie, csrf) = h.ui_login("root@example.test").await;
+    let session = [("cookie", cookie.as_str()), ("x-csrf-token", csrf.as_str())];
+    let rename = |name: &str| json!({"action": "submit", "values": {"instance_name": name, "instance_timezone": "UTC"}});
+    let name = r#"  Prod «Zürich» 🚀 "</title><script>alert('x')</script>" & co  "#;
+    let r = h
+        .request("POST", "/ui/settings/general", &session, Some(rename(name)))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let shown = name.trim();
+    assert_eq!(r.json()["settings"]["instance_name"], name);
+    assert_eq!(r.json()["settings"]["display_name"], shown);
+    let escaped = "Prod «Zürich» 🚀 &quot;&lt;/title&gt;&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&quot; &amp; co";
+    // The next request shows it, even to a browser that holds the old copy.
+    let (status, head, body) = h.raw("GET", "/", &[("if-none-match", &first)]).await;
+    assert_eq!(status, 200);
+    assert_eq!(body, shell_with(escaped));
+    assert!(!body.contains("<script>"));
+    let renamed = header(&head, "etag").to_owned();
+    assert_ne!(renamed, first);
+    assert_eq!(
+        h.raw("GET", "/", &[("if-none-match", &renamed)]).await.0,
+        304
+    );
+    // The open UI takes the name from its session as well, as text: the UI never renders it as HTML.
+    let r = h.request("GET", "/ui/session", &session, None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["display_name"], shown);
+    let (bob, bob_csrf) = h.ui_login("bob@example.test").await;
+    let r = h
+        .request(
+            "GET",
+            "/ui/session",
+            &[
+                ("cookie", bob.as_str()),
+                ("x-csrf-token", bob_csrf.as_str()),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(
+        r.json()["display_name"],
+        shown,
+        "every member sees the instance's name"
+    );
+
+    // `/admin` keeps its answers: a guest is sent to log in; a session gets the page's status
+    // (403 on a self-hosted instance) with the named shell, never a 304 that would hide it.
+    let (status, head, _) = h.raw("GET", "/admin", &[]).await;
+    assert_eq!(
+        (status.as_u16(), header(&head, "location")),
+        (302, "/login")
+    );
+    let (status, _, body) = h
+        .raw(
+            "GET",
+            "/admin",
+            &[("cookie", cookie.as_str()), ("if-none-match", &renamed)],
+        )
+        .await;
+    assert_eq!(status, 403);
+    assert_eq!(body, shell_with(escaped));
+    let (status, head, body) = h
+        .raw("HEAD", "/admin", &[("cookie", cookie.as_str())])
+        .await;
+    assert_eq!((status.as_u16(), body.as_str()), (403, ""));
+    assert_eq!(
+        header(&head, "content-length"),
+        shell_with(escaped).len().to_string()
+    );
+
+    // The longest name the form takes is shown whole.
+    let long = "ü".repeat(255);
+    let r = h
+        .request(
+            "POST",
+            "/ui/settings/general",
+            &session,
+            Some(rename(&long)),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(h.raw("GET", "/", &[]).await.2, shell_with(&long));
+
+    // Blank or cleared: the default again.
+    for blank in ["   ", ""] {
+        let r = h
+            .request(
+                "POST",
+                "/ui/settings/general",
+                &session,
+                Some(rename(blank)),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(r.json()["settings"]["display_name"], "Coolify");
+        let session_name =
+            h.request("GET", "/ui/session", &session, None).await.json()["display_name"].clone();
+        assert_eq!(session_name, "Coolify");
+        let (_, head, body) = h.raw("GET", "/", &[]).await;
+        assert_eq!(body, shell_with("Coolify"));
+        assert_eq!(header(&head, "etag"), first);
+    }
     h.finish().await;
     let _ = std::fs::remove_dir_all(dir);
 }

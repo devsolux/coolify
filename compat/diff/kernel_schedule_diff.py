@@ -21,6 +21,7 @@ NOT_SCHEDULED = {
     "php artisan horizon:snapshot": "no Horizon",
     "php artisan uploads:clear": "no chunk directory",
     "php artisan scheduled:dispatch": "Scheduler::tick",
+    "App\\Jobs\\PullChangelog": "What's New shows the changelog the build ships (ADR 0020)",
 }
 # Reference name -> name in the table.
 NAMES = {

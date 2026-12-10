@@ -463,6 +463,30 @@ impl Harness {
         }
     }
 
+    /// A request with arbitrary headers, answered with every response header.
+    #[allow(dead_code)]
+    pub async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, axum::http::HeaderMap, String) {
+        let mut b = Request::builder().method(method).uri(path);
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(b.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
     /// Logs in through `/ui/session`; returns (cookie header, csrf token).
     pub async fn ui_login(&self, email: &str) -> (String, String) {
         let r = self

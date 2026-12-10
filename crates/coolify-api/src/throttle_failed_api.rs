@@ -307,7 +307,7 @@ mod tests {
     fn only_api_requests_are_counted() {
         assert!(is_throttled_path("/api/v1/applications"));
         assert!(is_throttled_path("/api/v1/does-not-exist"));
-        assert!(is_throttled_path("/api/feedback"));
+        assert!(is_throttled_path("/api/v1/teams/current"));
         assert!(!is_throttled_path("/api/health"));
         assert!(!is_throttled_path("/api/v1/health"));
         assert!(!is_throttled_path("/api"));

@@ -8,7 +8,7 @@
 <section class="application-settings-workspace w-full max-w-none">
   <header class="settings-mobile-header xl:hidden">
     <h1 class="settings-mobile-title">Instance Settings</h1>
-    <p class="settings-mobile-description">Configure global settings for this coolify-rs instance.</p>
+    <p class="settings-mobile-description">Configure global settings for this Coolify instance.</p>
   </header>
   <div class="min-w-0">
     {@render children()}

@@ -6,7 +6,7 @@ before a release, on the build machine and on a fresh server.
 
 | | |
 | --- | --- |
-| Repository | `github.com/devsolux/coolify`; its GitHub releases hold the installer files (`COOLIFY_RS_CDN`) |
+| Repository | `github.com/devsolux/coolify`; its GitHub releases hold the installer files and their `SHA256SUMS` (`COOLIFY_RS_CDN`, ADR 0020) |
 | Image | `ghcr.io/devsolux/coolify-rs:<version>` and `:latest`, `linux/amd64` and `linux/arm64` ([`Dockerfile`](../../Dockerfile)) |
 | Compose files | [`scripts/install/docker-compose.yml`](../../scripts/install/docker-compose.yml) and [`docker-compose.prod.yml`](../../scripts/install/docker-compose.prod.yml) |
 | Server | Ubuntu LTS, 2 vCPU, 2 GB RAM, 30 GB disk at least; a throwaway VM for the checks |

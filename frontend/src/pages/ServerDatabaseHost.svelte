@@ -88,7 +88,7 @@
       case 'updating':
         return 'The agent is being updated; the databases keep running.';
       case 'removing':
-        return 'coolify-rs is removing this database host; the databases keep running.';
+        return 'Coolify is removing this database host; the databases keep running.';
       case 'agent_mismatch':
         return 'The agent on this server is outdated. Update it on the Overview.';
       default:
@@ -332,7 +332,7 @@
       {/if}
 
       {#if activity && list}
-        <SettingsSection title="Activity" description="What coolify-rs did on this server in the last 14 days, newest first.">
+        <SettingsSection title="Activity" description="What Coolify did on this server in the last 14 days, newest first.">
           {#if list.actions.length > 0 || list.jobs.length > 0 || filtered}
             <div class="mb-3 flex flex-wrap items-end gap-3" role="group" aria-label="Filter tasks">
               <!-- An option chosen (even the one already chosen) or Escape closes the list: focus goes back to its
@@ -393,9 +393,9 @@
                         {/if}
                       </span>
                       <span><span class="sr-only">State:</span> <DatabaseHostState job={j.state} /></span>
-                      <span class="min-w-0 truncate pr-3 text-neutral-600 dark:text-fg-dim" title={j.by ?? 'coolify-rs'}>
+                      <span class="min-w-0 truncate pr-3 text-neutral-600 dark:text-fg-dim" title={j.by ?? 'Coolify'}>
                         <span class="sr-only">Started by</span>
-                        {j.by ?? 'coolify-rs'}
+                        {j.by ?? 'Coolify'}
                       </span>
                       {#if j.started_at}
                         <span class="text-neutral-600 dark:text-fg-dim" title={localDateTime(j.started_at)}>
@@ -433,7 +433,7 @@
       <DatabaseHostTaskSheet
         server={uuid}
         job={updateJob}
-        done="The agent this coolify-rs ships is installed, and every component ran with it."
+        done="The agent this version of Coolify ships is installed, and every component ran with it."
         onclose={closeUpdate}
         onended={() => loadStatus()}
       />
@@ -453,7 +453,7 @@
 </ServerFrame>
 
 {#snippet hostSection(st: ServerStatus)}
-  <SettingsSection title="Database Host" description="A dedicated server that coolify-rs keeps for databases only: no proxy, no applications.">
+  <SettingsSection title="Database Host" description="A dedicated server that Coolify keeps for databases only: no proxy, no applications.">
     {#snippet actions()}
       {#if !st.host && st.eligible && st.admin}
         <a href="/database-hosts/recover?server={encodeURIComponent(uuid)}" use:link class="button">Recover Here</a>
@@ -477,7 +477,7 @@
             {:else if st.host.state === 'agent_mismatch'}
               <div class="mt-4 flex flex-col gap-3">
                 <Callout type="warning" title="The agent is outdated">
-                  The agent on this server is not the build this coolify-rs ships, so the host's pages wait for it. Update
+                  The agent on this server is not the one this version of Coolify ships, so the host's pages wait for it. Update
                   Agent installs the new build and runs every component with it; the databases keep running.
                 </Callout>
                 {#if updateProblem}
@@ -513,7 +513,7 @@
                 <p class="text-sm font-medium text-neutral-950 dark:text-fg">This server can become a database host</p>
                 <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
                   {st.admin
-                    ? 'coolify-rs installs its agent on the server and checks it first. The check changes nothing else. Recover Here instead brings a lost database host back onto this server, from its backups.'
+                    ? 'Coolify installs its agent on the server and checks it first. The check changes nothing else. Recover Here instead brings a lost database host back onto this server, from its backups.'
                     : 'Team owners and admins can make it one.'}
                 </p>
               </div>

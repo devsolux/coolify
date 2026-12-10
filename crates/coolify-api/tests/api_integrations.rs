@@ -904,18 +904,25 @@ async fn replaced_avatar_touches_updated_at() {
     h.finish().await;
 }
 
-/// `Settings\Updates`: the update channel, the custom image tag and the channel an instance
-/// keeps following after a switch to a more stable one.
+/// `Settings\Updates` (ADR 0020): the channels are Stable and Custom image. Coolify's preview
+/// and nightly are refused on save and read as Stable from an existing row, whose
+/// `previous_update_channel` is left as it is; Custom image takes an image tag and nothing else.
 #[tokio::test]
 async fn update_channel_settings() {
-    let h = Harness::new().await;
+    let h = Harness::with_extra_sql(
+        "INSERT INTO private_keys (id, uuid, name, private_key, team_id) VALUES (0, 'pk0', 'k', 'x', 0); \
+         INSERT INTO servers (id, uuid, name, ip, port, team_id, private_key_id) VALUES (0, 'srv-0', 'localhost', 'host.docker.internal', 22, 0, 0); \
+         UPDATE instance_settings SET update_channel = 'nightly', previous_update_channel = 'preview', \
+           is_auto_update_enabled = true, auto_update_frequency = '0 3 * * *', update_check_frequency = '0 * * * *' WHERE id = 0;",
+    )
+    .await;
     let (cookie, csrf) = h.ui_login("root@example.test").await;
     let headers = [("cookie", cookie.as_str()), ("x-csrf-token", csrf.as_str())];
     let values = |channel: &str, tag: Value| {
         json!({
             "update_check_frequency": "0 * * * *",
-            "auto_update_frequency": "0 0 * * *",
-            "is_auto_update_enabled": false,
+            "auto_update_frequency": "0 3 * * *",
+            "is_auto_update_enabled": true,
             "docker_registry_url": "docker.io",
             "update_channel": channel,
             "update_custom_tag": tag,
@@ -923,50 +930,119 @@ async fn update_channel_settings() {
     };
     let post = |body: Value| h.request("POST", "/ui/settings/updates", &headers, Some(body));
     let stored = || async {
-        sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
-            "SELECT update_channel, update_custom_tag, previous_update_channel FROM instance_settings WHERE id = 0",
+        sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+            "SELECT update_channel, update_custom_tag, previous_update_channel, is_auto_update_enabled FROM instance_settings WHERE id = 0",
         )
         .fetch_one(h.tdb.db.pool())
         .await
         .unwrap()
     };
 
-    let r = post(json!({"action": "submit", "values": values("weekly", json!(null))})).await;
-    assert_eq!(r.status, 200, "{}", r.body);
+    // A row Coolify left on nightly reads as Stable, with its other settings.
+    let page = h
+        .request("GET", "/ui/settings/updates", &headers, None)
+        .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    let page = page.json();
+    assert_eq!(page["settings"]["update_channel"], "stable");
+    assert_eq!(page["settings"]["is_auto_update_enabled"], true);
+    assert_eq!(page["settings"]["auto_update_frequency"], "0 3 * * *");
+    // This harness has no release source: nothing is checked or offered.
+    assert_eq!(page["upgrade"]["updates_off"], true);
+    assert_eq!(page["upgrade"]["available"], false);
+    let r = post(json!({"action": "check"})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(r.body.contains("no release source"), "{}", r.body);
     assert_eq!(
-        r.json()["errors"],
-        json!({"update_channel": ["The selected update channel is invalid."]})
+        stored().await,
+        ("nightly".into(), None, Some("preview".into()), true)
     );
+
+    for channel in ["weekly", "nightly", "preview"] {
+        let r = post(json!({"action": "submit", "values": values(channel, json!(null))})).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(
+            r.json()["errors"],
+            json!({"update_channel": ["The selected update channel is invalid."]}),
+            "{channel}"
+        );
+    }
     let r = post(json!({"action": "instant", "values": values("custom", json!(null))})).await;
     assert_eq!(
         r.json()["errors"],
         json!({"update_custom_tag": ["The update custom tag field is required when update channel is custom."]})
     );
-    let r = post(json!({"action": "instant", "values": values("custom", json!("-bad"))})).await;
+    // A tag of the configured image only: no image, registry or address.
+    for tag in [
+        "-bad",
+        "ghcr.io/evil/image:1",
+        "evil/image",
+        "https://example.com/upgrade.sh",
+        "1.0; rm -rf /",
+    ] {
+        let r = post(json!({"action": "instant", "values": values("custom", json!(tag))})).await;
+        assert_eq!(
+            r.json()["errors"],
+            json!({"update_custom_tag": ["The update custom tag field format is invalid."]}),
+            "{tag}"
+        );
+    }
     assert_eq!(
-        r.json()["errors"],
-        json!({"update_custom_tag": ["The update custom tag field format is invalid."]})
+        stored().await,
+        ("nightly".into(), None, Some("preview".into()), true)
     );
 
-    let r = post(json!({"action": "instant", "values": values("nightly", json!(null))})).await;
+    // The next save stores Stable; the legacy column keeps its value.
+    let r = post(json!({"action": "instant", "values": values("stable", json!(null))})).await;
     assert_eq!(
         r.json()["settings"]["update_channel"],
-        "nightly",
+        "stable",
         "{}",
         r.body
     );
-    assert_eq!(stored().await, ("nightly".into(), None, None));
-    // Back to stable: the nightlies of this version stay until its stable release.
-    post(json!({"action": "instant", "values": values("stable", json!(null))})).await;
     assert_eq!(
         stored().await,
-        ("stable".into(), None, Some("nightly".into()))
+        ("stable".into(), None, Some("preview".into()), true)
     );
-    post(json!({"action": "instant", "values": values("custom", json!("pr-1234"))})).await;
+    let r = post(json!({"action": "instant", "values": values("custom", json!("pr-1234"))})).await;
+    assert_eq!(
+        r.json()["settings"]["update_channel"],
+        "custom",
+        "{}",
+        r.body
+    );
+    assert_eq!(r.json()["upgrade"]["custom"], true);
+    assert_eq!(r.json()["upgrade"]["available"], false);
+    assert_eq!(r.json()["upgrade"]["latest_version"], "pr-1234");
     assert_eq!(
         stored().await,
-        ("custom".into(), Some("pr-1234".into()), None)
+        (
+            "custom".into(),
+            Some("pr-1234".into()),
+            Some("preview".into()),
+            true
+        )
     );
+
+    // Only an instance admin upgrades, by hand.
+    let (bob_cookie, bob_csrf) = h.ui_login("bob@example.test").await;
+    let bob = [
+        ("cookie", bob_cookie.as_str()),
+        ("x-csrf-token", bob_csrf.as_str()),
+    ];
+    let r = h
+        .request("POST", "/ui/settings/upgrade", &bob, Some(json!({})))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = h
+        .request(
+            "POST",
+            "/ui/settings/updates",
+            &bob,
+            Some(json!({"action": "check"})),
+        )
+        .await;
+    assert_ne!(r.status, 200, "{}", r.body);
     h.finish().await;
 }
 

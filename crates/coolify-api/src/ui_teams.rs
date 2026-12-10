@@ -1405,7 +1405,7 @@ async fn admin_delete(
             return Ok(toast_error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!(
-                    "The team \"{team}\" still owns servers or projects. coolify-rs cannot remove them with the user yet: delete them first."
+                    "The team \"{team}\" still owns servers or projects. Coolify cannot remove them with the user yet: delete them first."
                 ),
             ));
         }

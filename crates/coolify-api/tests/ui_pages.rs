@@ -521,3 +521,200 @@ async fn dashboard_recent_deployments() {
     assert_eq!(v["recent"][0]["project"], "Deploys");
     h.finish().await;
 }
+
+/// What's New is the changelog the build ships (ADR 0020), read per user in `user_changelog_reads`.
+#[tokio::test]
+async fn whats_new_reads_the_shipped_changelog_per_user() {
+    let h = Harness::new().await;
+    // A read Coolify stored for one of its own releases stays, and counts for nothing here.
+    exec(
+        &h,
+        "INSERT INTO user_changelog_reads (id, user_id, release_tag, read_at, created_at, updated_at) \
+         VALUES (1, 1, 'v4.0.0-beta.420', now(), now(), now()); \
+         SELECT setval('user_changelog_reads_id_seq', 1);",
+    )
+    .await;
+    let alice = Ui::login(&h, "alice@example.test").await;
+    let bob = Ui::login(&h, "bob@example.test").await;
+    let running = format!("v{}", coolify_domain::version::RELEASE);
+
+    let page = alice.get("/ui/changelog").await;
+    assert_eq!(page["current_version"], running);
+    let entries = page["entries"].as_array().unwrap();
+    let tags: Vec<&str> = entries
+        .iter()
+        .map(|e| e["tag_name"].as_str().unwrap())
+        .collect();
+    assert!(tags.contains(&running.as_str()), "{tags:?}");
+    assert!(
+        !tags
+            .iter()
+            .any(|t| t.contains("beta") || t.eq_ignore_ascii_case("unreleased"))
+    );
+    // Newest first; the same day goes by version.
+    let (pos_101, pos_100) = (
+        tags.iter().position(|t| *t == "v1.0.1").unwrap(),
+        tags.iter().position(|t| *t == "v1.0.0").unwrap(),
+    );
+    assert!(pos_101 < pos_100, "{tags:?}");
+    for e in entries {
+        let tag = e["tag_name"].as_str().unwrap();
+        assert_eq!(
+            e["url"],
+            format!("https://github.com/devsolux/coolify/releases/tag/{tag}")
+        );
+        assert_eq!(e["is_read"], false);
+        assert!(!e["content_html"].as_str().unwrap().contains("<script"));
+    }
+    assert_eq!(page["unread"], tags.len());
+
+    // Only a release the panel shows can be marked.
+    for tag in [
+        json!("v9.9.9"),
+        json!("v4.0.0-beta.420"),
+        json!(null),
+        json!(""),
+    ] {
+        let r = alice
+            .send("POST", "/ui/changelog/read", Some(json!({"tag": tag})))
+            .await;
+        assert_eq!(r.status, 422, "{tag}: {}", r.body);
+        assert_eq!(r.json()["errors"]["tag"][0], "The selected tag is invalid.");
+    }
+
+    // Marking the same release from several tabs at once is one row.
+    let mark = || alice.send("POST", "/ui/changelog/read", Some(json!({"tag": "v1.0.0"})));
+    let (a, b, c, d) = tokio::join!(mark(), mark(), mark(), mark());
+    for r in [a, b, c, d] {
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM user_changelog_reads WHERE user_id = 1 AND release_tag = 'v1.0.0'",
+    )
+    .fetch_one(h.tdb.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(rows, 1);
+    let page = alice.get("/ui/changelog").await;
+    assert_eq!(page["unread"], tags.len() - 1);
+    let read: Vec<&str> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["is_read"] == true)
+        .map(|e| e["tag_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(read, ["v1.0.0"]);
+    // Bob's reads are his own.
+    assert_eq!(bob.get("/ui/changelog").await["unread"], tags.len());
+
+    // Mark all, twice: every shown release once, and the old row left as it was.
+    for _ in 0..2 {
+        let r = alice
+            .send("POST", "/ui/changelog/read-all", Some(json!({})))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    assert_eq!(alice.get("/ui/changelog").await["unread"], 0);
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT release_tag FROM user_changelog_reads WHERE user_id = 1 ORDER BY release_tag",
+    )
+    .fetch_all(h.tdb.db.pool())
+    .await
+    .unwrap();
+    let mut expected: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
+    expected.push("v4.0.0-beta.420".to_owned());
+    expected.sort();
+    assert_eq!(stored, expected);
+    assert_eq!(bob.get("/ui/changelog").await["unread"], tags.len());
+    h.finish().await;
+}
+
+/// The feedback form is gone (ADR 0020): `POST /api/feedback` and `POST /ui/help` are routes that
+/// do not exist, for guests, tokens and sessions alike, however often they are called.
+#[tokio::test]
+async fn feedback_routes_are_gone() {
+    const NOT_FOUND: &str = r#"{"message":"Not found.","docs":"https:\/\/coolify.io\/docs"}"#;
+    let h = Harness::new().await;
+    let feedback = json!({"content": "Feedback from the test"});
+    // Upstream throttles feedback at 3 a minute: a live route would answer 429 before the 6th.
+    for _ in 0..6 {
+        h.call("POST", "/api/feedback", None, Some(feedback.clone()))
+            .await
+            .assert(404, NOT_FOUND);
+        h.call(
+            "POST",
+            "/api/feedback",
+            Some("acme_owner_write"),
+            Some(feedback.clone()),
+        )
+        .await
+        .assert(404, NOT_FOUND);
+    }
+    let ui = Ui::login(&h, "alice@example.test").await;
+    for path in ["/ui/help", "/ui/api/feedback"] {
+        for _ in 0..4 {
+            let r = ui
+                .send(
+                    "POST",
+                    path,
+                    Some(json!({"subject": "Help", "description": "x"})),
+                )
+                .await;
+            assert_eq!(r.status, 404, "{path}: {}", r.body);
+        }
+    }
+    h.finish().await;
+}
+
+/// Sponsor us is gone (ADR 0020): Advanced settings neither show nor save
+/// `is_sponsorship_popup_enabled`, and the column keeps what an older build stored.
+#[tokio::test]
+async fn the_sponsorship_setting_is_ignored_and_kept() {
+    let h = Harness::new().await;
+    let root = Ui::login(&h, "root@example.test").await;
+    let stored = |h: &Harness| {
+        let pool = h.tdb.db.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT is_sponsorship_popup_enabled FROM instance_settings WHERE id = 0",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    for before in [true, false] {
+        sqlx::query("UPDATE instance_settings SET is_sponsorship_popup_enabled = $1 WHERE id = 0")
+            .bind(before)
+            .execute(h.tdb.db.pool())
+            .await
+            .unwrap();
+        let page = root.get("/ui/settings/advanced").await;
+        let mut values = page["settings"].as_object().unwrap().clone();
+        assert!(!values.contains_key("is_sponsorship_popup_enabled"));
+        // A form from an older build still sends it; the value is not written.
+        values.insert("is_sponsorship_popup_enabled".into(), json!(!before));
+        let r = root
+            .send(
+                "POST",
+                "/ui/settings/advanced",
+                Some(json!({"action": "instant", "values": values})),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert!(
+            r.json()["settings"]
+                .get("is_sponsorship_popup_enabled")
+                .is_none()
+        );
+        assert_eq!(stored(&h).await, before);
+        // The layout no longer carries it either.
+        let layout = root.get("/ui/layout").await;
+        assert_eq!(
+            layout.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["any_notification_enabled"]
+        );
+    }
+    h.finish().await;
+}

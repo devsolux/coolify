@@ -391,14 +391,14 @@
       {#if problem}
         <div role="alert" class="flex flex-col gap-3">
           <Callout type="danger" title="The list could not be refreshed">
-            {problem} This is the list coolify-rs read before.
+            {problem} This is the list Coolify read before.
           </Callout>
           <button type="button" class="button w-fit" onclick={load}>Try Again</button>
         </div>
       {/if}
       {#if !read.live}
         <Callout type="warning" title="Not live">
-          coolify-rs could not reach the server{sentence(read.error)} This is the list from {diffForHumans(read.observed_at)}.
+          Coolify could not reach the server{sentence(read.error)} This is the list from {diffForHumans(read.observed_at)}.
         </Callout>
       {/if}
       {#each unhealthy as e (e.engine)}

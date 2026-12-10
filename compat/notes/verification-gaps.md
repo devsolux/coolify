@@ -42,8 +42,11 @@ origin). Everything below ran against local fakes or `Http::fake` under tinker o
   Authentik did a full round trip (against a fake). Provider user mappings have unit tests only.
 - Coolify Cloud path (`SELF_HOSTED=false`) of Admin and Subscription ran only against a Stripe fake
   (`compat/diff/stripe_fake.py`).
-- Instance settings "Check now", "Detect" and Help without mail settings are verified against local fakes only
-  (`COOLIFY_RS_VERSIONS_URL`, `COOLIFY_RS_IFCONFIG_URL`, `COOLIFY_RS_FEEDBACK_URL`).
+- Instance settings "Check now" and "Detect" are verified against local fakes only: a fake of GitHub's release API and
+  a fake mirror (`crates/coolify-jobs/src/updates/release.rs`, `compat/diff/scheduler_window.py`), and
+  `COOLIFY_RS_IFCONFIG_URL`. Anonymous release listing, release-asset downloads and image pulls from the public
+  devsolux/coolify can only be checked after the owner publishes the repository and the package (ADR 0020).
+  Help is gone (ADR 0020).
 
 ## S3 and downloads
 

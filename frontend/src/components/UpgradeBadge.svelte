@@ -37,10 +37,11 @@
   let healthTimeouts = 0;
   let wentDown = false;
   const latestVersion = $derived(upgrade?.latest_version ?? '');
-  // `$updateChannel === 'custom' ? 'Custom image' : ucfirst($updateChannel) . ' channel'`.
+  // `$updateChannel === 'custom' ? 'Custom image' : ucfirst($updateChannel) . ' channel'`, where the
+  // channel is Stable or Custom image (ADR 0020).
   const channelLabel = $derived.by(() => {
     const channel = upgrade?.update_channel ?? (upgrade?.custom ? 'custom' : 'stable');
-    return channel === 'custom' ? 'Custom image' : `${channel.charAt(0).toUpperCase()}${channel.slice(1)} channel`;
+    return channel === 'custom' ? 'Custom image' : 'Stable channel';
   });
   // `isUpgradeAvailable`: with a custom image, only the full button, when a tag is set.
   const available = $derived(upgrade?.custom ? fullButton && latestVersion !== '' : !!upgrade?.available);
@@ -58,8 +59,8 @@
   }
 
   function reviveMessage(minutes: number) {
-    if (minutes === 0) return `Waiting for coolify-rs to come back online... (attempt ${attempts})`;
-    if (minutes < 2) return `Waiting for coolify-rs to come back online... (${minutes} minute${minutes > 1 ? 's' : ''} elapsed)`;
+    if (minutes === 0) return `Waiting for Coolify to come back online... (attempt ${attempts})`;
+    if (minutes < 2) return `Waiting for Coolify to come back online... (${minutes} minute${minutes > 1 ? 's' : ''} elapsed)`;
     if (minutes < 5) return `Update in progress, this may take several minutes... (${minutes} minutes elapsed)`;
     if (minutes < 10) return `Large updates can take 10+ minutes. Please be patient... (${minutes} minutes elapsed)`;
     return `Still updating. If this takes longer than 15 minutes, please check server logs... (${minutes} minutes elapsed)`;
@@ -166,7 +167,7 @@
         }
         wentDown = true;
         currentStep = 4;
-        currentStatus = 'coolify-rs is restarting with the new version...';
+        currentStatus = 'Coolify is restarting with the new version...';
         if (statusTimer) clearInterval(statusTimer);
         statusTimer = null;
       } finally {
@@ -323,7 +324,7 @@
                   If something goes wrong, check the
                   <a
                     class="font-medium text-coollabs underline decoration-coollabs/30 underline-offset-2 hover:decoration-coollabs dark:text-brand-light dark:decoration-brand-light/30 dark:hover:decoration-brand-light"
-                    href="https://coolify.io/docs/upgrade"
+                    href="https://github.com/devsolux/coolify/blob/v{upgrade?.current_version}/docs/INSTALL.md#upgrade"
                     target="_blank"
                     rel="noopener noreferrer">upgrade guide</a
                   >
@@ -340,7 +341,9 @@
         </div>
       {/if}
     </div>
+  {:else if fullButton && upgrade?.updates_off}
+    <p class="text-sm text-neutral-600 dark:text-fg-dim">Updates are off.</p>
   {:else if fullButton}
-    <p class="text-sm text-neutral-600 dark:text-fg-dim">coolify-rs is up to date.</p>
+    <p class="text-sm text-neutral-600 dark:text-fg-dim">Coolify is up to date.</p>
   {/if}
 </div>

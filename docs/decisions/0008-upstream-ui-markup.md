@@ -1,6 +1,6 @@
 # ADR 0008: Port upstream's UI markup and stylesheet
 
-Status: accepted (2026-10-27); supersedes the "look" part of ADR 0007
+Status: accepted (2026-10-27); supersedes the "look" part of ADR 0007; the branding bullet is amended by ADR 0020
 
 ## Decision
 
@@ -14,9 +14,10 @@ Status: accepted (2026-10-27); supersedes the "look" part of ADR 0007
 - Alpine and Livewire behaviour is rewritten in Svelte 5. Routing uses upstream's URLs (`/`, `/projects`,
   `/project/{uuid}`, `/project/{uuid}/environment/{uuid}`, `/security/private-key`, `/team`, `/team/members`,
   `/profile/appearance`, ...). Every navigation entry that coolify-rs does not implement opens a "not available in
-  coolify-rs yet" page inside the same chrome.
-- Branding is coolify-rs's own: the wordmark "coolify-rs" and an original logo (`frontend/public/coolify-rs-logo.svg`).
-  Coolify's name and logo are not used.
+  Coolify yet" page inside the same chrome.
+- Branding: an original logo (`frontend/public/coolify-rs-logo.svg`); Coolify's logo is not used. Since ADR 0020 the
+  UI names the product "Coolify" and shows the instance's display name (`instance_name`, or "Coolify") as its
+  wordmark and in the title; until then it showed the wordmark "coolify-rs".
 - Pages that need data the REST API does not expose use small read models under `/ui/*`, session-guarded like the
   `/ui/api/v1` bridge: `/ui/dashboard` (projects with resource counts, server status), `/ui/projects/{uuid}`
   (environments with resource counts, breadcrumb lists), `/ui/keys` (in-use status, generate, delete unused,

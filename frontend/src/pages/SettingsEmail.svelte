@@ -2,6 +2,7 @@
   // Port of upstream livewire/settings-email.blade.php (App\Livewire\SettingsEmail with
   // App\Livewire\Concerns\ManagesSmtpServers) and livewire/partials/settings-email-send-test.blade.php.
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Checkbox from '../components/Checkbox.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
@@ -17,7 +18,7 @@
   import { emailProviderLabels, emailProviderOptions, type EmailProvider, type SmtpFieldKeys, type SmtpPreset, type SmtpServerOption } from '../lib/smtpServers';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Transactional Email | coolify-rs';
+  setTitle('Transactional Email');
 
   let form = $state<Values | null>(null);
   let saved = $state<Values>({});

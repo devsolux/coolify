@@ -294,7 +294,7 @@
 {#if confirmDelete}
   <ConfirmModal
     title="Confirm Private Key Deletion?"
-    actions={['This private key will be permanently deleted.', 'coolify-rs does not remove its public key from servers. To remove it, rotate the key before you delete it.']}
+    actions={['This private key will be permanently deleted.', 'Coolify does not remove its public key from servers. To remove it, rotate the key before you delete it.']}
     confirmationText={key.name}
     step2ButtonText="Delete private key"
     onconfirm={remove}

@@ -1,4 +1,5 @@
 import { sessionApi, setCsrf, type SessionInfo } from './api';
+import { branding } from './branding.svelte';
 
 /** Reactive session state shared by every page. */
 class SessionState {
@@ -28,6 +29,7 @@ class SessionState {
   set(info: SessionInfo | null): void {
     this.info = info;
     setCsrf(info?.csrf_token ?? '');
+    if (info) branding.setName(info.display_name);
     this.loaded = true;
   }
 

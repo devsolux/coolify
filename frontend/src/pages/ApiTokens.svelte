@@ -2,6 +2,7 @@
   // Port of upstream livewire/security/api-tokens.blade.php and
   // components/api-disabled-callout.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Helper from '../components/Helper.svelte';
   import Callout from '../components/Callout.svelte';
@@ -19,7 +20,7 @@
   import { notify } from '../lib/toast.svelte';
   import { link } from '../lib/router.svelte';
 
-  document.title = 'API Tokens | coolify-rs';
+  setTitle('API Tokens');
 
   let page = $state<ApiTokensPage | null>(null);
   let creating = $state(false);

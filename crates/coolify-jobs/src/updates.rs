@@ -1,12 +1,11 @@
-//! `CheckForUpdatesJob`, `UpdateCoolifyJob`, `UpdateCoolify` and `CoolifyUpgradeStatus`, for a
-//! coolify-rs installation: the version file and `upgrade.sh` come from the addresses the installer
-//! sets, never from upstream's CDN. Without them, updates are off.
+//! `CheckForUpdatesJob`, `UpdateCoolifyJob`, `UpdateCoolify` and `CoolifyUpgradeStatus`, for this
+//! project's releases (ADR 0020). There are two channels: Stable, the newest published release of
+//! the installation's release source ([`release`]), and Custom image, a tag of the configured image
+//! that an admin installs by hand. Without a release source, updates are off.
 
-use crate::git_http::SendRetry as _;
 use chrono::Timelike;
 use coolify_compat::cron_expression::{in_zone, time_zone};
 use std::cmp::Ordering;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -16,6 +15,9 @@ use crate::Jobs;
 use crate::server_ops::{Srv, helper_version, shell_arg, version_compare};
 
 pub mod auto_update;
+pub mod release;
+
+use release::{Release, Source, UpdateConfig};
 
 /// `CoolifyUpgradeStatus::FILE`.
 pub const STATUS_FILE: &str = "/data/coolify/source/.upgrade-status";
@@ -26,62 +28,18 @@ pub const STATUS_LOCK_FILE: &str = "/data/coolify/source/.upgrade-status.lock";
 const STALE_AFTER_MINUTES: i64 = 10;
 /// `CoolifyUpgradeStatus::RUNNING_LOCK_EXPIRES_AFTER_MINUTES`.
 const RUNNING_LOCK_EXPIRES_AFTER_MINUTES: i64 = 15;
+/// Where the verified `upgrade.sh` waits until the upgrade starts.
+const STAGED_SCRIPT: &str = "/data/coolify/source/.upgrade.sh.download";
 
-fn setting(key: &str) -> Option<String> {
-    std::env::var(key).ok().filter(|v| !v.is_empty())
-}
+/// The update channels.
+pub const CHANNELS: [&str; 2] = ["stable", "custom"];
 
-/// `constants.coolify.versions_url`.
-fn versions_url() -> Option<String> {
-    setting("COOLIFY_RS_VERSIONS_URL")
-}
-
-/// `constants.coolify.upgrade_script_url`.
-fn upgrade_script_url() -> Option<String> {
-    setting("COOLIFY_RS_UPGRADE_SCRIPT_URL")
-}
-
-/// The version file the dashboard and the upgrade read (`{COOLIFY_RS_DATA_DIR}/versions.json`).
-pub fn versions_path() -> PathBuf {
-    crate::kernel::data_dir().join("versions.json")
-}
-
-/// `refresh_versions_file`: `None` when the file could not be fetched.
-pub async fn refresh_versions() -> Option<Value> {
-    let response = reqwest::Client::new()
-        .get(versions_url()?)
-        .timeout(Duration::from_secs(10))
-        .send_retry()
-        .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let text = response.text().await.ok()?;
-    let data: Value = serde_json::from_str(&text).ok()?;
-    let _ = std::fs::write(versions_path(), &text);
-    Some(data)
-}
-
-/// The Coolify version of a versions file: `coolify.version` or `coolify.v4.version`.
-fn version_of(versions: &Value) -> Option<String> {
-    versions
-        .pointer("/coolify/version")
-        .or_else(|| versions.pointer("/coolify/v4/version"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
-/// The update channels, most stable first.
-pub const CHANNELS: [&str; 3] = ["stable", "preview", "nightly"];
-
-/// `update_channel`, `update_custom_tag` and `previous_update_channel` of the instance settings
-/// (`add_update_channel_to_instance_settings_table`). A missing or empty channel is `stable`.
+/// `update_channel` and `update_custom_tag` of the instance settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateChannel {
+    /// `stable` or `custom`.
     pub channel: String,
     pub custom_tag: Option<String>,
-    pub previous: Option<String>,
 }
 
 impl Default for UpdateChannel {
@@ -89,12 +47,14 @@ impl Default for UpdateChannel {
         Self {
             channel: "stable".to_owned(),
             custom_tag: None,
-            previous: None,
         }
     }
 }
 
 impl UpdateChannel {
+    /// Any stored channel other than `custom` (Coolify's `preview` and `nightly`, an unknown
+    /// value, none) is Stable. `previous_update_channel` is not read: there is no less stable
+    /// channel to come back from.
     pub fn from_settings(row: &serde_json::Map<String, Value>) -> Self {
         let text = |k: &str| {
             row.get(k)
@@ -102,10 +62,10 @@ impl UpdateChannel {
                 .filter(|v| !v.is_empty())
                 .map(str::to_owned)
         };
+        let custom = text("update_channel").as_deref() == Some("custom");
         Self {
-            channel: text("update_channel").unwrap_or_else(|| "stable".to_owned()),
+            channel: if custom { "custom" } else { "stable" }.to_owned(),
             custom_tag: text("update_custom_tag"),
-            previous: text("previous_update_channel"),
         }
     }
 
@@ -127,131 +87,43 @@ impl UpdateChannel {
     }
 }
 
-fn rank(channel: Option<&str>) -> Option<usize> {
-    channel.and_then(|c| CHANNELS.iter().position(|x| *x == c))
+/// A tag of the configured image, the only thing the Custom image form takes: never an image
+/// name, a registry or an address.
+pub fn valid_custom_tag(tag: &str) -> bool {
+    let mut chars = tag.chars();
+    tag.chars().count() <= 128
+        && chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-/// `InstanceSettings::switchUpdateChannel()`: the `previous_update_channel` after a switch. After a
-/// switch to a more stable channel, the instance keeps the updates of the channel it left until the
-/// stable release of its version is out.
-pub fn previous_after_switch(
-    from: &str,
-    to: &str,
-    previous: Option<&str>,
-) -> Option<Option<String>> {
-    if from == to {
-        return None;
-    }
-    let (from_rank, to_rank) = (rank(Some(from)), rank(Some(to)));
-    Some(match (from_rank, to_rank) {
-        (Some(f), Some(t)) if t < f => {
-            // `array_search($followed, ...) > $fromRank`: false compares as 0.
-            if rank(previous).unwrap_or(0) > f {
-                previous.map(str::to_owned)
-            } else {
-                Some(from.to_owned())
-            }
-        }
-        _ => None,
-    })
+/// Why an installation without a release source cannot upgrade.
+pub fn no_source_message() -> String {
+    "This installation has no release source, so updates are off. Set COOLIFY_RS_CDN in /data/coolify/source/.env (the installer sets it), then restart Coolify.".to_owned()
 }
 
-/// `version_compare($version, $release, '<')` as PHP orders a pre-release: below its release.
-/// [`version_compare`] puts a word part at 0, so `4.7.0-beta.1` would be above `4.7.0` there.
-fn before_release(version: &str, release: &str) -> bool {
-    let core_end = version
-        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .unwrap_or(version.len());
-    let (core, suffix) = version.split_at(core_end);
-    match version_compare(core.trim_end_matches('.'), release) {
-        Ordering::Less => true,
-        Ordering::Equal => !suffix.is_empty(),
-        Ordering::Greater => false,
-    }
-}
-
-/// `newest_update_channel()`: the channel of the newest Coolify version this instance takes, its
-/// update channel and the more stable ones, and the channel it left below the stable release of
-/// the running version. `channels` holds the versions of each channel.
-pub fn newest_update_channel(channels: &Value, settings: &UpdateChannel, running: &str) -> String {
-    let follows = rank(Some(&settings.channel)).unwrap_or(0);
-    let until_release = settings
-        .previous
-        .as_deref()
-        .map_or(-1, |p| rank(Some(p)).unwrap_or(0) as i64);
-    let release = {
-        let re = regex::Regex::new(r"^(\d+\.\d+\.\d+).*").unwrap_or_else(|_| unreachable!());
-        re.replace(running, "$1").into_owned()
-    };
-    let version_of_channel = |c: &str| channels.get(c).and_then(version_of);
-    let mut newest = "stable";
-    for (i, &channel) in CHANNELS.iter().enumerate() {
-        let Some(version) = version_of_channel(channel) else {
-            continue;
-        };
-        let current = version_of_channel(newest).unwrap_or_default();
-        if version_compare(&version, &current) != Ordering::Greater {
-            continue;
-        }
-        if i <= follows || (i as i64 <= until_release && before_release(&version, &release)) {
-            newest = channel;
-        }
-    }
-    newest.to_owned()
-}
-
-/// The versions this instance follows in a versions file: the file of the newest channel when it
-/// lists channels (`{"stable": {...}, "preview": {...}, "nightly": {...}}`), else the
-/// file itself, a stable-only file of an older release.
-pub fn channel_versions(file: &Value, settings: &UpdateChannel, running: &str) -> (String, Value) {
-    if file.get("stable").is_some_and(Value::is_object) {
-        let channel = newest_update_channel(file, settings, running);
-        let versions = file.get(&channel).cloned().unwrap_or(Value::Null);
-        (channel, versions)
-    } else {
-        ("stable".to_owned(), file.clone())
-    }
-}
-
-/// `upgrade_script_url($channel)`: a channel's `upgrade.sh` is next to the versions file.
-fn upgrade_script_url_for(channel: &str) -> Option<String> {
-    if channel == "stable" {
-        return upgrade_script_url();
-    }
-    let versions = versions_url()?;
-    let base = versions
-        .rsplit_once('/')
-        .map_or(versions.as_str(), |(b, _)| b);
-    Some(format!("{base}/{channel}/upgrade.sh"))
-}
-
-/// The newest version this instance takes from a versions file.
-pub fn latest_in(file: &Value, settings: &UpdateChannel, running: &str) -> Option<String> {
-    version_of(&channel_versions(file, settings, running).1)
-}
-
-/// `CheckForUpdatesJob::handle`. `true` when `new_version_available` is up to date.
-pub async fn check_for_updates(jobs: &Jobs, current: &str) -> bool {
-    // `AutoUpdateNotifier::checkResult()`: the new version reports the result of the attempt.
-    auto_update::check_result(jobs, current).await;
-    let settings = UpdateChannel::load(&jobs.0.db).await;
-    let Some(latest) = refresh_versions()
-        .await
-        .as_ref()
-        .and_then(|f| latest_in(f, &settings, current))
-    else {
-        return false;
-    };
+/// `CheckForUpdatesJob::handle`: resolves the Stable release, keeps it for the badge, and sets
+/// `new_version_available`. A failed lookup leaves the flag as it was.
+pub async fn check_release(
+    db: &coolify_db::Db,
+    source: &Source,
+    current: &str,
+) -> Result<Release, String> {
+    let resolved = release::resolve_stable(source).await?;
+    release::save(&release::cache_path(), &resolved);
+    let settings = UpdateChannel::load(db).await;
     // A custom image is installed by hand only.
-    let newer = !settings.is_custom() && version_compare(&latest, current) == Ordering::Greater;
+    let newer = !settings.is_custom() && resolved.is_newer_than(current);
     sqlx::query(
         "UPDATE instance_settings SET new_version_available = $1, updated_at = $2 WHERE id = 0",
     )
     .bind(newer)
     .bind(Utc::now().naive_utc())
-    .execute(jobs.0.db.pool())
+    .execute(db.pool())
     .await
-    .is_ok()
+    .map_err(|e| e.to_string())?;
+    Ok(resolved)
 }
 
 /// `CoolifyUpgradeStatus::isRunning`.
@@ -289,7 +161,7 @@ pub fn status_from_file(content: &str, running: &str, target: &str, now: DateTim
         return json!({
             "status": "in_progress",
             "step": step,
-            "message": format!("Waiting for coolify-rs {target} to come online..."),
+            "message": format!("Waiting for Coolify {target} to come online..."),
             "running_version": running,
             "target_version": target,
         });
@@ -481,7 +353,7 @@ impl From<String> for UpdateError {
 /// The message of `UpgradeAlreadyRunningException`.
 fn already_running_message() -> String {
     format!(
-        "Another coolify-rs upgrade is already running. Wait for it to finish. If it has stopped, you can upgrade again {RUNNING_LOCK_EXPIRES_AFTER_MINUTES} minutes after its last status update."
+        "Another Coolify upgrade is already running. Wait for it to finish. If it has stopped, you can upgrade again {RUNNING_LOCK_EXPIRES_AFTER_MINUTES} minutes after its last status update."
     )
 }
 
@@ -502,7 +374,7 @@ async fn ensure_no_upgrade_is_running(srv: &Srv) -> Result<(), UpdateError> {
 
 /// `UpdateCoolify::handle`. `Ok(false)` when there is nothing to do.
 pub async fn update_coolify(jobs: &Jobs, current: &str, manual: bool) -> Result<bool, String> {
-    start_update(jobs, current, manual)
+    start_update(jobs, &UpdateConfig::from_env(), current, manual, None)
         .await
         .map_err(|e| e.message().to_owned())
 }
@@ -511,7 +383,16 @@ pub async fn update_coolify(jobs: &Jobs, current: &str, manual: bool) -> Result<
 /// upgrade before the script started is written to the status file, so the upgrade modal of
 /// every viewer shows it.
 pub async fn upgrade_manually(jobs: &Jobs, current: &str) -> Result<bool, String> {
-    match start_update(jobs, current, true).await {
+    upgrade_manually_with(jobs, &UpdateConfig::from_env(), current).await
+}
+
+/// [`upgrade_manually`] with the given settings.
+pub async fn upgrade_manually_with(
+    jobs: &Jobs,
+    config: &UpdateConfig,
+    current: &str,
+) -> Result<bool, String> {
+    match start_update(jobs, config, current, true, None).await {
         Ok(started) => Ok(started),
         Err(e) => {
             if let Err(status_error) = write_error(jobs, e.message()).await {
@@ -522,12 +403,12 @@ pub async fn upgrade_manually(jobs: &Jobs, current: &str) -> Result<bool, String
     }
 }
 
-/// `UpdateCoolifyJob::handle` after `CheckForUpdatesJob`: starts the automatic update and tells
-/// the root team when it could not start.
-pub async fn run_update_job(jobs: &Jobs, current: &str) {
-    match start_update(jobs, current, false).await {
+/// `UpdateCoolifyJob::handle` after `CheckForUpdatesJob`: starts the automatic update to the
+/// release the check resolved, and tells the root team when it could not start.
+pub async fn run_update_job(jobs: &Jobs, config: &UpdateConfig, current: &str, resolved: Release) {
+    match start_update(jobs, config, current, false, Some(resolved)).await {
         Ok(true) => tracing::info!(
-            "coolify-rs upgrade script started. Result: {STATUS_FILE}, log: /data/coolify/source/upgrade-*.log."
+            "Coolify upgrade script started. Result: {STATUS_FILE}, log: /data/coolify/source/upgrade-*.log."
         ),
         Ok(false) => {}
         // The running upgrade keeps its saved attempt, so its result is still reported.
@@ -544,80 +425,152 @@ pub async fn run_update_job(jobs: &Jobs, current: &str) {
     }
 }
 
-/// `UpdateCoolify::handle` with the reason an upgrade did not start.
-async fn start_update(jobs: &Jobs, current: &str, manual: bool) -> Result<bool, UpdateError> {
+/// `UpdateCoolify::handle` with the reason an upgrade did not start. `resolved` is the release a
+/// check just resolved, so an automatic update installs exactly what the check found.
+pub async fn start_update(
+    jobs: &Jobs,
+    config: &UpdateConfig,
+    current: &str,
+    manual: bool,
+    resolved: Option<Release>,
+) -> Result<bool, UpdateError> {
+    let Some(source) = &config.source else {
+        return if manual {
+            Err(no_source_message().into())
+        } else {
+            Ok(false)
+        };
+    };
     let settings = UpdateChannel::load(&jobs.0.db).await;
-    // A custom image installs only when upgraded to by hand, from ghcr.io.
+    // A custom image is installed when an admin upgrades to it, never on a schedule, with the
+    // checked installation files of the running release.
     if settings.is_custom() {
-        let Some(tag) = settings.custom_tag.clone().filter(|_| manual) else {
+        if !manual {
             return Ok(false);
-        };
-        let Some(script_url) = upgrade_script_url() else {
-            return Err("This installation has no update address (COOLIFY_RS_CDN)."
-                .to_owned()
-                .into());
-        };
+        }
+        let tag = settings
+            .custom_tag
+            .clone()
+            .ok_or_else(|| "Enter the image tag to install in Settings > Updates.".to_owned())?;
+        if !valid_custom_tag(&tag) {
+            return Err(
+                format!("{tag} is not an image tag, so the upgrade was not started.").into(),
+            );
+        }
+        let assets = release::resolve_running(source, current).await?;
+        release::verify_assets(&assets).await?;
         backup_database(jobs).await?;
         let srv = Srv::load(jobs, 0).await?;
         ensure_no_upgrade_is_running(&srv).await?;
-        return Ok(run_upgrade(jobs, srv, &script_url, &tag, Some("ghcr.io")).await?);
+        return Ok(run_upgrade(jobs, srv, config, &assets, &tag, Some("ghcr.io")).await?);
     }
-    let file = match refresh_versions().await {
-        Some(file) => Some(file),
-        None => std::fs::read_to_string(versions_path())
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok()),
-    };
-    let (channel, versions) = file
-        .as_ref()
-        .map(|f| channel_versions(f, &settings, current))
-        .ok_or_else(|| "Cannot determine latest version.".to_owned())?;
-    let latest =
-        version_of(&versions).ok_or_else(|| "Cannot determine latest version.".to_owned())?;
-    let Some(script_url) = upgrade_script_url_for(&channel) else {
-        return Err("This installation has no update address (COOLIFY_RS_CDN)."
-            .to_owned()
-            .into());
-    };
-    let db = jobs.0.db.pool();
     if !manual {
+        // An image built or loaded on the server is replaced by its operator only.
+        if !config.pull {
+            return Ok(false);
+        }
         let auto: bool = sqlx::query_scalar(
             "SELECT COALESCE(is_auto_update_enabled, false) FROM instance_settings WHERE id = 0",
         )
-        .fetch_one(db)
+        .fetch_one(jobs.0.db.pool())
         .await
         .map_err(|e| e.to_string())?;
-        if !auto || version_compare(&latest, current) != Ordering::Greater {
+        if !auto {
             return Ok(false);
         }
     }
-    if version_compare(&latest, current) == Ordering::Less {
-        return Err(format!(
-            "Cannot downgrade from {current} to {latest}. If you need to downgrade, please do so manually via Docker commands."
-        )
+    let target = match resolved {
+        Some(r) => r,
+        None => {
+            let r = release::resolve_stable(source).await?;
+            release::save(&release::cache_path(), &r);
+            r
+        }
+    };
+    if !target.is_newer_than(current) {
+        if !manual {
+            return Ok(false);
+        }
+        let ordering =
+            coolify_domain::semver::Version::parse(current).map(|c| target.version.precedence(&c));
+        return Err(if ordering == Some(Ordering::Equal) {
+            format!("Coolify {current} is the newest stable release.")
+        } else {
+            format!(
+                "Cannot downgrade from {current} to {}. If you need to downgrade, please do so manually via Docker commands.",
+                target.version
+            )
+        }
         .into());
     }
+    release::verify_assets(&target).await?;
     backup_database(jobs).await?;
     // Check the lock before the attempt is saved, so a running upgrade keeps its own saved
     // attempt.
     let srv = Srv::load(jobs, 0).await?;
     ensure_no_upgrade_is_running(&srv).await?;
+    let version = target.version.to_string();
     if !manual {
-        auto_update::save_attempt(jobs, &latest).await?;
+        auto_update::save_attempt(jobs, &version).await?;
     }
-    let started = run_upgrade(jobs, srv, &script_url, &latest, None).await?;
+    let started = run_upgrade(jobs, srv, config, &target, &version, None).await?;
     if !manual {
-        auto_update::started(jobs, current, &latest);
+        auto_update::started(jobs, current, &version);
     }
     Ok(started)
 }
 
-/// `UpdateCoolify::update($registryUrl)`: runs `upgrade.sh` for the version or image tag.
+/// The commands that put the verified `upgrade.sh` of `assets` in place and run it: the
+/// download is checked against the release's `SHA256SUMS` on the server, and `upgrade.sh` gets the
+/// exact folder of the release and the checksum of its `SHA256SUMS`, so everything it downloads is
+/// from that release and checked too.
+pub fn upgrade_commands(
+    assets: &Release,
+    image_tag: &str,
+    helper: &str,
+    registry: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let hash = assets.sums.get("upgrade.sh").ok_or_else(|| {
+        format!(
+            "The SHA256SUMS of release {} does not list upgrade.sh.",
+            assets.tag()
+        )
+    })?;
+    let check = format!(
+        "echo {} | sha256sum -c --status",
+        shell_arg(&format!("{hash}  {STAGED_SCRIPT}"))
+    );
+    let download = vec![
+        format!(
+            "curl -fsSL --proto '=https,http' --max-redirs 5 -o {STAGED_SCRIPT} {}",
+            shell_arg(&format!("{}/upgrade.sh", assets.base))
+        ),
+        check.clone(),
+    ];
+    let run = vec![
+        check,
+        format!("mv -f {STAGED_SCRIPT} /data/coolify/source/upgrade.sh"),
+        format!(
+            "bash /data/coolify/source/upgrade.sh {} {} {} false {} {}",
+            shell_arg(image_tag),
+            shell_arg(helper),
+            shell_arg(registry),
+            shell_arg(&assets.base),
+            shell_arg(&assets.sums_sha256),
+        ),
+    ];
+    Ok((download, run))
+}
+
+/// `UpdateCoolify::update($registryUrl)`: runs the release's `upgrade.sh` for the version or
+/// image tag. What can fail on the server before the upgrade starts (a missing local image, a
+/// download that does not match) fails here, so it is reported and nothing was changed.
 async fn run_upgrade(
     jobs: &Jobs,
     srv: Srv,
-    script_url: &str,
-    latest: &str,
+    config: &UpdateConfig,
+    assets: &Release,
+    image_tag: &str,
     registry_url: Option<&str>,
 ) -> Result<bool, String> {
     let db = jobs.0.db.pool();
@@ -633,18 +586,22 @@ async fn run_upgrade(
             .filter(|r| !r.is_empty())
             .unwrap_or_else(|| "docker.io".to_owned())
     });
-    let commands = vec![
-        format!(
-            "curl -fsSL {} -o /data/coolify/source/upgrade.sh",
-            shell_arg(script_url)
-        ),
-        format!(
-            "bash /data/coolify/source/upgrade.sh {} {} {}",
-            shell_arg(latest),
-            shell_arg(&helper),
-            shell_arg(&registry)
-        ),
-    ];
+    if !config.pull {
+        let image = format!("{}:{image_tag}", config.image);
+        let inspect = format!("docker image inspect {} >/dev/null", shell_arg(&image));
+        if srv.run(&[inspect], "upgrade-image").await.is_err() {
+            return Err(format!(
+                "{image} is not on this server, and this installation does not pull images (COOLIFY_RS_PULL=false). Load the image on the server first, then upgrade."
+            ));
+        }
+    }
+    let (download, commands) = upgrade_commands(assets, image_tag, &helper, &registry)?;
+    if let Err(e) = srv.run(&download, "upgrade-download").await {
+        return Err(format!(
+            "upgrade.sh of release {} could not be downloaded to the server, or it does not match its SHA256SUMS, so the upgrade was not started. {e}",
+            assets.tag()
+        ));
+    }
     // `remote_process`: the script detaches before it stops this container.
     tokio::spawn(async move {
         if let Err(e) = srv.run(&commands, "upgrade").await {
@@ -678,13 +635,14 @@ fn due_in_zone(frequency: &str, timezone: Option<&str>, now: DateTime<Utc>) -> b
     ))
 }
 
-/// The `UpdateCoolifyJob` line of `Kernel::scheduleUpdates`: runs in `coolify-rs boot` only.
-/// `CheckForUpdatesJob` is in [`crate::kernel`].
+/// The `UpdateCoolifyJob` line of `Kernel::scheduleUpdates`: runs in `coolify-rs boot` only, and
+/// only with a release source. `CheckForUpdatesJob` is in [`crate::kernel`].
 pub fn spawn_schedule(jobs: &Jobs, current: String) {
-    if versions_url().is_none() {
-        tracing::info!("no update address: update checks are off");
+    let config = UpdateConfig::from_env();
+    let Some(source) = config.source.clone() else {
+        tracing::info!("no release source (COOLIFY_RS_CDN): update checks are off");
         return;
-    }
+    };
     let jobs = jobs.clone();
     tokio::spawn(async move {
         loop {
@@ -705,12 +663,13 @@ pub fn spawn_schedule(jobs: &Jobs, current: String) {
                     .as_deref()
                     .is_some_and(|f| due_in_zone(f, timezone.as_deref(), Utc::now()))
             };
-            // `UpdateCoolifyJob::handle`.
+            // `UpdateCoolifyJob::handle`: `CheckForUpdatesJob` first, and the release it found.
             if enabled && due(&auto) {
-                if !check_for_updates(&jobs, &current).await {
-                    continue;
+                auto_update::check_result(&jobs, &current).await;
+                match check_release(&jobs.0.db, &source, &current).await {
+                    Ok(resolved) => run_update_job(&jobs, &config, &current, resolved).await,
+                    Err(e) => tracing::warn!(error = %e, "the update check failed"),
                 }
-                run_update_job(&jobs, &current).await;
             }
         }
     });
@@ -721,79 +680,100 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
-    fn channel(channel: &str, previous: Option<&str>) -> UpdateChannel {
-        UpdateChannel {
-            channel: channel.to_owned(),
-            custom_tag: None,
-            previous: previous.map(str::to_owned),
+    /// Coolify's other channels, and anything unknown, are Stable; `previous_update_channel` is not read.
+    #[test]
+    fn only_custom_is_not_stable() {
+        let row = |channel: Value, previous: Value| {
+            let v = json!({"update_channel": channel, "previous_update_channel": previous, "update_custom_tag": "pr-1"});
+            UpdateChannel::from_settings(v.as_object().unwrap_or(&serde_json::Map::new()))
+        };
+        for stored in [
+            json!("stable"),
+            json!("preview"),
+            json!("nightly"),
+            json!("beta"),
+            json!(""),
+            Value::Null,
+        ] {
+            let c = row(stored.clone(), json!("nightly"));
+            assert_eq!(c.channel, "stable", "{stored}");
+            assert!(!c.is_custom());
+        }
+        let c = row(json!("custom"), json!("nightly"));
+        assert!(c.is_custom());
+        assert_eq!(c.custom_tag.as_deref(), Some("pr-1"));
+        assert_eq!(CHANNELS, ["stable", "custom"]);
+    }
+
+    #[test]
+    fn a_custom_image_is_a_tag_and_nothing_else() {
+        for tag in [
+            "1.0.2",
+            "pr-1234",
+            "latest",
+            "_x",
+            "v1.2.3-rc.1",
+            &"a".repeat(128),
+        ] {
+            assert!(valid_custom_tag(tag), "{tag}");
+        }
+        for tag in [
+            "",
+            "-x",
+            ".x",
+            "ghcr.io/evil/image:1",
+            "evil/image",
+            "image:tag",
+            "https://example.com/upgrade.sh",
+            "1.0;rm -rf /",
+            "a b",
+            "tag\n",
+            &"a".repeat(129),
+        ] {
+            assert!(!valid_custom_tag(tag), "{tag}");
         }
     }
 
-    /// `InstanceSettings::switchUpdateChannel()`.
+    /// The server downloads `upgrade.sh` from the exact release and checks it before it runs.
     #[test]
-    fn switching_update_channels() {
-        assert_eq!(previous_after_switch("stable", "stable", None), None);
-        // A more stable channel remembers the one it left.
+    fn the_upgrade_runs_the_checked_script_of_the_resolved_release() {
+        let hash = "ab".repeat(32);
+        let assets = Release {
+            version: coolify_domain::semver::Version::parse("1.2.0")
+                .unwrap_or_else(|| unreachable!()),
+            base: "https://github.com/devsolux/coolify/releases/download/v1.2.0".to_owned(),
+            sums: [("upgrade.sh".to_owned(), hash.clone())]
+                .into_iter()
+                .collect(),
+            sums_sha256: "cd".repeat(32),
+            versions: Value::Null,
+            source: Source::github().label(),
+        };
+        let (download, run) =
+            upgrade_commands(&assets, "1.2.0", "1.0.19", "docker.io").unwrap_or_default();
         assert_eq!(
-            previous_after_switch("nightly", "stable", None),
-            Some(Some("nightly".to_owned()))
+            download,
+            [
+                "curl -fsSL --proto '=https,http' --max-redirs 5 -o /data/coolify/source/.upgrade.sh.download 'https://github.com/devsolux/coolify/releases/download/v1.2.0/upgrade.sh'".to_owned(),
+                format!("echo '{hash}  /data/coolify/source/.upgrade.sh.download' | sha256sum -c --status"),
+            ]
+        );
+        assert_eq!(run[0], download[1], "checked again right before it runs");
+        assert_eq!(
+            run[1],
+            "mv -f /data/coolify/source/.upgrade.sh.download /data/coolify/source/upgrade.sh"
         );
         assert_eq!(
-            previous_after_switch("nightly", "preview", None),
-            Some(Some("nightly".to_owned()))
+            run[2],
+            format!(
+                "bash /data/coolify/source/upgrade.sh '1.2.0' '1.0.19' 'docker.io' false 'https://github.com/devsolux/coolify/releases/download/v1.2.0' '{}'",
+                "cd".repeat(32)
+            )
         );
-        // ...or the less stable one it still follows.
-        assert_eq!(
-            previous_after_switch("preview", "stable", Some("nightly")),
-            Some(Some("nightly".to_owned()))
-        );
-        // A less stable channel, or custom, forgets it.
-        assert_eq!(
-            previous_after_switch("stable", "nightly", Some("nightly")),
-            Some(None)
-        );
-        assert_eq!(previous_after_switch("nightly", "custom", None), Some(None));
-        assert_eq!(previous_after_switch("custom", "stable", None), Some(None));
-    }
-
-    /// `newest_update_channel()`.
-    #[test]
-    fn newest_channel_of_the_versions_file() {
-        let file = json!({
-            "stable": {"coolify": {"version": "4.6.0"}},
-            "preview": {"coolify": {"version": "4.7.0-beta.1"}},
-            "nightly": {"coolify": {"version": "4.7.0-beta.2"}},
-        });
-        assert_eq!(
-            newest_update_channel(&file, &channel("stable", None), "4.6.0"),
-            "stable"
-        );
-        assert_eq!(
-            newest_update_channel(&file, &channel("preview", None), "4.6.0"),
-            "preview"
-        );
-        assert_eq!(
-            newest_update_channel(&file, &channel("nightly", None), "4.6.0"),
-            "nightly"
-        );
-        // Back on stable from nightly: the nightlies of a version not yet released as stable.
-        assert_eq!(
-            newest_update_channel(&file, &channel("stable", Some("nightly")), "4.7.0-beta.1"),
-            "nightly"
-        );
-        assert_eq!(
-            newest_update_channel(&file, &channel("stable", Some("nightly")), "4.6.0"),
-            "stable"
-        );
-        assert!(before_release("4.7.0-beta.1", "4.7.0"));
-        assert!(before_release("4.6.9", "4.7.0"));
-        assert!(!before_release("4.7.0", "4.7.0"));
-        assert!(!before_release("4.8.0-beta.1", "4.7.0"));
-        // A file that lists no channels: its version is the stable one.
-        let plain = json!({"coolify": {"v4": {"version": "1.0.1"}}});
-        let (name, versions) = channel_versions(&plain, &channel("nightly", None), "1.0.0");
-        assert_eq!(name, "stable");
-        assert_eq!(version_of(&versions).as_deref(), Some("1.0.1"));
+        assert!(download.iter().chain(&run).all(|c| !c.contains("latest")));
+        let mut unlisted = assets.clone();
+        unlisted.sums.clear();
+        assert!(upgrade_commands(&unlisted, "1.2.0", "1.0.19", "docker.io").is_err());
     }
 
     fn at(s: &str) -> DateTime<Utc> {
@@ -880,7 +860,7 @@ mod tests {
         assert!(
             running
                 .message()
-                .starts_with("Another coolify-rs upgrade is already running.")
+                .starts_with("Another Coolify upgrade is already running.")
         );
         assert!(running.message().contains("15 minutes"));
         assert_eq!(

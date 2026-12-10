@@ -148,7 +148,7 @@
   {:else}
     {#if !read.live}
       <Callout type="warning" title="Not live">
-        coolify-rs could not reach the server{sentence(read.error)} This is what it read
+        Coolify could not reach the server{sentence(read.error)} This is what it read
         {diffForHumans(read.observed_at)}.
       </Callout>
     {/if}

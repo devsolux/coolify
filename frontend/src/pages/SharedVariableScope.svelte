@@ -6,6 +6,7 @@
   // components/shared-variables/editor.blade.php and
   // livewire/project/shared/environment-variable/add.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Modal from '../components/Modal.svelte';
   import Dropdown from '../components/Dropdown.svelte';
@@ -30,7 +31,7 @@
   const scope = { kind, uuid, env };
   const titles: Record<string, string> = { team: 'Team', project: 'Project', environment: 'Environment', server: 'Server' };
   // svelte-ignore state_referenced_locally
-  document.title = `${titles[kind]} Variables | coolify-rs`;
+  setTitle(`${titles[kind]} Variables`);
   // svelte-ignore state_referenced_locally
   const scopeLabel = titles[kind];
   // svelte-ignore state_referenced_locally
@@ -242,7 +243,7 @@
                           <span class="env-type-desktop text-[13px] text-neutral-500 dark:text-fg-dim">{scopeLabel}</span>
                           <span class="min-w-0 truncate font-mono text-[13px]" title={v.value ?? undefined}>{v.value}</span>
                           <span class="data-table-cell-dash">-</span>
-                          <span class="justify-self-end text-neutral-400 dark:text-fg-faint" title="Built-in variable, managed by coolify-rs"><Reicon name="keys" class="size-3.5" /></span>
+                          <span class="justify-self-end text-neutral-400 dark:text-fg-faint" title="Built-in variable, managed by Coolify"><Reicon name="keys" class="size-3.5" /></span>
                         </div>
                       </div>
                     {:else}

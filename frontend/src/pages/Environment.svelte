@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/project/resource/index.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Dropdown from '../components/Dropdown.svelte';
   import SortHeader from '../components/SortHeader.svelte';
@@ -36,7 +37,7 @@
         }
         data = d;
         setProjectCrumbs(d, env);
-        document.title = `${e.name.slice(0, 10)} > Resources | coolify-rs`;
+        setTitle(`${e.name.slice(0, 10)} > Resources`);
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 404) missing = true;
@@ -278,8 +279,8 @@
     <p class="mt-3 flex items-center gap-1.5 text-[12px] text-neutral-500 dark:text-fg-dim">
       <Reicon name="info-circle" class="size-3.5 shrink-0 text-neutral-400 dark:text-fg-faint" />
       {unported}
-      {unported === 1 ? 'other resource is' : 'other resources are'} not available in coolify-rs yet. Manage {unported === 1 ? 'it' : 'them'} in Coolify
-      for now.
+      {unported === 1 ? 'other resource is' : 'other resources are'} not available here yet. Manage {unported === 1 ? 'it' : 'them'} in
+      upstream Coolify for now.
     </p>
   {/if}
 {/snippet}
@@ -352,8 +353,8 @@
         </Empty>
       {:else if resources === 'unavailable' || (resources && items.length === 0)}
         <Empty
-          title="Resources are not available in coolify-rs yet"
-          description="This environment has resources. Manage them in Coolify for now."
+          title="Resources are not available here yet"
+          description="This environment has resources. Manage them in upstream Coolify for now."
           iconName="layers"
         />
       {:else if resources}

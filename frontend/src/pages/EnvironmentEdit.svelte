@@ -2,6 +2,7 @@
   // Port of upstream livewire/project/environment-edit.blade.php with
   // livewire/project/delete-environment.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import FormInput from '../components/FormInput.svelte';
   import UnsavedBar from '../components/UnsavedBar.svelte';
@@ -37,7 +38,7 @@
       saved = { name: e.name, description: e.description ?? '' };
       name = saved.name;
       description = saved.description;
-      document.title = `${e.name.slice(0, 10)} > Edit | coolify-rs`;
+      setTitle(`${e.name.slice(0, 10)} > Edit`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) missing = true;
       else throw e;

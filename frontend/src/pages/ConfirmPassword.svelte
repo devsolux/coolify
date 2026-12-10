@@ -2,6 +2,7 @@
   // Port of upstream auth/confirm-password.blade.php (Fortify's password.confirm screen). Coming
   // back from it goes to the `intended` page, the dashboard unless a page asked for another.
   import AuthShell from '../components/AuthShell.svelte';
+  import { branding } from '../lib/branding.svelte';
   import Reicon from '../components/Reicon.svelte';
   import FormInput from '../components/FormInput.svelte';
   import { ApiError } from '../lib/api';
@@ -42,7 +43,7 @@
   }
 </script>
 
-<AuthShell title="coolify-rs" description="Confirm your password to continue to this secure area.">
+<AuthShell title={branding.name} description="Confirm your password to continue to this secure area.">
   <div class="flex flex-col gap-4">
     {#if errors.length}
       <div class="flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm border-error/35 bg-error/10 text-error">

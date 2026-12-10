@@ -35,7 +35,7 @@
     <ConfirmModal
       title="Remove unused packages?"
       actions={['Removes packages that nothing needs anymore, and old kernels.', 'The running kernel and the newest kernel stay installed.']}
-      warningMessage="coolify-rs cannot restore removed packages. Check the logs when it is done."
+      warningMessage="Coolify cannot restore removed packages. Check the logs when it is done."
       confirmWithText={false}
       confirmWithPassword={false}
       step2ButtonText="Remove"

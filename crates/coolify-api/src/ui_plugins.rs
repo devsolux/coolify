@@ -263,7 +263,7 @@ async fn panel(
         return Ok(hardened(
             StatusCode::FORBIDDEN,
             "text/plain; charset=utf-8",
-            "Plugin panels are only shown inside coolify-rs.".into(),
+            "Plugin panels are only shown inside Coolify.".into(),
         ));
     }
     if !coolify_plugins::UI_SLOTS.contains(&slot.as_str()) {

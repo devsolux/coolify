@@ -4,6 +4,7 @@
   // main sidebar) and the section; backup/index.blade.php for the Backups page. v4.7.9: a schedule
   // opens in a modal on that page, and the old pages of a schedule redirect to it (`?schedule=`).
   import Empty from '../components/Empty.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import DatabaseHeading from '../components/DatabaseHeading.svelte';
   import DatabaseGeneral from '../components/DatabaseGeneral.svelte';
   import DatabaseDanger from '../components/DatabaseDanger.svelte';
@@ -103,7 +104,7 @@
     }
     dbState = await loadState();
     record = r;
-    document.title = `${r.name.slice(0, 10)} > ${active === 'backups' ? 'Backups' : 'Configuration'} | coolify-rs`;
+    setTitle(`${r.name.slice(0, 10)} > ${active === 'backups' ? 'Backups' : 'Configuration'}`);
     const menu = databaseNavContext(base, active, {
       canUpdate: dbState.can_update,
       canAccessTerminal: session.isAdmin,

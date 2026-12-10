@@ -19,11 +19,15 @@ Moving an existing Coolify server to coolify-rs is a different procedure: see [M
 curl -fsSL https://github.com/devsolux/coolify/releases/latest/download/install.sh | sudo bash
 ```
 
-This installs the newest release. To install a particular one, pass its version:
+This installs the newest release. The installer reads the release's version once, then downloads the files of that
+release's own tag and checks them against its `SHA256SUMS` before it puts anything in place. To install a particular
+release, take the installer from its tag and pass its version:
 
 ```bash
-curl -fsSL https://github.com/devsolux/coolify/releases/latest/download/install.sh | sudo bash -s 1.0.0
+curl -fsSL https://github.com/devsolux/coolify/releases/download/v1.0.1/install.sh | sudo bash -s 1.0.1
 ```
+
+The releases and the image are public: no GitHub account or token is needed.
 
 When the script finishes, open `http://<your-server>:8000` and register. The first account owns the instance.
 Registration stays open for 10 minutes after each start; `docker restart coolify` opens it again. Then add a server,
@@ -34,14 +38,15 @@ the database cannot be read. Running the installer again keeps the secrets, the 
 
 ### Check the files before running them
 
-Each release lists a `SHA256SUMS` file next to the installer files. To read the script before running it:
+Each release has a `SHA256SUMS` file next to the installer files. To read the script before running it:
 
 ```bash
-curl -fsSLO https://github.com/devsolux/coolify/releases/latest/download/install.sh
-curl -fsSLO https://github.com/devsolux/coolify/releases/latest/download/SHA256SUMS
+V=1.0.1
+curl -fsSLO "https://github.com/devsolux/coolify/releases/download/v$V/install.sh"
+curl -fsSLO "https://github.com/devsolux/coolify/releases/download/v$V/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS
 less install.sh
-sudo bash install.sh
+sudo bash install.sh "$V"
 ```
 
 ### Installer settings
@@ -50,7 +55,7 @@ Set these in the environment of `bash`, for example `curl ... | sudo AUTOUPDATE=
 
 | Variable | Meaning |
 |---|---|
-| `COOLIFY_RS_CDN` | Where `install.sh`, `upgrade.sh`, the Compose files and `versions.json` come from. Default: the latest GitHub release. Kept for later upgrades |
+| `COOLIFY_RS_CDN` | Where releases come from. Default: the GitHub releases of devsolux/coolify. Any other address is a mirror: a folder with the files of one release and their `SHA256SUMS`, as `scripts/release-assets.sh` writes them. Kept for later upgrades |
 | `COOLIFY_RS_REGISTRY`, `COOLIFY_RS_IMAGE` | Registry and name of the coolify-rs image. Default `ghcr.io` and `devsolux/coolify-rs`. Kept for later upgrades |
 | `COOLIFY_RS_IMAGE_FILE` | Load the image from a `docker save` file instead of pulling it. Implies `COOLIFY_RS_PULL=false` |
 | `COOLIFY_RS_PULL=false` | Use the image already on the server, now and on later upgrades. Set it back to `true` in `.env` to pull releases again |
@@ -80,7 +85,7 @@ network:
 |---|---|---|
 | `/data/coolify-rs/ssh` | `/data/coolify/ssh` | The pinned host keys (`known_hosts`) and ssh's home folder (`home`). Private keys stay in the database: coolify-rs deletes every file in `keys` when it starts, and writes a key there only while a command runs |
 | `/data/coolify-rs/images` | `/data/coolify/images` | Avatars and project icons |
-| `/data/coolify-rs` | the `coolify-rs-data` volume | The version file, changelogs, database imports waiting to run, webhook receipts of server transfers |
+| `/data/coolify-rs` | the `coolify-rs-data` volume | The version file, the release found by the last update check (`release.json`), database imports waiting to run, webhook receipts of server transfers |
 
 Each container has a memory ceiling, and Docker keeps at most five 20 MB log files of each, even where `install.sh`
 left `/etc/docker/daemon.json` alone (a server with containers running, such as one moved from Coolify):
@@ -138,19 +143,44 @@ startup with a message that names the variable.
 
 ## Upgrade
 
-Use the Upgrade button in the dashboard, turn on automatic updates in Settings, or run on the server:
+Use the Upgrade button in the dashboard, turn on automatic updates in Settings → Updates, or upgrade by hand on the
+server. Settings → Updates has two channels:
+
+- **Stable**: the newest published release of devsolux/coolify that is not a draft or a prerelease, found through
+  GitHub's API without an account. With `COOLIFY_RS_CDN` set to a mirror, the release in that folder.
+- **Custom image**: a tag of `ghcr.io/devsolux/coolify-rs`, such as `pr-1234`. Only an instance admin installs it,
+  and only by hand; it is never installed on a schedule.
+
+Each check finds one release and keeps its exact tag. Before anything changes, coolify-rs downloads that release's
+`SHA256SUMS`, checks every file of the release against it, and checks that its `versions.json` names the release.
+`upgrade.sh` checks the files again on the server. A missing file, a wrong checksum or a source that does not answer
+stops the upgrade with a message, and nothing is replaced. An equal or older release is never installed.
+
+With `COOLIFY_RS_PULL=false`, nothing is upgraded on a schedule, and an upgrade started by hand needs the release's
+image on the server already. Without `COOLIFY_RS_CDN` (and without the `COOLIFY_RS_VERSIONS_URL` that 1.0.x installs
+wrote), updates are off; set it in `/data/coolify/source/.env` and [recreate the container](#change-a-setting).
+
+GitHub lets a server without an account call its API 60 times an hour. The default check runs hourly; when many
+servers share one address and GitHub refuses, the check says so, and a mirror avoids GitHub.
+
+To upgrade by hand, take `upgrade.sh` from the release you want, check it, and run it as root. The helper version is in
+that release's `versions.json`:
 
 ```bash
-bash /data/coolify/source/upgrade.sh <version> <helper version>
+V=1.0.1
+mkdir -p /root/coolify-upgrade-$V && cd /root/coolify-upgrade-$V
+for f in SHA256SUMS upgrade.sh versions.json; do curl -fsSLO "https://github.com/devsolux/coolify/releases/download/v$V/$f"; done
+sha256sum --check --ignore-missing SHA256SUMS
+cp upgrade.sh /data/coolify/source/upgrade.sh
+bash /data/coolify/source/upgrade.sh "$V" <helper version>
 ```
 
-The versions are in the newest release's
-[`versions.json`](https://github.com/devsolux/coolify/releases/latest/download/versions.json).
-`upgrade.sh` downloads the new Compose files to a temporary folder and dumps the database to
-`/data/coolify/backups/coolify-rs-upgrades/`. Only when both succeed does it put the files in `/data/coolify/source`;
-otherwise it stops and the installation stays as it was. A stopped `coolify-db` container is started for the dump. When
-the `coolify-db` volume exists but the container does not, the upgrade stops; `COOLIFY_RS_SKIP_DB_BACKUP=true` (in the
-environment of `upgrade.sh`) upgrades without a dump. To restore a dump:
+`upgrade.sh` takes the other files from the same release and checks them against its `SHA256SUMS`. It downloads them
+to a temporary folder and dumps the database to `/data/coolify/backups/coolify-rs-upgrades/`. Only when both succeed
+does it put the files in `/data/coolify/source`; otherwise it stops and the installation stays as it was. A stopped
+`coolify-db` container is started for the dump. When the `coolify-db` volume exists but the container does not, the
+upgrade stops; `COOLIFY_RS_SKIP_DB_BACKUP=true` (in the environment of `upgrade.sh`) upgrades without a dump. To
+restore a dump:
 
 ```bash
 docker exec -i coolify-db pg_restore -U coolify -d coolify --clean --if-exists < <dump file>
@@ -162,7 +192,7 @@ Upgrading signs everyone out, because coolify-rs keeps sessions in memory.
 
 coolify-rs versions follow [Semantic Versioning](https://semver.org). Each release names the Coolify releases it
 takes over in its release notes (`docs/releases/`): coolify-rs 1.0.0 takes over Coolify 4.7.9 and 4.7.10. The
-dashboard, the upgrade checks and `coolify-rs --version` report the coolify-rs version. `GET /api/v1/version` reports
+dashboard, What's New, the upgrade checks and `coolify-rs --version` report the coolify-rs version. `GET /api/v1/version` reports
 the Coolify version, because API clients compare it with Coolify releases. The database schema is Coolify's, so a
 coolify-rs release only works with a database at the Coolify versions it takes over (see [MIGRATING.md](MIGRATING.md)).
 
@@ -181,8 +211,15 @@ docker build -t "ghcr.io/devsolux/coolify-rs:$VERSION" .
 docker save "ghcr.io/devsolux/coolify-rs:$VERSION" -o coolify-rs.tar
 ```
 
-Copy `coolify-rs.tar` and the `scripts/install` folder to the server. Then, as root on the server, publish the folder at
-an address that both the server and its containers can reach, and run the installer from it:
+Then write the release files with their `SHA256SUMS`, as a release publishes them:
+
+```bash
+scripts/release-assets.sh /tmp/install
+```
+
+Copy `coolify-rs.tar` and the `/tmp/install` folder to the server. Then, as root on the server, publish the folder at an
+address that both the server and its containers can reach, and run the installer from it. The folder is a mirror: the
+installer and later upgrades check its files against its `SHA256SUMS`.
 
 ```bash
 grep -q host.docker.internal /etc/hosts || echo "127.0.0.1 host.docker.internal" >> /etc/hosts

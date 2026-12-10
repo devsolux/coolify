@@ -8,6 +8,8 @@ pub mod grants;
 pub mod ids;
 pub mod naming;
 pub mod plugin_events;
+pub mod product;
+pub mod semver;
 pub mod version;
 
 pub use access::{Abilities, Ability, Role};

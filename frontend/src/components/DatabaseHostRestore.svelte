@@ -317,7 +317,7 @@
     {#if !live}
       <div class="flex flex-col gap-3">
         <Callout type="warning" title="Not live">
-          coolify-rs cannot reach the server{sentence(read.error)} A restore needs the server.
+          Coolify cannot reach the server{sentence(read.error)} A restore needs the server.
         </Callout>
         <button type="button" class="button w-fit" onclick={load} disabled={loading}>{loading ? 'Trying…' : 'Try Again'}</button>
       </div>

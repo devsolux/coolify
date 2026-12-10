@@ -3,11 +3,16 @@
 //! * `/api/*` and `/ui/api/*`: upstream's catch-all (`routes/api.php:462`,
 //!   404 JSON), or 501 when upstream *does* have the route but coolify-rs has
 //!   not ported it, so clients can tell "not ported" from "does not exist".
+//!   A route coolify-rs retired ([`crate::routes::RETIRED`]) does not exist.
 //! * Anything else: the web UI (static files from `ui_dir`, with
-//!   `index.html` as the single-page-app fallback).
+//!   `index.html` as the single-page-app fallback). An HTML document is
+//!   rendered with the instance's display name ([`crate::shell`]) and
+//!   validated by an `ETag` of what was rendered, so a rename is never hidden
+//!   by a cached title. Other files keep `ServeDir`'s conditional requests.
 
 use std::sync::LazyLock;
 
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -50,7 +55,20 @@ static UPSTREAM: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Whether `path` is one of [`crate::routes::RETIRED`], also under `/ui/`.
+pub fn is_retired_route(method: &str, path: &str) -> bool {
+    let path = path.trim_matches('/');
+    let path = path.strip_prefix("ui/").unwrap_or(path);
+    let method = if method == "HEAD" { "GET" } else { method };
+    crate::routes::RETIRED
+        .iter()
+        .any(|(m, uri)| *m == method && *uri == path)
+}
+
 pub fn upstream_has_route(method: &str, path: &str) -> bool {
+    if is_retired_route(method, path) {
+        return false;
+    }
     let path = path.trim_matches('/');
     let path = path.strip_prefix("ui/").unwrap_or(path);
     let segs: Vec<&str> = path.split('/').collect();
@@ -133,7 +151,11 @@ pub async fn fallback(State(state): State<AppState>, mut req: Request) -> Respon
     if matches!(answer, Some(PageAnswer::Login)) {
         return (StatusCode::FOUND, [(header::LOCATION, "/login")]).into_response();
     }
-    if answer.is_some() {
+    let refused = match answer {
+        Some(PageAnswer::Status(status)) => Some(status),
+        _ => None,
+    };
+    if refused.is_some() {
         // A 304 would hide the status.
         req.headers_mut().remove(header::IF_MODIFIED_SINCE);
         req.headers_mut().remove(header::IF_NONE_MATCH);
@@ -142,13 +164,36 @@ pub async fn fallback(State(state): State<AppState>, mut req: Request) -> Respon
     let svc = ServeDir::new(&dir)
         .append_index_html_on_directories(true)
         .fallback(ServeFile::new(&index));
-    let mut res = match svc.oneshot(req).await {
+    // What the path serves, read without the request's conditions and ranges: an HTML document
+    // is rendered, so `ServeDir`'s 304s and partial answers (from the file's date) cannot apply.
+    let Ok(probe) = Request::builder()
+        .method(Method::GET)
+        .uri(req.uri().clone())
+        .body(Body::empty())
+    else {
+        return ApiError::Internal.into_response();
+    };
+    let probed = match svc.clone().oneshot(probe).await {
         Ok(r) => r.into_response(),
         Err(_) => return ApiError::Internal.into_response(),
     };
-    if let Some(PageAnswer::Status(status)) = answer {
-        *res.status_mut() = status;
-    }
+    let html = probed.status() == StatusCode::OK && is_html(probed.headers());
+    let mut res = if html {
+        match shell_response(&state, probed, req.method(), req.headers(), refused).await {
+            Ok(r) => r,
+            Err(e) => return e.into_response(),
+        }
+    } else {
+        drop(probed);
+        let mut res = match svc.oneshot(req).await {
+            Ok(r) => r.into_response(),
+            Err(_) => return ApiError::Internal.into_response(),
+        };
+        if let Some(status) = refused {
+            *res.status_mut() = status;
+        }
+        res
+    };
     let h = res.headers_mut();
     h.insert(
         header::CONTENT_SECURITY_POLICY,
@@ -163,15 +208,74 @@ pub async fn fallback(State(state): State<AppState>, mut req: Request) -> Respon
         HeaderValue::from_static("same-origin"),
     );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    let html = h
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|t| t.starts_with("text/html"));
+    let html = html || is_html(h);
     h.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static(cache_control(&path, html)),
     );
     res
+}
+
+fn is_html(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.starts_with("text/html"))
+}
+
+/// The largest HTML document the shell renders; the built `index.html` is a few hundred bytes.
+const SHELL_LIMIT: usize = 4 * 1024 * 1024;
+
+/// `probed`, an HTML document, with the display name written in. The answer has no
+/// `Last-Modified` (the name changes without the file) and a strong `ETag` of the rendered bytes;
+/// a refused page keeps its status and is never a 304. HEAD gets the same headers and no body.
+async fn shell_response(
+    state: &AppState,
+    probed: Response,
+    method: &Method,
+    headers: &HeaderMap,
+    refused: Option<StatusCode>,
+) -> Result<Response, ApiError> {
+    let content_type = probed
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .cloned()
+        .unwrap_or(HeaderValue::from_static("text/html; charset=utf-8"));
+    let template = axum::body::to_bytes(probed.into_body(), SHELL_LIMIT)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let name = crate::shell::display_name(state).await;
+    let body = crate::shell::render(&String::from_utf8_lossy(&template), &name);
+    let etag = crate::shell::etag(&body);
+    let etag_value = HeaderValue::from_str(&etag).map_err(|_| ApiError::Internal)?;
+    let builder = Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::ETAG, etag_value);
+    let response = if refused.is_none() && none_match(headers, &etag) {
+        builder.status(StatusCode::NOT_MODIFIED).body(Body::empty())
+    } else {
+        let builder = builder
+            .status(refused.unwrap_or(StatusCode::OK))
+            .header(header::CONTENT_LENGTH, body.len());
+        if *method == Method::HEAD {
+            builder.body(Body::empty())
+        } else {
+            builder.body(Body::from(body))
+        }
+    };
+    response.map_err(|_| ApiError::Internal)
+}
+
+/// `If-None-Match` against `etag`, with the weak comparison RFC 9110 asks for there.
+fn none_match(headers: &HeaderMap, etag: &str) -> bool {
+    let strip = |t: &str| t.trim().trim_start_matches("W/").to_owned();
+    let ours = strip(etag);
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|t| t.trim() == "*" || strip(t) == ours)
 }
 
 /// Hashed assets can be cached forever; the HTML shell must not be. `PreventHtmlTransform`: HTML
@@ -201,6 +305,22 @@ mod tests {
         assert!(!upstream_has_route("PUT", "/api/v1/servers"));
     }
 
+    /// Retired routes are in the inventory, so without the list they would answer 501.
+    #[test]
+    fn retired_routes_do_not_exist() {
+        assert!(is_retired_route("POST", "/api/feedback"));
+        assert!(is_retired_route("POST", "/ui/api/feedback/"));
+        assert!(!upstream_has_route("POST", "/api/feedback"));
+        assert!(!upstream_has_route("POST", "/ui/api/feedback"));
+        assert!(!is_retired_route("GET", "/api/feedback"));
+        let inventory = INVENTORY.contains("\"uri\": \"api/feedback\"")
+            || INVENTORY.contains("\"uri\":\"api/feedback\"");
+        assert!(
+            inventory,
+            "the upstream inventory no longer lists api/feedback"
+        );
+    }
+
     #[test]
     fn html_is_not_transformed_by_proxies() {
         assert_eq!(cache_control("/", true), "no-cache, no-transform");
@@ -210,6 +330,20 @@ mod tests {
             cache_control("/assets/index-abc.js", false),
             "public, max-age=31536000, immutable"
         );
+    }
+
+    #[test]
+    fn conditional_requests_on_the_shell() {
+        let mut h = HeaderMap::new();
+        assert!(!none_match(&h, "\"abc\""));
+        h.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_static("\"x\", W/\"abc\""),
+        );
+        assert!(none_match(&h, "\"abc\""));
+        assert!(!none_match(&h, "\"abd\""));
+        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
+        assert!(none_match(&h, "\"abd\""));
     }
 
     #[test]

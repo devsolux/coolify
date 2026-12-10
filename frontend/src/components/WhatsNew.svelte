@@ -1,9 +1,11 @@
 <script lang="ts">
-  // Port of upstream livewire/settings-dropdown.blade.php, trigger account-menu.
+  // Port of upstream livewire/settings-dropdown.blade.php, trigger account-menu. The entries are the
+  // releases of coolify-rs's CHANGELOG.md, newest first, as the server orders them (ADR 0020).
   import { untrack } from 'svelte';
   import Reicon from './Reicon.svelte';
   import { request } from '../lib/api';
   import { portal } from '../lib/portal';
+  import { RELEASE_NOTES, sanitizeHtml } from '../lib/sanitize';
 
   interface Entry {
     tag_name: string;
@@ -11,12 +13,15 @@
     content: string;
     content_html: string;
     published_at: string;
+    /** The release's page on GitHub. */
+    url: string;
     is_read: boolean;
   }
 
   let { onopen }: { onopen?: () => void } = $props();
 
   let entries = $state<Entry[]>([]);
+  let failed = $state(false);
   let currentVersion = $state('');
   let open = $state(false);
   let search = $state('');
@@ -29,7 +34,8 @@
       entries = d.entries;
       currentVersion = d.current_version;
     } catch {
-      // No changelog files: the modal says there are no updates.
+      // The panel says that the release notes could not be loaded.
+      failed = true;
     }
   });
 
@@ -38,7 +44,8 @@
     const q = search.trim().toLowerCase();
     return entries
       .filter((e) => !q || e.title.toLowerCase().includes(q) || e.content.toLowerCase().includes(q) || e.tag_name.toLowerCase().includes(q))
-      .sort((a, b) => (a.is_read !== b.is_read ? (a.is_read ? 1 : -1) : +new Date(b.published_at) - +new Date(a.published_at)));
+      // Unread first; otherwise the server's order (a stable sort keeps it for releases of one day).
+      .sort((a, b) => (a.is_read === b.is_read ? 0 : a.is_read ? 1 : -1));
   });
   const lastPage = $derived(Math.max(1, Math.ceil(filtered.length / perPage)));
   const visible = $derived(filtered.slice((page - 1) * perPage, page * perPage));
@@ -145,7 +152,7 @@
                       <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <a
-                            href="https://github.com/coollabsio/coolify/releases/tag/{entry.tag_name}"
+                            href={entry.url}
                             target="_blank"
                             rel="noopener noreferrer"
                             class="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-black hover:text-accent dark:text-fg"
@@ -157,7 +164,7 @@
                             <span class="rounded-md bg-success/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-success">Current</span>
                           {/if}
                           <span class="text-xs text-neutral-500 dark:text-fg-faint">
-                            {new Date(entry.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                            {new Date(entry.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}
                           </span>
                         </div>
                       </div>
@@ -176,7 +183,7 @@
                       class="max-w-none text-sm leading-6 text-neutral-600 dark:text-fg-dim [&_a]:font-medium [&_a]:text-accent [&_code]:rounded [&_code]:bg-neutral-100 [&_code]:px-1 [&_code]:py-0.5 dark:[&_code]:bg-white/[0.06] [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-black dark:[&_h2]:text-fg [&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-black dark:[&_h3]:text-fg [&_li]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
                     >
                       <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-                      {@html entry.content_html}
+                      {@html sanitizeHtml(entry.content_html, RELEASE_NOTES)}
                     </div>
                   </article>
                 {/each}
@@ -188,7 +195,7 @@
                 </div>
                 <h3 class="text-sm font-medium text-black dark:text-fg">No updates found</h3>
                 <p class="mt-1 max-w-sm text-sm text-neutral-500 dark:text-fg-faint">
-                  {#if search.trim() !== ''}<span>No releases match your search.</span>{:else}<span>There are no product updates available yet.</span>{/if}
+                  {#if search.trim() !== ''}<span>No releases match your search.</span>{:else if failed}<span>The release notes could not be loaded. Reload the page to try again.</span>{:else}<span>There are no product updates available yet.</span>{/if}
                 </p>
               </div>
             {/if}

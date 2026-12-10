@@ -2,6 +2,7 @@
   // Port of upstream livewire/storage/show.blade.php, livewire/storage/form.blade.php and
   // livewire/storage/resources.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Checkbox from '../components/Checkbox.svelte';
@@ -80,7 +81,7 @@
       throw e;
     }
     data = d;
-    document.title = `${d.name.length > 20 ? `${d.name.slice(0, 20)}...` : d.name} | Storage | coolify-rs`;
+    setTitle(`${d.name.length > 20 ? `${d.name.slice(0, 20)}...` : d.name} | Storage`);
     applyForm(d);
     setCrumbs(d, d.is_usable);
     page.navContext = {
@@ -306,8 +307,8 @@
                     <FormInput id="key" label="Access key" disabled value="Hidden (only admins can view)" />
                     <FormInput id="secret" label="Secret key" disabled value="Hidden (only admins can view)" />
                   {/if}
-                  <Checkbox id="usePathStyleEndpoint" label="Use path-style URLs" helper="Turn this off for providers that only accept virtual-hosted-style URLs (bucket.endpoint). coolify-rs turns it off for Alibaba Cloud OSS, Tencent Cloud COS, and Volcengine TOS, and when the provider rejects path-style URLs." disabled={!canUpdate} bind:checked={form.use_path_style_endpoint} onchange={() => (usePathStyleEndpointChanged = true)} />
-                  <Checkbox id="skipTlsVerification" label="Skip TLS certificate verification" helper="Turn this on only for an endpoint with a self-signed or private CA certificate. coolify-rs and the backup helper then accept any certificate, so an attacker on the network path can read or change your backups. Browsers that download files from this storage must still trust the certificate." disabled={!canUpdate} bind:checked={form.skip_tls_verification} />
+                  <Checkbox id="usePathStyleEndpoint" label="Use path-style URLs" helper="Turn this off for providers that only accept virtual-hosted-style URLs (bucket.endpoint). Coolify turns it off for Alibaba Cloud OSS, Tencent Cloud COS, and Volcengine TOS, and when the provider rejects path-style URLs." disabled={!canUpdate} bind:checked={form.use_path_style_endpoint} onchange={() => (usePathStyleEndpointChanged = true)} />
+                  <Checkbox id="skipTlsVerification" label="Skip TLS certificate verification" helper="Turn this on only for an endpoint with a self-signed or private CA certificate. Coolify and the backup helper then accept any certificate, so an attacker on the network path can read or change your backups. Browsers that download files from this storage must still trust the certificate." disabled={!canUpdate} bind:checked={form.skip_tls_verification} />
                 {:else}
                   <div class="lg:col-span-2">
                     {#if data.type === 'webdav'}
@@ -339,7 +340,7 @@
                         label="Host key fingerprint"
                         disabled
                         value={data.sftp_host_key_fingerprint ?? 'Not saved yet. Validate the connection to save it.'}
-                        helper="coolify-rs saves the host key of the server when you validate the connection, and refuses the server when the key changes. Backups do not save a new key. Reset it only when you know why the key changed."
+                        helper="Coolify saves the host key of the server when you validate the connection, and refuses the server when the key changes. Backups do not save a new key. Reset it only when you know why the key changed."
                       />
                       {#if canUpdate && data.sftp_host_key_fingerprint}
                         <button type="button" class="button" onclick={resetHostKey}>Reset host key</button>
@@ -425,7 +426,7 @@
                 <p>
                   Permanently delete
                   <strong class="font-semibold text-black dark:text-fg">{data.name}</strong>
-                  from coolify-rs. Existing objects in the bucket are not deleted.
+                  from Coolify. Existing objects in the bucket are not deleted.
                 </p>
                 <ul class="space-y-1 text-xs">
                   <li>• Backup schedules pointing at this storage will stop writing to S3.</li>
@@ -433,7 +434,7 @@
                     <li>• {data.backup_count} backup schedule(s) currently use this destination.</li>
                   {/if}
                   <li>• Bucket contents on the provider are left untouched.</li>
-                  <li>• This storage destination cannot be restored from coolify-rs after deletion.</li>
+                  <li>• This storage destination cannot be restored from Coolify after deletion.</li>
                 </ul>
                 {#snippet action()}
                   {#if canUpdate}
@@ -460,7 +461,7 @@
   <ConfirmModal
     title="Confirm Storage Deletion?"
     actions={[
-      'The selected storage location will be permanently deleted from coolify-rs.',
+      'The selected storage location will be permanently deleted from Coolify.',
       ...(data.backup_count > 0 ? [`${data.backup_count} backup schedule(s) will stop saving to S3. Existing objects in this storage will not be deleted.`] : []),
     ]}
     confirmationText={data.name}

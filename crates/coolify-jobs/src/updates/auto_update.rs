@@ -46,11 +46,11 @@ pub async fn failed(jobs: &Jobs, reason: &str) {
 }
 
 fn started_message(current_version: &str, target_version: &str) -> String {
-    format!("Automatic update started: coolify-rs {current_version} to {target_version}.")
+    format!("Automatic update started: Coolify {current_version} to {target_version}.")
 }
 
 fn finished_message(running_version: &str) -> String {
-    format!("Automatic update finished: coolify-rs is now on {running_version}.")
+    format!("Automatic update finished: Coolify is now on {running_version}.")
 }
 
 /// `notifyFailure($reason)`'s message. `base_url` is `base_url()`.
@@ -109,7 +109,7 @@ pub fn attempt_result(
         started_at.is_none_or(|at| at < now - chrono::Duration::minutes(RESULT_TIMEOUT_MINUTES));
     if timed_out && !is_running(status, now) {
         return AttemptResult::Failed(format!(
-            "coolify-rs {target_version} did not start within {RESULT_TIMEOUT_MINUTES} minutes. coolify-rs {running_version} is still running. {LOG_HINT}"
+            "Coolify {target_version} did not start within {RESULT_TIMEOUT_MINUTES} minutes. Coolify {running_version} is still running. {LOG_HINT}"
         ));
     }
     AttemptResult::Pending
@@ -250,11 +250,11 @@ mod tests {
         );
         assert_eq!(
             finished_message("1.0.1"),
-            "Automatic update finished: coolify-rs is now on 1.0.1."
+            "Automatic update finished: Coolify is now on 1.0.1."
         );
         assert_eq!(
             started_message("1.0.0", "1.0.1"),
-            "Automatic update started: coolify-rs 1.0.0 to 1.0.1."
+            "Automatic update started: Coolify 1.0.0 to 1.0.1."
         );
     }
 
@@ -300,7 +300,7 @@ mod tests {
     fn an_attempt_that_never_reaches_the_target_times_out() {
         let started = Some(at("2026-11-10T12:00:00Z"));
         let timeout = AttemptResult::Failed(
-            "coolify-rs 1.0.1 did not start within 30 minutes. coolify-rs 1.0.0 is still running. Log: /data/coolify/source/upgrade-*.log"
+            "Coolify 1.0.1 did not start within 30 minutes. Coolify 1.0.0 is still running. Log: /data/coolify/source/upgrade-*.log"
                 .to_owned(),
         );
         // Within the timeout the result is not known yet.

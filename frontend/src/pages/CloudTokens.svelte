@@ -4,6 +4,7 @@
   // livewire/security/cloud-provider-token-form.blade.php and the modal of
   // livewire/security/cloud-provider-token/show.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Modal from '../components/Modal.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -16,7 +17,7 @@
   import { securityUi, dateTimeOf, type CloudTokenRow } from '../lib/securityApi';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Cloud Tokens | coolify-rs';
+  setTitle('Cloud Tokens');
 
   let tokens = $state<CloudTokenRow[] | null>(null);
   async function load() {

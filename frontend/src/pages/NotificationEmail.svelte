@@ -2,6 +2,7 @@
   // Port of upstream livewire/notifications/email.blade.php (App\Livewire\Notifications\Email with
   // App\Livewire\Concerns\ManagesSmtpServers).
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import FormInput from '../components/FormInput.svelte';
   import Listbox from '../components/Listbox.svelte';
   import Checkbox from '../components/Checkbox.svelte';
@@ -17,7 +18,7 @@
   import { emailProviderLabels, emailProviderOptions, type EmailProvider, type SmtpFieldKeys } from '../lib/smtpServers';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Notifications | coolify-rs';
+  setTitle('Notifications');
 
   let data = $state<ChannelData | null>(null);
   let form = $state<Values>({});

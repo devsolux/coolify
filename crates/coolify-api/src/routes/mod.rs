@@ -95,6 +95,14 @@ const WD: &[&[Ability]] = &[&[Write], &[Deploy]];
 /// (`add_access_grants_to_team_members_and_tokens` gave it to tokens that could write).
 const DEL: &[&[Ability]] = &[&[Ability::Delete]];
 
+/// Upstream routes coolify-rs retired on purpose (ADR 0020). They are still in the generated
+/// inventory of upstream's routes, but answer 404 like a route that does not exist, never 501
+/// "not ported", and nothing behind them runs.
+pub const RETIRED: &[(&str, &str)] = &[
+    // `OtherController::feedback`: the feedback form and its Discord delivery are gone.
+    ("POST", "api/feedback"),
+];
+
 pub const ROUTES: &[RouteSpec] = &[
     RouteSpec {
         method: "GET",
@@ -336,12 +344,6 @@ pub const ROUTES: &[RouteSpec] = &[
         uri: "api/v1/mcp/disable",
         group: Group::Disable,
         abilities: W,
-    },
-    RouteSpec {
-        method: "POST",
-        uri: "api/feedback",
-        group: Group::Public,
-        abilities: NONE,
     },
     RouteSpec {
         method: "GET",
@@ -2372,7 +2374,6 @@ pub fn router(state: AppState) -> Router {
         ("GET", "api/v1/dns/zones", on_get(dns_records::zones)),
         ("POST", "api/v1/mcp/enable", on_post(misc::enable_mcp)),
         ("POST", "api/v1/mcp/disable", on_post(misc::disable_mcp)),
-        ("POST", "api/feedback", on_post(misc::feedback)),
         ("GET", "api/health", on_get(misc::health)),
         ("GET", "api/v1/health", on_get(misc::health)),
         ("GET", "api/v1/disable", on_get(misc::post_required)),
@@ -3977,7 +3978,6 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::ui_settings::routes(state.clone()))
         .merge(crate::ui_layout::routes(state.clone()))
         .merge(crate::ui_boarding::routes(state.clone()))
-        .merge(crate::ui_help::routes(state.clone()))
         .merge(crate::ui_terminal::routes(state.clone()))
         .merge(crate::ui_plugins::routes(state.clone()))
         .merge(crate::ui_database_hosts::routes(state.clone()))

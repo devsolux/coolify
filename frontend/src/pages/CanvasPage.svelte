@@ -3,6 +3,7 @@
   // Project\ProjectsCanvas, Project\EnvironmentCanvas, Tags\Canvas and SharedVariables\Canvas with their Blade views.
   // The page is a shell; upstream's Svelte canvas renders it from /canvas/api.
   import CanvasHost from '../components/CanvasHost.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import CanvasViewLink from '../components/CanvasViewLink.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
   import FormInput from '../components/FormInput.svelte';
@@ -74,7 +75,7 @@
       .then((s) => {
         shell = s;
         rememberView(remembered[kind], 'canvas');
-        document.title = pageTitle(s);
+        setTitle(pageTitle(s));
         if (kind === 'server') loadServerContext(uuid, 'resources');
         if (kind === 'project' || kind === 'project_variables') uiApi.project(uuid).then((d) => setProjectCrumbs(d));
         if (kind === 'environment' || kind === 'environment_variables') uiApi.project(uuid).then((d) => setProjectCrumbs(d, environment));
@@ -84,22 +85,22 @@
 
   function pageTitle(s: Shell): string {
     const scope = scopes[kind];
-    if (scope) return `${scope} Variables > Canvas | coolify-rs`;
+    if (scope) return `${scope} Variables > Canvas`;
     switch (kind) {
       case 'dashboard':
-        return 'Dashboard > Canvas | coolify-rs';
+        return 'Dashboard > Canvas';
       case 'servers':
-        return 'Servers > Canvas | coolify-rs';
+        return 'Servers > Canvas';
       case 'server':
-        return `${s.server?.name} > Canvas | coolify-rs`;
+        return `${s.server?.name} > Canvas`;
       case 'projects':
-        return 'Projects > Canvas | coolify-rs';
+        return 'Projects > Canvas';
       case 'project':
-        return `${s.project?.name} > Canvas | coolify-rs`;
+        return `${s.project?.name} > Canvas`;
       case 'environment':
-        return `${s.environment?.name} > Canvas | coolify-rs`;
+        return `${s.environment?.name} > Canvas`;
       default:
-        return 'Tags > Canvas | coolify-rs';
+        return 'Tags > Canvas';
     }
   }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/security/cloud-init-script/show.blade.php (the page).
   import FormInput from '../components/FormInput.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import FormTextarea from '../components/FormTextarea.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import UnsavedBar from '../components/UnsavedBar.svelte';
@@ -29,7 +30,7 @@
     savedName = s.name;
     saved = JSON.stringify([name, script]);
     loaded = true;
-    document.title = `${s.name} | Cloud-Init Scripts | coolify-rs`;
+    setTitle(`${s.name} | Cloud-Init Scripts`);
   }
   load();
 

@@ -24,7 +24,7 @@ use crate::ui_server_general::SERVER_PAGE;
 
 const UNAUTHORIZED: &str = "This action is unauthorized.";
 /// `Server::assertNotTransferredAway()`
-const TRANSFERRED: &str = "This server is managed by another coolify-rs instance.";
+const TRANSFERRED: &str = "This server is managed by another Coolify instance.";
 
 pub fn routes() -> Router<AppState> {
     Router::new()

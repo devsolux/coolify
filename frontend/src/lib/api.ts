@@ -121,6 +121,8 @@ export interface SessionInfo {
   } | null;
   csrf_token: string;
   version: string;
+  /** The instance's display name (ADR 0020). */
+  display_name?: string;
   features: { private_keys: boolean; read_only: boolean; dev?: boolean; cloud?: boolean; impersonating?: boolean };
 }
 

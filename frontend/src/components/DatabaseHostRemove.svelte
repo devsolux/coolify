@@ -68,7 +68,7 @@
       if (wrong) return wrong;
       throw e;
     }
-    notify.ok('Database host forgotten', `coolify-rs no longer manages ${server}. Nothing on the server changed.`);
+    notify.ok('Database host forgotten', `Coolify no longer manages ${server}. Nothing on the server changed.`);
     await hostNav.load();
     router.go('/database-hosts');
   }
@@ -90,12 +90,12 @@
 
 <SettingsSection
   title="Remove Database Host"
-  description="coolify-rs stops managing this server. Its databases keep running, with their data, accounts and certificates."
+  description="Coolify stops managing this server. Its databases keep running, with their data, accounts and certificates."
 >
   <div class="flex flex-col gap-3">
     {#if setUp}
       <p class="text-[13px] leading-5 text-neutral-600 dark:text-fg-dim">
-        Afterwards the server is an ordinary server in coolify-rs again. A removed host is not added again: to manage its
+        Afterwards the server is an ordinary server in Coolify again. A removed host is not added again: to manage its
         databases here later, recover its backups onto a new server.
       </p>
     {:else}
@@ -112,7 +112,7 @@
     </div>
     {#if setUp}
       <p class="text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">
-        Forget Host is for a server that is gone for good: coolify-rs drops its records of the host without reaching the
+        Forget Host is for a server that is gone for good: Coolify drops its records of the host without reaching the
         server, and changes nothing on it.
       </p>
     {/if}
@@ -139,11 +139,11 @@
       },
     ]}
     actions={[
-      `coolify-rs stops managing ${server}: its pages, tasks and alerts in coolify-rs end.`,
+      `Coolify stops managing ${server}: its pages, tasks and alerts in Coolify end.`,
       'The databases keep running on the server, with their data, accounts and certificates.',
-      'A removed host is not added again. To manage its databases in coolify-rs later, recover its backups onto a new server.',
+      'A removed host is not added again. To manage its databases in Coolify later, recover its backups onto a new server.',
     ]}
-    warningMessage="Applications keep connecting as before. Unless you stop the timers, the host keeps backing itself up and checking its health, but nobody watches it from coolify-rs any more."
+    warningMessage="Applications keep connecting as before. Unless you stop the timers, the host keeps backing itself up and checking its health, but nobody watches it from Coolify any more."
     confirmationText={server}
     confirmationLabel="Type the server name to confirm"
     shortConfirmationLabel="Server name"
@@ -160,11 +160,11 @@
   <ConfirmModal
     title="Forget this database host?"
     actions={[
-      `coolify-rs drops its records of the host on ${server}, without reaching the server.`,
+      `Coolify drops its records of the host on ${server}, without reaching the server.`,
       'Nothing on the server changes: its databases, timers and agent stay as they are.',
       'The tasks stay in Activity until they expire.',
       ...(setUp
-        ? ['This cannot be undone. A host that still runs is not added to coolify-rs again: only a recovery onto a new server brings its databases back.']
+        ? ['This cannot be undone. A host that still runs is not added to Coolify again: only a recovery onto a new server brings its databases back.']
         : []),
     ]}
     warningMessage="Use this only when the server is gone for good, or when its setup failed. A host that still runs keeps backing itself up into the same place."
@@ -186,7 +186,7 @@
   <DatabaseHostTaskSheet
     server={uuid}
     {job}
-    done="coolify-rs no longer manages this server. Its databases keep running."
+    done="Coolify no longer manages this server. Its databases keep running."
     onclose={closeSheet}
     onended={(j) => {
       removed = j.state === 'succeeded';

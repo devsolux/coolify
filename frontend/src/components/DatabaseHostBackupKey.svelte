@@ -62,7 +62,7 @@
     </p>
   {:else}
     <p class="max-w-[640px] text-[13px] leading-5 text-neutral-700 dark:text-fg-dim">
-      {KEY_NOTICE} That holds for the backups in S3 too. coolify-rs never shows or stores the key.
+      {KEY_NOTICE} That holds for the backups in S3 too. Coolify never shows or stores the key.
     </p>
     <ol class="flex max-w-[640px] list-decimal flex-col gap-2 pl-5 text-[13px] leading-5 text-neutral-700 dark:text-fg-dim">
       <li>

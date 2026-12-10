@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream auth/two-factor-challenge.blade.php (TwoFactorAuthenticatedSessionController).
   import { onMount, tick } from 'svelte';
+  import { branding } from '../lib/branding.svelte';
   import AuthAlert from '../components/AuthAlert.svelte';
   import AuthShell from '../components/AuthShell.svelte';
   import ErrorPage from '../components/ErrorPage.svelte';
@@ -81,7 +82,7 @@
 {#if throttled}
   <ErrorPage code={429} />
 {:else if ready}
-  <AuthShell title="coolify-rs" description="Verify your identity to finish signing in.">
+  <AuthShell title={branding.name} description="Verify your identity to finish signing in.">
     <div class="flex flex-col gap-4">
       {#if status}<AuthAlert type="success">{status}</AuthAlert>{/if}
       {#if errors.length}<AuthAlert type="error" messages={errors} />{/if}

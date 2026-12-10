@@ -15,8 +15,8 @@ use coolify_db::instance_settings as settings;
 use coolify_db::records::Record;
 use coolify_db::servers::{self, ColumnValue};
 use coolify_domain::version::RELEASE;
+use coolify_jobs::server_ops::Srv;
 use coolify_jobs::server_ops::proxy as proxy_ops;
-use coolify_jobs::server_ops::{Srv, version_compare, versions_data};
 use serde_json::{Map, Value, json};
 
 use crate::audit::Meta;
@@ -329,6 +329,10 @@ fn general_values(row: &Record) -> Value {
         "public_port_min": row.get("public_port_min"),
         "public_port_max": row.get("public_port_max"),
         "instance_name": row.get("instance_name"),
+        // What the web UI shows for the instance (ADR 0020), so it never applies the rule itself.
+        "display_name": coolify_domain::product::display_name(
+            row.get("instance_name").and_then(Value::as_str),
+        ),
         "public_ipv4": row.get("public_ipv4"),
         "public_ipv6": row.get("public_ipv6"),
         "instance_timezone": row.get("instance_timezone"),
@@ -979,7 +983,6 @@ fn advanced_values(row: &Record) -> Value {
         "is_api_enabled": or("is_api_enabled", false),
         "disable_two_step_confirmation": or("disable_two_step_confirmation", false),
         "is_passkey_enabled": or("is_passkey_enabled", true),
-        "is_sponsorship_popup_enabled": or("is_sponsorship_popup_enabled", false),
         "is_wire_navigate_enabled": or("is_wire_navigate_enabled", true),
         "is_mcp_server_enabled": or("is_mcp_server_enabled", false),
         "webhook_allowed_internal_hosts": hosts,
@@ -1200,7 +1203,8 @@ async fn advanced_action(
         "do_not_track",
         "is_dns_validation_enabled",
         "is_api_enabled",
-        "is_sponsorship_popup_enabled",
+        // Not `is_sponsorship_popup_enabled`: the sponsorship reminder is gone (ADR 0020), and the
+        // column keeps whatever an older build or Coolify stored.
         "disable_two_step_confirmation",
         "is_passkey_enabled",
         "is_wire_navigate_enabled",
@@ -1289,7 +1293,8 @@ fn updates_values(row: &Record) -> Value {
         "update_check_frequency": row.get("update_check_frequency"),
         "is_auto_update_enabled": row.get("is_auto_update_enabled"),
         "docker_registry_url": row.get("docker_registry_url").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("docker.io"),
-        "update_channel": row.get("update_channel").and_then(Value::as_str).unwrap_or("stable"),
+        // Coolify's preview and nightly, or anything else stored, read as Stable (ADR 0020).
+        "update_channel": coolify_jobs::updates::UpdateChannel::from_settings(row).channel,
         "update_custom_tag": row.get("update_custom_tag"),
     })
 }
@@ -1304,7 +1309,7 @@ fn update_channel_errors(v: &Map<String, Value>, errors: &mut Map<String, Value>
                 json!(["The update channel field is required."]),
             );
         }
-        Some(c) if !matches!(c, "stable" | "preview" | "nightly" | "custom") => {
+        Some(c) if !coolify_jobs::updates::CHANNELS.contains(&c) => {
             errors.insert(
                 "update_channel".into(),
                 json!(["The selected update channel is invalid."]),
@@ -1326,7 +1331,7 @@ fn update_channel_errors(v: &Map<String, Value>, errors: &mut Map<String, Value>
                 json!(["The update custom tag field must not be greater than 128 characters."]),
             );
         }
-        Some(tag) if !CUSTOM_TAG.is_match(tag) => {
+        Some(tag) if !coolify_jobs::updates::valid_custom_tag(tag) => {
             errors.insert(
                 "update_custom_tag".into(),
                 json!(["The update custom tag field format is invalid."]),
@@ -1336,30 +1341,23 @@ fn update_channel_errors(v: &Map<String, Value>, errors: &mut Map<String, Value>
     }
 }
 
-static CUSTOM_TAG: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$").unwrap_or_else(|_| unreachable!())
-});
-
-/// `get_latest_version_of_coolify()`, including what `CheckForUpdatesJob` fetched: the version of
-/// the channel this instance follows.
-fn latest_version(state: &AppState, channel: &coolify_jobs::updates::UpdateChannel) -> String {
-    let path = data_versions_path(state);
-    let data = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .unwrap_or_else(versions_data);
-    coolify_jobs::updates::latest_in(&data, channel, RELEASE).unwrap_or_else(|| "0.0.0".to_owned())
+/// The Stable release the last check resolved, when it came from this installation's release
+/// source (ADR 0020). Nothing else counts: not the versions file of Coolify or of an older build.
+fn cached_stable() -> Option<coolify_domain::semver::Version> {
+    let source = coolify_jobs::updates::release::Source::from_env()?;
+    coolify_jobs::updates::release::cached(&coolify_jobs::updates::release::cache_path(), &source)
 }
 
-/// The file the update check writes, so the dashboard and the upgrade read the same one.
-fn data_versions_path(_state: &AppState) -> std::path::PathBuf {
-    coolify_jobs::updates::versions_path()
+/// `get_latest_version_of_coolify()`: the cached Stable release, or this release.
+fn latest_version() -> String {
+    cached_stable().map_or_else(|| RELEASE.to_owned(), |v| v.to_string())
 }
 
 /// `Upgrade::refreshUpgradeState`.
 async fn refresh_upgrade_state(state: &AppState) -> Result<Value, ApiError> {
     let row = settings::row(&state.db).await?;
     let channel = coolify_jobs::updates::UpdateChannel::from_settings(&row);
+    let config = coolify_jobs::updates::release::UpdateConfig::from_env();
     let current = RELEASE.to_owned();
     // A custom image: the full button upgrades to the tag, the badge stays off.
     if channel.is_custom() {
@@ -1369,10 +1367,15 @@ async fn refresh_upgrade_state(state: &AppState) -> Result<Value, ApiError> {
             "current_version": current,
             "custom": true,
             "update_channel": channel.channel,
+            "updates_off": config.source.is_none(),
+            "local_image": !config.pull,
         }));
     }
-    let latest = latest_version(state, &channel);
-    let newer = version_compare(&latest, &current) == std::cmp::Ordering::Greater;
+    let latest = latest_version();
+    let newer = cached_stable().is_some_and(|v| {
+        coolify_domain::semver::Version::parse(&current)
+            .is_some_and(|running| v.precedence(&running).is_gt())
+    });
     let mut flag = row.get("new_version_available") == Some(&json!(true));
     if flag && !newer {
         settings::update(
@@ -1389,6 +1392,10 @@ async fn refresh_upgrade_state(state: &AppState) -> Result<Value, ApiError> {
         "current_version": current,
         // `$updateChannel`: the upgrade modal names the channel.
         "update_channel": channel.channel,
+        // No release source: nothing is checked or offered.
+        "updates_off": config.source.is_none(),
+        // `COOLIFY_RS_PULL=false`: never upgraded on a schedule.
+        "local_image": !config.pull,
     }))
 }
 
@@ -1425,7 +1432,7 @@ async fn upgrade_status(
     let latest = if channel.is_custom() {
         channel.custom_tag.clone().unwrap_or_default()
     } else {
-        latest_version(&state, &channel)
+        latest_version()
     };
     Ok(ok(coolify_jobs::updates::upgrade_status(jobs, RELEASE, &latest).await).into_response())
 }
@@ -1461,25 +1468,6 @@ fn registry_env_sync_command(url: &str) -> Vec<String> {
     ]
 }
 
-/// `refresh_versions_file` with `cdnTries: 1`. The URL is `constants.coolify.versions_url`.
-async fn refresh_versions_file(state: &AppState) -> Option<Value> {
-    let url = coolify_jobs::kernel::own_update_address()
-        .unwrap_or_else(|| "https://cdn.coollabs.io/coolify/versions.json".to_owned());
-    let response = reqwest::Client::new()
-        .get(&url)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let text = response.text().await.ok()?;
-    let data: Value = serde_json::from_str(&text).ok()?;
-    let _ = std::fs::write(data_versions_path(state), &text);
-    Some(data)
-}
-
 #[allow(clippy::too_many_lines)]
 async fn updates_action(
     State(state): State<AppState>,
@@ -1493,26 +1481,20 @@ async fn updates_action(
     let v = body.values;
     match body.action.as_str() {
         "check" => {
-            // `checkManually`.
-            let Some(versions) = refresh_versions_file(&state).await else {
-                return Ok(server_error(
-                    "Could not check for updates. Try again later.",
-                ));
+            // `checkManually`: the Stable release, resolved as the scheduler and the upgrade do.
+            let Some(source) = coolify_jobs::updates::release::Source::from_env() else {
+                return Ok(server_error(coolify_jobs::updates::no_source_message()));
             };
+            let release =
+                match coolify_jobs::updates::check_release(&state.db, &source, RELEASE).await {
+                    Ok(release) => release,
+                    Err(e) => {
+                        return Ok(server_error(format!("Could not check for updates: {e}")));
+                    }
+                };
+            // A custom image is installed by hand only.
             let channel = coolify_jobs::updates::UpdateChannel::load(&state.db).await;
-            let latest = coolify_jobs::updates::latest_in(&versions, &channel, RELEASE)
-                .unwrap_or_else(|| "0.0.0".to_owned());
-            // A custom image is installed by hand only. Upstream's versions file lists Coolify
-            // releases, never a newer coolify-rs.
-            let newer = !channel.is_custom()
-                && coolify_jobs::kernel::own_update_address().is_some()
-                && version_compare(&latest, RELEASE) == std::cmp::Ordering::Greater;
-            settings::update(
-                &state.db,
-                &[("new_version_available", ColumnValue::Bool(newer))],
-                state.now(),
-            )
-            .await?;
+            let newer = !channel.is_custom() && release.is_newer_than(RELEASE);
             let upgrade = refresh_upgrade_state(&state).await?;
             return Ok(ok_message(
                 if newer {
@@ -1625,7 +1607,8 @@ async fn updates_action(
         ),
         ("docker_registry_url", json!(registry)),
     ];
-    // `switchUpdateChannel()` and `update_custom_tag`.
+    // The channel and `update_custom_tag`: only `stable` and `custom` are stored, so a channel of
+    // Coolify's becomes Stable on this save. `previous_update_channel` is left as it is.
     let stored = coolify_jobs::updates::UpdateChannel::from_settings(&row);
     let new_channel = text(&v, "update_channel").unwrap_or("stable").to_owned();
     let new_tag = text(&v, "update_custom_tag")
@@ -1633,34 +1616,26 @@ async fn updates_action(
         .map(str::to_owned);
     let mut pairs = pairs;
     pairs.push(("update_channel", json!(new_channel)));
-    if let Some(previous) = coolify_jobs::updates::previous_after_switch(
-        &stored.channel,
-        &new_channel,
-        stored.previous.as_deref(),
-    ) {
-        pairs.push(("previous_update_channel", json!(previous)));
-    }
     pairs.push(("update_custom_tag", json!(new_tag)));
     let channel_changed = row.contains_key("update_channel")
         && (stored.channel != new_channel || stored.custom_tag != new_tag);
     let (changed, _) = save(&state, &pairs).await?;
-    // `invalidate_versions_cache()` and `(new CheckForUpdatesJob(cdnTries: 1))->handle()`: only
-    // where an update address is set (`CheckForUpdatesJob` is off without one).
-    if channel_changed
-        && std::env::var("COOLIFY_RS_VERSIONS_URL").is_ok_and(|u| !u.is_empty())
-        && let Some(versions) = refresh_versions_file(&state).await
-    {
-        let channel = coolify_jobs::updates::UpdateChannel::load(&state.db).await;
-        let newer = !channel.is_custom()
-            && coolify_jobs::updates::latest_in(&versions, &channel, RELEASE).is_some_and(
-                |latest| version_compare(&latest, RELEASE) == std::cmp::Ordering::Greater,
-            );
-        settings::update(
-            &state.db,
-            &[("new_version_available", ColumnValue::Bool(newer))],
-            state.now(),
-        )
-        .await?;
+    // `(new CheckForUpdatesJob(cdnTries: 1))->handle()`: only with a release source, which the
+    // check is off without.
+    if channel_changed {
+        if let Some(source) = coolify_jobs::updates::release::Source::from_env() {
+            if let Err(e) = coolify_jobs::updates::check_release(&state.db, &source, RELEASE).await
+            {
+                tracing::warn!(error = %e, "could not check for updates after the channel changed");
+            }
+        } else {
+            settings::update(
+                &state.db,
+                &[("new_version_available", ColumnValue::Bool(false))],
+                state.now(),
+            )
+            .await?;
+        }
     }
     audit_instance(
         &state,

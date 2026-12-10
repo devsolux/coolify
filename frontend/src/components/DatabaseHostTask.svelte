@@ -73,7 +73,7 @@
           gone = true;
           return;
         }
-        problem = 'coolify-rs did not answer. Trying again…';
+        problem = 'Coolify did not answer. Trying again…';
         failures += 1;
         wait = Math.min(POLL_MS * 2 ** failures, MAX_BACKOFF_MS);
       }

@@ -1,5 +1,7 @@
 // The user menu's What's New (SettingsDropdown), and the error pages of the team screens, with a
-// test user. coolify-rs reads the same changelog file as the reference, copied to its data dir.
+// test user. The entries differ by design (ADR 0020): the reference shows Coolify's releases,
+// coolify-rs the releases of its own CHANGELOG.md. So versions and counts are left out of the
+// comparison, and so are the menu items coolify-rs does not have (Feedback, Sponsor us).
 //   node compat/ui/flow_whatsnew.mjs [port]
 import { flow, psql } from './flow.mjs';
 import { createUser, deleteUser } from './flow_test_users.mjs';
@@ -21,11 +23,11 @@ await flow(
     };
     await open();
     await h.shot('wn-menu', false);
-    rec.menu = (await h.page.locator('.top-user-menu-panel:visible').first().innerText()).replace(/\s+/g, ' ').replace(/How can we help\?|Feedback/g, '');
+    rec.menu = (await h.page.locator('.top-user-menu-panel:visible').first().innerText()).replace(/\s+/g, ' ').replace(/How can we help\?|Feedback|Sponsor us/g, '').replace(/\s+/g, ' ');
     await h.page.locator('button:visible', { hasText: "What's New" }).first().click();
     await h.page.waitForTimeout(800);
     await h.shot('wn-modal', false);
-    rec.summary = (await h.page.locator('section.application-settings-section:has(input[placeholder="Search updates"])').first().innerText()).split('\n').slice(0, 8).join(' ').replace(/v4\.[^\s]*/, 'V');
+    rec.summary = (await h.page.locator('section.application-settings-section:has(input[placeholder="Search updates"])').first().innerText()).split('\n').slice(0, 8).join(' ').replace(/v\d+\.\d+\.\d+[^\s]*/g, 'V').replace(/\d+/g, 'N');
     await h.page.locator('input[placeholder="Search updates"]').fill('nothing-matches-this');
     await h.page.waitForTimeout(300);
     await h.shot('wn-empty', false);

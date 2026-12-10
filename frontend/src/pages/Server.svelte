@@ -2,6 +2,7 @@
   // Port of upstream livewire/server/show.blade.php (General). Validation runs
   // over SSH (ADR 0009); fetching server details is not ported yet.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import ServerProviderLink from '../components/ServerProviderLink.svelte';
   import Callout from '../components/Callout.svelte';
   import ServerTransferFinish from '../components/ServerTransferFinish.svelte';
@@ -54,7 +55,7 @@
       return;
     }
     facts = ctx.facts;
-    document.title = `${ctx.facts.name.slice(0, 24)} | Server | coolify-rs`;
+    setTitle(`${ctx.facts.name.slice(0, 24)} | Server`);
     const d = await api.get<ServerDetail>(`/servers/${encodeURIComponent(uuid)}`);
     const f: Form = {
       name: d.name,
@@ -183,7 +184,7 @@
     } catch (e) {
       validating = false;
       if (e instanceof ApiError && e.status === 501) {
-        notify.info('Not available in coolify-rs yet', 'Validating this server needs a feature coolify-rs does not have yet.');
+        notify.info('Not available in Coolify yet', 'Validating this server needs a feature Coolify does not have yet.');
       } else {
         notify.error('Cannot revalidate', e instanceof ApiError ? e.message : String(e));
       }
@@ -312,7 +313,7 @@
   <!-- Port of upstream livewire/server/partials/force-disabled-callout.blade.php. -->
   {#if facts?.can_be_re_enabled}
     <Callout type="danger" title="Server disabled" class="mb-4">
-      coolify-rs disabled this server because it was unreachable for more than 7 days. coolify-rs does not connect to it. Correct the connection settings,
+      Coolify disabled this server because it was unreachable for more than 7 days. Coolify does not connect to it. Correct the connection settings,
       then click <strong>Validate connection</strong>. When the connection works, the server is enabled again.
     </Callout>
   {/if}
@@ -323,7 +324,7 @@
        shows it too. -->
   {#if facts?.ssh_host_key_changed}
     <Callout type="danger" title="The SSH host key of this server changed" class="mb-4">
-      The server sent a host key that does not match the key that coolify-rs trusts. Check it on the
+      The server sent a host key that does not match the key that Coolify trusts. Check it on the
       <a href={`/server/${uuid}/security#server-host-key-section`} use:link class="underline">Security</a> page.
     </Callout>
   {/if}
@@ -363,7 +364,7 @@
         class="application-settings-form flex flex-col gap-6"
       >
         <UnsavedBar {dirty} {saving} onsave={save} onreset={() => ((form = { ...saved! }), (error = null))} />
-        <SettingsSection id="server-overview-section" title="Server overview" description="Operating system and hardware details for the server running this coolify-rs instance.">
+        <SettingsSection id="server-overview-section" title="Server overview" description="Operating system and hardware details for the server running this Coolify instance.">
           {#snippet actions()}
             {@render refreshDetailsButton()}
             <button type="button" class="button" {...facts?.functional ? {} : { ishighlighted: '' }} disabled={!canEdit} onclick={checkLocalhost}>
@@ -390,7 +391,7 @@
           {@render serverDetails()}
         </SettingsSection>
         {@render previousValidation()}
-        <SettingsSection id="server-connection-section" title="Connection" description="Configure how coolify-rs identifies and connects to this server.">
+        <SettingsSection id="server-connection-section" title="Connection" description="Configure how Coolify identifies and connects to this server.">
           <div class="grid gap-4 sm:grid-cols-2">
             <FormInput id="name" label="Name" required disabled={!canEdit} bind:value={form.name} error={err('name')} />
             <FormInput id="description" label="Description" disabled={!canEdit} bind:value={form.description} error={err('description')} />
@@ -416,7 +417,7 @@
         class="application-settings-form flex flex-col gap-6"
       >
         <UnsavedBar {dirty} {saving} onsave={save} onreset={() => ((form = { ...saved! }), (error = null))} />
-        <SettingsSection title="Connection" description="Configure how coolify-rs identifies, reaches, and validates this server.">
+        <SettingsSection title="Connection" description="Configure how Coolify identifies, reaches, and validates this server.">
           {#snippet badges()}
             {#if facts?.transferred}
               <StatusBadge label="Transferred away" type="warning" />
@@ -448,7 +449,7 @@
           {#if facts?.transferred}
             <Callout type="danger" title="Transferred to another instance" class="mb-4">
               This server was transferred to
-              <strong>{facts.transfer_target_url || 'another coolify-rs instance'}</strong>,
+              <strong>{facts.transfer_target_url || 'another Coolify instance'}</strong>,
               which manages it now. Use that instance. To undo the transfer, use
               <a href={`/server/${uuid}/transfer`} use:link class="underline">Transfer back</a>. Keep this archive until you are sure: it is the
               copy that an undo uses.
@@ -518,7 +519,7 @@
                 id="publicIpv4"
                 label="Public IPv4"
                 placeholder="203.0.113.10"
-                helper="Set this when coolify-rs connects to the server over a private network. DNS checks and DNS records use this address instead of the IP address above."
+                helper="Set this when Coolify connects to the server over a private network. DNS checks and DNS records use this address instead of the IP address above."
                 disabled={!canEdit || validating}
                 bind:value={form.publicIpv4}
                 error={err('public_ipv4')}
@@ -527,7 +528,7 @@
                 id="publicIpv6"
                 label="Public IPv6"
                 placeholder="2001:db8::10"
-                helper="Set this when coolify-rs connects to the server over a private network. DNS checks and DNS records use this address instead of the IP address above."
+                helper="Set this when Coolify connects to the server over a private network. DNS checks and DNS records use this address instead of the IP address above."
                 disabled={!canEdit || validating}
                 bind:value={form.publicIpv6}
                 error={err('public_ipv6')}
@@ -563,7 +564,7 @@
               <p class="truncate text-sm font-medium text-neutral-950 dark:text-fg">{facts.name}</p>
               <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
                 {#if facts.transferred}
-                  This server was migrated away from this coolify-rs instance and cannot be managed here.
+                  This server was migrated away from this Coolify instance and cannot be managed here.
                 {:else if facts.functional}
                   The server is reachable, validated, and ready to host resources.
                 {:else}

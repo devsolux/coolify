@@ -118,7 +118,7 @@
     {#if file.is_too_large}
       <Callout type="warning" title="File too large">File on server exceeds 5 MB and cannot be edited from the UI. Edit it directly on the server.</Callout>
     {:else if file.is_host_file}
-      <Callout type="info" title="Host-managed file">This host file mount is bind-only. coolify-rs will not create, edit, load, chmod, or delete the source file.</Callout>
+      <Callout type="info" title="Host-managed file">This host file mount is bind-only. Coolify will not create, edit, load, chmod, or delete the source file.</Callout>
     {:else if file.is_read_only}
       <Callout type="info" title="Read-only mount">
         {#if file.is_directory}
@@ -218,9 +218,9 @@
     title="Use the Variable Path?"
     actions={[
       `From the next deployment, the storage mounts ${file.variable_fs_path}.`,
-      `coolify-rs does not move the data from ${file.fs_path}. Copy it yourself if you need it.`,
+      `Coolify does not move the data from ${file.fs_path}. Copy it yourself if you need it.`,
     ]}
-    warningMessage="The data stays at the saved host path. coolify-rs does not copy or delete it."
+    warningMessage="The data stays at the saved host path. Coolify does not copy or delete it."
     confirmWithText={false}
     step2ButtonText="Use the variable path"
     onconfirm={() => useVariablePath()}

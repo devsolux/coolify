@@ -1,11 +1,12 @@
 <script lang="ts">
   // Port of upstream livewire/shared-variables/index.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import SharedVariablesLayout from '../components/SharedVariablesLayout.svelte';
   import { sharedVariablesUi, type Overview, type OverviewRow } from '../lib/sharedVariablesApi';
   import { link } from '../lib/router.svelte';
 
-  document.title = 'Shared Variables | coolify-rs';
+  setTitle('Shared Variables');
 
   let overview = $state<Overview | null>(null);
   sharedVariablesUi.overview().then((o) => (overview = o));

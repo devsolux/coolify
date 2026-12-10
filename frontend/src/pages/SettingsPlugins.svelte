@@ -3,6 +3,7 @@
   // plugins; the page is built from the settings pages' parts (sections, checkboxes, the confirmation
   // modal) and is only reachable when the menu shows it.
   import Callout from '../components/Callout.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import CapabilityList from '../components/CapabilityList.svelte';
   import Checkbox from '../components/Checkbox.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
@@ -27,7 +28,7 @@
     type SettingsData,
   } from '../lib/plugins.svelte';
 
-  document.title = 'Plugins | coolify-rs';
+  setTitle('Plugins');
 
   let data = $state<SettingsData | null>(null);
   /** The registry catalogue; `null` while loading. `catalogError` when it could not be read. */
@@ -293,7 +294,7 @@
           {/if}
         </SettingsSection>
 
-        <SettingsSection id="plugin-registry-section" title="Plugin registry" description="Plugins reviewed and signed by the coolify-rs plugin registry. The index is refreshed once a day.">
+        <SettingsSection id="plugin-registry-section" title="Plugin registry" description="Plugins reviewed and signed by the Coolify plugin registry. The index is refreshed once a day.">
           {#snippet actions()}
             <button type="button" class="button" disabled={busy === 'catalog'} onclick={refreshCatalog}>Refresh</button>
           {/snippet}
@@ -339,7 +340,7 @@
                         Version {c.pending_update.version} asks for more than was granted: {c.pending_update.added.join('; ')}. The installed version keeps running until you approve it.
                       </Callout>
                     {:else if !c.latest_version}
-                      <Callout type="info" title="Nothing to install" class="mt-3">No version of this plugin can run on this coolify-rs.</Callout>
+                      <Callout type="info" title="Nothing to install" class="mt-3">No version of this plugin can run on this version of Coolify.</Callout>
                     {/if}
                     <div class="mt-3">
                       <h5 class="mb-1.5 text-[12px] font-medium text-neutral-700 dark:text-fg-dim">Capabilities</h5>

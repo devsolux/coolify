@@ -11,6 +11,43 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ## [Unreleased]
 
+### Added
+
+- What's New shows this project's own release notes, from the `CHANGELOG.md` the build ships, so it works offline. A
+  release links to its page on devsolux/coolify, and the running release is marked
+  ([ADR 0020](docs/decisions/0020-product-identity-and-own-releases.md)).
+- The browser title, the brand next to the logo, the sign-in pages and the page's site metadata show the instance's
+  name, or "Coolify" when it has none. Titles read "Update Settings | My Instance".
+- Upgrades check every file of a release against the release's `SHA256SUMS` before anything is replaced, in the
+  dashboard, in `install.sh` and in `upgrade.sh`. The release workflow publishes `SHA256SUMS` with the installer files
+  (`scripts/release-assets.sh`).
+
+### Changed
+
+- The web UI names the product Coolify instead of coolify-rs. The logo, the repository, the binary, the image
+  `ghcr.io/devsolux/coolify-rs`, the `COOLIFY_RS_*` settings, container and volume names, paths and plugin
+  identifiers keep their names.
+- Settings → Updates offers two channels: Stable, the newest published release of devsolux/coolify that is not a draft
+  or a prerelease (found through GitHub's API without an account, or in a mirror that `COOLIFY_RS_CDN` names), and
+  Custom image, which only an instance admin installs, and only by hand. An instance on Preview, Nightly or an unknown
+  channel reads as Stable. Check now, the badge, the schedule and every upgrade find the release the same way and use
+  its exact tag.
+- The installer reads the release's version once, downloads the files of that release's own tag, and no longer writes
+  `COOLIFY_RS_VERSIONS_URL` or `COOLIFY_RS_UPGRADE_SCRIPT_URL` to `.env`. `scripts/install/versions.json` has no
+  `nightly` entry.
+- With `COOLIFY_RS_PULL=false`, automatic updates never run, and an upgrade started by hand needs the release's image on
+  the server already.
+
+### Removed
+
+- **API:** `POST /api/feedback`. It now answers `404` as a route that does not exist, and sends nothing to Coolify
+  Cloud, Discord or by mail. `POST /ui/help` is gone too.
+- The Feedback item of the user menu, its form, and onboarding's "Contact support" button.
+- "Sponsor us", the monthly sponsorship popup, and its Advanced Settings switch. The `is_sponsorship_popup_enabled`
+  column keeps its value and is ignored.
+- The Preview and Nightly update channels.
+- The `PullChangelog` job. Changelog files it downloaded before are left in place and no longer read.
+
 ## [1.0.1] - 2026-12-09
 
 Takes over Coolify 4.7.9 and 4.7.10, like 1.0.0, and behaves like Coolify 4.7.10. [Release notes](docs/releases/v1.0.1.md).
@@ -65,5 +102,6 @@ The first release. It takes over Coolify 4.7.9 and 4.7.10, which share one datab
 - Every deliberate difference from Coolify made for security is listed in
   [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
-[unreleased]: https://github.com/devsolux/coolify/compare/v1.0.0...HEAD
+[unreleased]: https://github.com/devsolux/coolify/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/devsolux/coolify/releases/tag/v1.0.1
 [1.0.0]: https://github.com/devsolux/coolify/releases/tag/v1.0.0

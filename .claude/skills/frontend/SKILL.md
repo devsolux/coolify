@@ -25,8 +25,12 @@ structural change.
 - **Icons are generated.** `frontend/src/upstream/reicons.ts` comes from
   `frontend/scripts/gen-reicons.mjs`; render them through `Reicon.svelte`. Never hand-copy SVGs.
 - **Upstream URLs.** Routing is `src/lib/router.svelte.ts` with Coolify's paths. Navigation to
-  something coolify-rs lacks opens the "not available in coolify-rs yet" page in the same chrome.
-- **Branding is coolify-rs's own**: the wordmark "coolify-rs" and its logo, never Coolify's.
+  something coolify-rs lacks opens the "not available in Coolify yet" page in the same chrome.
+- **Branding (ADR 0020)**: the product is called "Coolify" in visible text; brand labels, titles and
+  accessible names show the instance's display name from `src/lib/branding.svelte.ts`
+  (`branding.name`). Page titles go through `setTitle('Page')`, never `document.title` or
+  `<svelte:head><title>`. The logo is coolify-rs's own (`/coolify-rs-logo.svg`), never Coolify's.
+  Identifiers keep `coolify-rs` (plugin message types, paths, the image name).
 - **No business logic in the UI.** It renders what the API returns. Data comes from
   `src/lib/api.ts` (session endpoints and the `/ui/api/v1` bridge, which runs the REST handlers)
   or the read models under `/ui/*`. Validation, permissions, and messages come from the server.

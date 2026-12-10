@@ -1,6 +1,7 @@
 <script lang="ts">
   // Port of upstream livewire/storage/index.blade.php and livewire/storage/create.blade.php.
   import Reicon from '../components/Reicon.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import Empty from '../components/Empty.svelte';
   import Modal from '../components/Modal.svelte';
   import ViewToggle from '../components/ViewToggle.svelte';
@@ -16,7 +17,7 @@
   import { link, router } from '../lib/router.svelte';
   import { notify } from '../lib/toast.svelte';
 
-  document.title = 'Storages | coolify-rs';
+  setTitle('Storages');
 
   let storages = $state<StorageRow[] | null>(null);
   let canCreate = $state(false);
@@ -230,8 +231,8 @@
             <FormInput required type="password" label="Secret Key" id="secret" bind:value={secret} />
           </div>
           <div class="w-64">
-            <Checkbox id="usePathStyleEndpoint" label="Use path-style URLs" helper="Turn this off for providers that only accept virtual-hosted-style URLs (bucket.endpoint). coolify-rs turns it off for Alibaba Cloud OSS, Tencent Cloud COS, and Volcengine TOS, and when the provider rejects path-style URLs." bind:checked={usePathStyleEndpoint} onchange={() => (usePathStyleEndpointChanged = true)} />
-            <Checkbox id="skipTlsVerification" label="Skip TLS certificate verification" helper="Turn this on only for an endpoint with a self-signed or private CA certificate. coolify-rs and the backup helper then accept any certificate, so an attacker on the network path can read or change your backups. Browsers that download files from this storage must still trust the certificate." bind:checked={skipTlsVerification} />
+            <Checkbox id="usePathStyleEndpoint" label="Use path-style URLs" helper="Turn this off for providers that only accept virtual-hosted-style URLs (bucket.endpoint). Coolify turns it off for Alibaba Cloud OSS, Tencent Cloud COS, and Volcengine TOS, and when the provider rejects path-style URLs." bind:checked={usePathStyleEndpoint} onchange={() => (usePathStyleEndpointChanged = true)} />
+            <Checkbox id="skipTlsVerification" label="Skip TLS certificate verification" helper="Turn this on only for an endpoint with a self-signed or private CA certificate. Coolify and the backup helper then accept any certificate, so an attacker on the network path can read or change your backups. Browsers that download files from this storage must still trust the certificate." bind:checked={skipTlsVerification} />
           </div>
         {:else}
           {#if type === 'webdav'}
@@ -249,7 +250,7 @@
             </div>
           {/if}
           <p class="text-xs text-neutral-500 dark:text-fg-dim">
-            Backups keep their full path on the server (for example data/coolify/backups/...) below this directory. coolify-rs connects from its own container to check, restore, download, and delete backups, and from each server to upload them.
+            Backups keep their full path on the server (for example data/coolify/backups/...) below this directory. Coolify connects from its own container to check, restore, download, and delete backups, and from each server to upload them.
           </p>
         {/if}
 

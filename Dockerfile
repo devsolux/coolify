@@ -19,7 +19,8 @@ WORKDIR /src
 # development needs (clippy, rustfmt, wasm32-wasip2). The agent is built for both Linux architectures (ADR 0016).
 ENV RUSTUP_TOOLCHAIN=1.100.1
 RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+# CHANGELOG.md is compiled into the server: What's New shows the release notes of the build (ADR 0020).
+COPY Cargo.toml Cargo.lock rust-toolchain.toml CHANGELOG.md ./
 COPY .cargo/config.toml .cargo/
 COPY apps apps
 COPY crates crates

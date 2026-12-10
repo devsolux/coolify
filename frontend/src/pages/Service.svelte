@@ -4,6 +4,7 @@
   // Project\Service\Configuration). `Index::mount` redirects `/{stack_service_uuid}`
   // to this page: a compose resource is edited in the modal of its card.
   import Empty from '../components/Empty.svelte';
+  import { setTitle } from '../lib/branding.svelte';
   import EnvironmentVariables from '../components/shared/EnvironmentVariables.svelte';
   import RuntimeLogs from '../components/shared/RuntimeLogs.svelte';
   import SecretManagerLinks from '../components/shared/SecretManagerLinks.svelte';
@@ -144,7 +145,7 @@
     }
     data = d;
     const titleSuffix = section === 'storage-backups' ? 'Backups' : 'Configuration';
-    document.title = `${d.service.name.slice(0, 10)} > ${titleSuffix} | coolify-rs`;
+    setTitle(`${d.service.name.slice(0, 10)} > ${titleSuffix}`);
     const setNav = (security: string | null) => {
       page.navContext = {
         ...serviceNavContext(base, section, {

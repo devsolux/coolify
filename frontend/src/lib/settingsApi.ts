@@ -52,8 +52,12 @@ export interface UpgradeState {
   current_version: string;
   /** `update_channel === 'custom'`: the full button upgrades to the image tag. */
   custom?: boolean;
-  /** `$updateChannel`: stable, preview, nightly or custom. */
+  /** `$updateChannel`: stable or custom (ADR 0020). */
   update_channel?: string;
+  /** The installation has no release source, so nothing is checked or offered. */
+  updates_off?: boolean;
+  /** `COOLIFY_RS_PULL=false`: a local image, never upgraded on a schedule. */
+  local_image?: boolean;
 }
 
 export interface BackupPayload extends ActionResult {

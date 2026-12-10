@@ -121,3 +121,23 @@ fn coverage_summary() {
     );
     assert!(ROUTES.len() <= total);
 }
+
+/// A retired route is one upstream has and coolify-rs deliberately does not serve (ADR 0020).
+#[test]
+fn retired_routes_are_upstream_routes_coolify_rs_does_not_serve() {
+    let inv: Inventory =
+        serde_json::from_str(include_str!("../../../compat/api/upstream-routes.json")).unwrap();
+    for (method, uri) in coolify_api::routes::RETIRED {
+        assert!(
+            inv.routes
+                .iter()
+                .any(|r| r.uri == *uri && r.methods.iter().any(|m| m == method)),
+            "{method} {uri} is not an upstream route"
+        );
+        assert!(
+            !ROUTES.iter().any(|s| s.uri == *uri && s.method == *method),
+            "{method} {uri} is retired and still in ROUTES"
+        );
+        assert!(!coolify_api::fallback::upstream_has_route(method, uri));
+    }
+}

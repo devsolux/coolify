@@ -1322,6 +1322,7 @@ fn session_json(
     memberships: &[Membership],
     team_id: TeamId,
     csrf: &str,
+    display_name: &str,
 ) -> Value {
     let current = memberships.iter().find(|m| m.team_id == team_id);
     let impersonating = state.sessions.impersonating_with_csrf(csrf);
@@ -1351,6 +1352,8 @@ fn session_json(
             && std::env::var("APP_ENV").map_or(true, |e| e != "local"),
         // The coolify-rs release, shown next to the logo (`/api/v1/version` keeps the Coolify version).
         "version": coolify_domain::version::RELEASE,
+        // The instance's display name (ADR 0020), as the HTML shell carries it.
+        "display_name": display_name,
         "features": {
             "private_keys": state.encrypter.is_some(),
             "read_only": state.db.schema().read_only_reason.is_some(),
@@ -1367,12 +1370,14 @@ pub async fn current(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let live = live_session(&state, &headers).await?;
+    let name = crate::shell::display_name(&state).await;
     let mut body = session_json(
         &state,
         &live.user,
         &live.memberships,
         live.team_id,
         &live.csrf,
+        &name,
     );
     // `shouldSkipPasswordConfirmation()`, for the label of the confirmation modal.
     let (_, password) = crate::ui_teams::confirm_steps(&state, &headers, live.user.id).await?;
@@ -1505,9 +1510,10 @@ pub(crate) async fn establish(
         "auth.user.login_succeeded",
     )
     .await;
+    let name = crate::shell::display_name(state).await;
     Ok((
         set_cookie(state, &id, None),
-        session_json(state, &user, &memberships, team_id, &csrf),
+        session_json(state, &user, &memberships, team_id, &csrf, &name),
     ))
 }
 
@@ -1810,9 +1816,17 @@ pub async fn switch_team(
         tracing::warn!(error = %e, "could not persist current team");
     }
     state.sessions.set_team(&live.id, team_id);
+    let name = crate::shell::display_name(&state).await;
     Ok(PhpJson(
         StatusCode::OK,
-        session_json(&state, &live.user, &live.memberships, team_id, &live.csrf),
+        session_json(
+            &state,
+            &live.user,
+            &live.memberships,
+            team_id,
+            &live.csrf,
+            &name,
+        ),
     )
     .into_response())
 }

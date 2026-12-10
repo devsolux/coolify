@@ -199,7 +199,7 @@
       <p id="{id(f.key)}-help" class="text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">
         {f.help}
         {#if f.key === 'SSH_ALLOWED_CIDRS' && client}
-          coolify-rs connects from <span class="font-mono">{client}</span>.
+          Coolify connects from <span class="font-mono">{client}</span>.
         {/if}
       </p>
     {/if}
