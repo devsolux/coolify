@@ -380,12 +380,14 @@ pub fn json_nodes(body: &[u8]) -> usize {
 mod tests {
     use super::*;
 
-    /// A port with nothing listening on it.
-    fn closed_port() -> u16 {
-        let listener =
-            std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|_| unreachable!());
-        listener.local_addr().map(|a| a.port()).unwrap_or_default()
-    }
+    /// A URL whose connections always fail: nothing can listen on port 0, since binding port 0
+    /// asks for any free port. Connecting to it fails at once (`ECONNREFUSED` on Linux,
+    /// `EADDRNOTAVAIL` on macOS). A port taken from a listener that is then dropped is not safe:
+    /// another test in this binary that binds port 0 can get it before the request connects, and
+    /// the request then reaches that test's listener instead of failing to connect. Holding the
+    /// port with a socket that is bound but not listening does not help either: macOS drops
+    /// connections to such a port without an answer, so they time out instead of failing.
+    const UNCONNECTABLE_URL: &str = "http://127.0.0.1:0/";
 
     #[test]
     fn failed_answers_show_the_provider_message_or_the_status_only() {
@@ -427,13 +429,14 @@ mod tests {
 
     #[tokio::test]
     async fn connection_failures_of_idempotent_requests_are_sent_again() {
-        let url = format!("http://127.0.0.1:{}/", closed_port());
         let client = Client::new();
         let started = std::time::Instant::now();
-        assert!(client.get(&url).send_retry().await.is_err());
+        let get = client.get(UNCONNECTABLE_URL).send_retry().await;
+        assert!(get.is_err_and(|e| e.is_connect()));
         assert!(started.elapsed() >= Duration::from_millis(500));
         let started = std::time::Instant::now();
-        assert!(client.post(&url).send_retry().await.is_err());
+        let post = client.post(UNCONNECTABLE_URL).send_retry().await;
+        assert!(post.is_err_and(|e| e.is_connect()));
         assert!(started.elapsed() < Duration::from_millis(500));
     }
 
