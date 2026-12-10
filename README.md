@@ -2,7 +2,7 @@
   <img src="frontend/public/coolify-rs-logo.svg" alt="coolify-rs logo" width="120" height="120">
 </p>
 
-<h1 align="center">coolify-rs</h1>
+<h1 align="center">Coolify but FULLY in Rust</h1>
 
 <p align="center">
   <strong>Coolify's API, database and interface in one Rust binary.</strong><br>
@@ -17,12 +17,13 @@
   <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green"></a>
 </p>
 
-coolify-rs is a Rust implementation of [Coolify](https://github.com/coollabsio/coolify), the open-source, self-hostable
-platform for deploying applications, databases and services to your own servers.
+coolify-rs is [Coolify](https://github.com/coollabsio/coolify), the open-source, self-hostable platform for deploying
+applications, databases and services to your own servers, rewritten fully in Rust. There is no PHP, no Laravel and no
+Horizon left: the API, the web interface's backend, the job runner and the scheduler are one compiled binary.
 
-It keeps Coolify's behaviour and replaces its foundations. It serves the same REST API, reads and writes the same
-PostgreSQL database, encrypts secrets the same way, runs the same commands on your servers and shows the same
-interface. Underneath, PHP, Laravel, Horizon and their workers become one compiled Rust service.
+What you see and what your servers see stay the same. coolify-rs serves Coolify's REST API, reads and writes Coolify's
+PostgreSQL database, encrypts secrets the way Coolify does, runs the same commands on your servers and shows the same
+interface. You can switch an existing Coolify instance to it and back.
 
 > coolify-rs is an independent project. It is not affiliated with or endorsed by coolLabs, the makers of Coolify.
 
@@ -260,21 +261,29 @@ For the UI with hot reload, run coolify-rs on `127.0.0.1:18080`, then `cd fronte
 ### Layout
 
 ```
-apps/coolify-rs         the server binary: serve, boot, schema and operator commands
-crates/coolify-api      HTTP API and web UI routes: middleware, validation, serialization, handlers
-crates/coolify-jobs     deployments, server work, the scheduler, notifications, integrations
-crates/coolify-remote   SSH execution with pinned host keys and short-lived key files
-crates/coolify-db       Coolify's schema, the schema guard and queries
-crates/coolify-compat   Laravel and PHP formats: encrypter, Sanctum tokens, json_encode, cron expressions
-crates/coolify-domain   types and rules with no I/O
-crates/coolify-plugins  the WebAssembly plugin host, its interface (wit/) and the registry client
-plugins/                the plugin SDK and first-party plugins (a separate wasm32-wasip2 workspace)
-registry/               the plugin registry: entries and the signed index
-frontend/               the web UI (Svelte 5)
-compat/                 baselines, route inventory, mapping registry, differential and screenshot tests
-scripts/install/        the installer, the upgrade script and the Compose files a server runs
-deploy/                 the image and Compose install checks, and the database host reference servers
-docs/                   architecture, compatibility, security model and decisions (docs/decisions)
+apps/coolify-rs                the server binary: serve, boot, schema and operator commands
+apps/coolify-dbhost            the agent coolify-rs installs on a database host
+apps/coolify-port              coolify-port, the CLI of the upstream migration engine
+crates/coolify-api             HTTP API and web UI routes: middleware, validation, serialization, handlers
+crates/coolify-jobs            deployments, server work, the scheduler, notifications, updates, integrations
+crates/coolify-remote          SSH execution with pinned host keys and short-lived key files
+crates/coolify-db              Coolify's schema, the schema guard and queries
+crates/coolify-compat          Laravel and PHP formats: encrypter, Sanctum tokens, json_encode, cron expressions
+crates/coolify-domain          types and rules with no I/O: teams, roles, abilities, versions, the product name
+crates/coolify-dbhost          database hosts: what coolify-rs and the host agent share, with no I/O
+crates/coolify-dbhost-control  database hosts: the agent's transport, task records and guards
+crates/coolify-plugins         the WebAssembly plugin host, its interface (wit/) and the registry client
+crates/coolify-port            the upstream migration engine: track, classify, map, plan and validate ports
+plugins/                       the plugin SDK and first-party plugins (a separate wasm32-wasip2 workspace)
+registry/                      the plugin registry: entries and the signed index
+frontend/                      the web UI (Svelte 5, TypeScript, Vite, Tailwind)
+templates/                     the one-click service templates of the Coolify release coolify-rs takes over
+compat/                        baselines, route inventory, mapping registry, differential and screenshot tests
+migration/, port.toml          the migration engine's state, ledger and settings
+scripts/                       the test gate, reference and test-host scripts, release files
+scripts/install/               the installer, the upgrade script and the Compose files a server runs
+deploy/                        the image and Compose install checks, and the database host reference servers
+docs/                          architecture, compatibility, security model, releases and decisions (docs/decisions)
 ```
 
 ### Configuration
@@ -284,6 +293,7 @@ docs/                   architecture, compatibility, security model and decision
 | `DATABASE_URL`, or `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | | PostgreSQL connection |
 | `APP_KEY`, `APP_PREVIOUS_KEYS` | | Coolify's encryption key; needed for private keys, secrets and two-factor sign-in |
 | `COOLIFY_RS_LISTEN` | `0.0.0.0:8080` | Listen address |
+| `COOLIFY_RS_TERMINAL_LISTEN` | `0.0.0.0:6002` | Listen address of the terminal's websocket; `off` turns it off |
 | `COOLIFY_RS_UI_DIR` | `frontend/dist` | Built web UI |
 | `COOLIFY_RS_DATA_DIR` | `/data/coolify-rs` | Pinned host keys, short-lived key files, the version file, the release found by the last update check and other state |
 | `COOLIFY_RS_DB_MAX_CONNECTIONS` | `10` | Connections in the database pool |
@@ -295,10 +305,12 @@ docs/                   architecture, compatibility, security model and decision
 | `SSH_COMMAND_TIMEOUT` | `3600` | Seconds, as in Coolify |
 | `SESSION_LIFETIME` | `10080` | Minutes |
 | `COOLIFY_RS_DATABASE_HOSTS` | off | `on` turns on database hosts |
+| `COOLIFY_RS_PLUGINS` | on | `off` turns the plugin system off ([plugin settings](docs/PLUGINS.md#settings)) |
+| `COOLIFY_RS_PLUGIN_REGISTRY` | on | `off` stops the daily refresh of the plugin catalogue |
 | `COOLIFY_RS_SERVICE_LIMITS` | off | `on` turns on default limits for services ([settings](docs/INSTALL.md#default-limits-for-services)) |
 | `COOLIFY_RS_CDN` | the GitHub releases of devsolux/coolify | Where releases come from. Any other address is a mirror: a folder with one release's files and their `SHA256SUMS` |
 | `COOLIFY_RS_PULL` | `true` | `false` uses images already on the server and never upgrades on a schedule |
-| `COOLIFY_RS_LOG_FORMAT`, `RUST_LOG` | | `pretty` or `json`, and the log filter |
+| `COOLIFY_RS_LOG_FORMAT`, `RUST_LOG` | `json` | `pretty` for readable logs, and the log filter |
 
 ### Comparing with Coolify
 
@@ -323,8 +335,8 @@ coolify-rs follows [Semantic Versioning](https://semver.org). It carries two ver
 
 | Where | Reports |
 |---|---|
-| Dashboard, `coolify-rs --version`, image tag | the coolify-rs release, such as `1.0.0` |
-| `GET /api/v1/version`, notification footers, server transfer bundles | the Coolify release it implements, such as `4.7.10` |
+| Dashboard, What's New, `coolify-rs --version`, image tag | the coolify-rs release, such as `1.0.1` |
+| `GET /api/v1/version`, notification footers, server transfer bundles | the Coolify release it takes over, such as `4.7.10` |
 
 API clients and upgrade checks compare the second with Coolify's releases, so it stays a Coolify version. Notable
 changes are in [CHANGELOG.md](CHANGELOG.md), and the full notes of each release in [docs/releases/](docs/releases/).
@@ -336,7 +348,9 @@ interface shows the release in the dashboard and in What's New.
 ## Contributing and security
 
 Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how, and [AGENTS.md](AGENTS.md) holds the rules
-for coding agents. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+for coding agents. There is no CI on GitHub ([ADR 0018](docs/decisions/0018-ci-runs-locally.md)): `make check` is the gate before every push,
+and `make ci` adds the live SSH tests and the image. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).
 
 ## Acknowledgements
 
