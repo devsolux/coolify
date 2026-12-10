@@ -371,7 +371,7 @@ mod tests {
             panic!("data")
         };
         assert_eq!(info["protocol"], PROTOCOL);
-        assert_eq!(info["version"], "1.1.0");
+        assert_eq!(info["version"], "1.2.0");
         assert_eq!(info["arch"], "x86_64");
         assert_eq!(info["sha256"], hex::encode(Sha256::digest(b"agent")));
     }

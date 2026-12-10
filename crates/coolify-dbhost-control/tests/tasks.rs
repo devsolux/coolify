@@ -130,8 +130,8 @@ async fn preflight_installs_the_agent_and_copies_the_hosts_log() {
     let host = host_log(&server, &job.id);
     let mut expected = vec![
         agent_line(Level::Step, "Agent"),
-        agent_line(Level::Info, "installing coolify-dbhost 1.1.0 (x86_64)"),
-        agent_line(Level::Ok, "coolify-dbhost 1.1.0 installed"),
+        agent_line(Level::Info, "installing coolify-dbhost 1.2.0 (x86_64)"),
+        agent_line(Level::Ok, "coolify-dbhost 1.2.0 installed"),
     ];
     expected.extend(host.clone());
     assert_eq!(lines, expected);
@@ -170,7 +170,7 @@ async fn preflight_installs_the_agent_and_copies_the_hosts_log() {
         lab.messages(&again.id).await[..2],
         [
             agent_line(Level::Step, "Agent"),
-            agent_line(Level::Ok, "coolify-dbhost 1.1.0 is installed"),
+            agent_line(Level::Ok, "coolify-dbhost 1.2.0 is installed"),
         ]
     );
     assert!(!server.ops.lock().unwrap().contains(&"dbhost.agent.prepare"));
@@ -194,7 +194,7 @@ async fn a_damaged_upload_replaces_nothing() {
     let lines = lab.messages(&job.id).await;
     assert_eq!(
         lines[1],
-        agent_line(Level::Info, "updating coolify-dbhost 1.1.0 (x86_64)")
+        agent_line(Level::Info, "updating coolify-dbhost 1.2.0 (x86_64)")
     );
     assert_eq!(
         lines.last().unwrap(),

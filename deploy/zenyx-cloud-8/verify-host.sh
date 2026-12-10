@@ -7,7 +7,7 @@
 #
 # An argument names the coolify-dbhost version to expect instead of this checkout's:
 #
-#   ssh -o BatchMode=yes root@db.example.com 'bash -s -- 1.1.0' < deploy/zenyx-cloud-8/verify-host.sh
+#   ssh -o BatchMode=yes root@db.example.com 'bash -s -- 1.2.0' < deploy/zenyx-cloud-8/verify-host.sh
 #
 # It changes nothing on the host, reads only settings that are not secret, and prints no secret. Every check runs, so
 # one report shows every problem. Exit status: 0 when no check failed (warnings allowed), 1 when one failed, 2 when the
@@ -15,7 +15,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-readonly DEFAULT_VERSION=1.1.0
+readonly DEFAULT_VERSION=1.2.0
 
 readonly AGENT=/usr/local/lib/coolify-dbhost/coolify-dbhost
 readonly HOST_ENV=/etc/coolify-dbhost/host.env

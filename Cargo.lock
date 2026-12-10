@@ -564,7 +564,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "coolify-api"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -607,7 +607,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-compat"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "aes",
  "argon2",
@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-db"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "coolify-compat",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-dbhost"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-dbhost-agent"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-dbhost-control"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "coolify-db",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-domain"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "rand 0.10.4",
  "regex",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-jobs"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -749,7 +749,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-plugins"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-port"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-port-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-remote"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "coolify-rs"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",

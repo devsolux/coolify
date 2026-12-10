@@ -1,14 +1,15 @@
 # Zenyx Cloud 8 as a database host
 
-The production runbook for a fresh, dedicated Zenyx Cloud 8 that coolify-rs 1.1.0 turns into a database host (ADR
+The production runbook for a fresh, dedicated Zenyx Cloud 8 that coolify-rs 1.2.0 turns into a database host (ADR
 0016, [DATABASE_HOSTS.md](../../docs/DATABASE_HOSTS.md)). The host runs a shared MySQL 8.4 and PostgreSQL 18, and a
 Redis for each project that asks for one.
 
 **Go-live rule.** No production data goes on a host before its section 4 passes. Before the first production host of
 a coolify-rs release, section 6 also passes once on a Cloud 8 or an equivalent Ubuntu 24.04 KVM server. For 1.0.0,
-1.0.1 and 1.1.0, that check on a real server is still outstanding ([release notes](../../docs/releases/v1.0.0.md)). The agent lab
-(`compat/dbhost/lab`) covers the engines, backups and restores, but it cannot check a real boot, the provider's
-firewall, SSH from your own network or recovery from your S3 service.
+1.0.1, 1.1.0 and 1.2.0, that check on a real server is still outstanding
+([release notes](../../docs/releases/v1.0.0.md)). The agent lab (`compat/dbhost/lab`) covers the engines, backups and
+restores, but it cannot check a real boot, the provider's firewall, SSH from your own network or recovery from your S3
+service.
 
 | | |
 | --- | --- |

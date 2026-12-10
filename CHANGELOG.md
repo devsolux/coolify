@@ -11,6 +11,8 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-10
+
 ### Added
 
 - The server coolify-rs runs on can become a database host, shared with coolify-rs, its proxy and its applications,
@@ -130,7 +132,8 @@ The first release. It takes over Coolify 4.7.9 and 4.7.10, which share one datab
 - Every deliberate difference from Coolify made for security is listed in
   [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
-[unreleased]: https://github.com/devsolux/coolify/compare/v1.1.0...HEAD
+[unreleased]: https://github.com/devsolux/coolify/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/devsolux/coolify/releases/tag/v1.2.0
 [1.1.0]: https://github.com/devsolux/coolify/releases/tag/v1.1.0
 [1.0.1]: https://github.com/devsolux/coolify/releases/tag/v1.0.1
 [1.0.0]: https://github.com/devsolux/coolify/releases/tag/v1.0.0
