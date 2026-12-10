@@ -752,7 +752,7 @@ Its [README](../compat/dbhost/lab/ssh/README.md) lists what is real there and wh
 ## Building the agent
 
 The agent is `apps/coolify-dbhost`, a static Linux binary for `x86_64-unknown-linux-musl` and
-`aarch64-unknown-linux-musl`. Its protocol is `coolify-dbhost@<release>` (`coolify-dbhost@1.0.1` in 1.0.1), and builds are told apart by their SHA-256.
+`aarch64-unknown-linux-musl`. Its protocol is `coolify-dbhost@<release>` (`coolify-dbhost@1.1.0` in 1.1.0), and builds are told apart by their SHA-256.
 
 `make dbhost-agent` (or `scripts/dbhost-agent.sh <dir>`) builds both with the `dbhost-agent` profile and writes them,
 with their `SHA256SUMS`, to `target/dbhost-agent`. The pinned toolchain has both targets, and they link with

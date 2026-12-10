@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Release 1.0.1" src="https://img.shields.io/badge/release-1.0.1-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Release 1.1.0" src="https://img.shields.io/badge/release-1.1.0-blue"></a>
   <a href="docs/MIGRATING.md"><img alt="Takes over Coolify 4.7.9 and 4.7.10" src="https://img.shields.io/badge/takes%20over-Coolify%204.7.9%20%7C%204.7.10-8c52ff"></a>
   <a href="rust-toolchain.toml"><img alt="Rust 1.100 or newer" src="https://img.shields.io/badge/rust-1.100%2B-orange"></a>
   <a href="docs/INSTALL.md"><img alt="Image for amd64 and arm64" src="https://img.shields.io/badge/image-amd64%20%7C%20arm64-2496ed"></a>
@@ -335,7 +335,7 @@ coolify-rs follows [Semantic Versioning](https://semver.org). It carries two ver
 
 | Where | Reports |
 |---|---|
-| Dashboard, What's New, `coolify-rs --version`, image tag | the coolify-rs release, such as `1.0.1` |
+| Dashboard, What's New, `coolify-rs --version`, image tag | the coolify-rs release, such as `1.1.0` |
 | `GET /api/v1/version`, notification footers, server transfer bundles | the Coolify release it takes over, such as `4.7.10` |
 
 API clients and upgrade checks compare the second with Coolify's releases, so it stays a Coolify version. Notable

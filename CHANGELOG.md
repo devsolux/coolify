@@ -11,13 +11,15 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
 ### Added
 
 - An Apple touch icon, so a home-screen bookmark on iOS shows the project icon.
 - What's New shows this project's own release notes, from the `CHANGELOG.md` the build ships, so it works offline. A
   release links to its page on devsolux/coolify, and the running release is marked
   ([ADR 0020](docs/decisions/0020-product-identity-and-own-releases.md)).
-- The browser title, the brand next to the logo, the sign-in pages and the page's site metadata show the instance's
+- The browser title, the sidebar, the sign-in pages and the page's site metadata show the instance's
   name, or "Coolify" when it has none. Titles read "Update Settings | My Instance".
 - Upgrades check every file of a release against the release's `SHA256SUMS` before anything is replaced, in the
   dashboard, in `install.sh` and in `upgrade.sh`. The release workflow publishes `SHA256SUMS` with the installer files
@@ -113,6 +115,7 @@ The first release. It takes over Coolify 4.7.9 and 4.7.10, which share one datab
 - Every deliberate difference from Coolify made for security is listed in
   [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
-[unreleased]: https://github.com/devsolux/coolify/compare/v1.0.1...HEAD
+[unreleased]: https://github.com/devsolux/coolify/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/devsolux/coolify/releases/tag/v1.1.0
 [1.0.1]: https://github.com/devsolux/coolify/releases/tag/v1.0.1
 [1.0.0]: https://github.com/devsolux/coolify/releases/tag/v1.0.0
