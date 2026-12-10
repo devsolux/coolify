@@ -73,37 +73,110 @@ and how to rerun it are in [compat/bench/RESULTS.md](compat/bench/RESULTS.md).
 
 ## Features
 
+Everything below runs in the one binary. How each area was ported and verified is in
+[docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md); where coolify-rs still differs from Coolify,
+[docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) says so.
+
 ### From Coolify
 
-- **REST API** (`/api/v1`): tokens, teams, projects, environments, servers, applications, databases, services,
-  deployments, backups, notifications, cloud providers and more, with Coolify's responses and errors.
-- **Web UI:** a port of Coolify's interface, with the same pages, layout, markup and stylesheet, under coolify-rs's own
-  name and logo.
-- **Deployments** for every build pack (Dockerfile, Docker Compose, Docker image, static, Nixpacks and Railpack), with
-  preview deployments, rollbacks, additional servers, build servers, registries and Swarm.
-- **Servers over SSH:** validation, Traefik and Caddy proxies, Sentinel metrics, Docker cleanup, the terminal, server
-  transfers and patch checks.
-- **Databases:** PostgreSQL, MySQL, MariaDB, MongoDB, Redis, KeyDB, Dragonfly and ClickHouse, with S3 backups and
-  imports, and one-click services from Coolify's template catalogue.
-- **Scheduler:** scheduled tasks, backups and the instance jobs from Coolify's `Kernel`.
-- **Integrations:** Git sources (GitHub Apps, GitLab, Gitea, Bitbucket and deploy keys), secret managers, managed DNS,
-  Cloudflare Tunnels, notifications and GitHub runners.
-- **Installer and upgrader** modelled on Coolify's own.
+**Applications and deployments**
+
+- Every build pack: Nixpacks, Railpack, Dockerfile, Docker Compose, Docker image and static sites.
+- Git push deploys through webhooks, manual deploys, redeploys and restarts, with a deployment queue, live build logs
+  and cancellation.
+- Preview deployments for pull requests, also from forks, whose credentials reach only their own repository.
+- Rollbacks, additional servers per application, dedicated build servers, pushes to container registries and Docker
+  Swarm stacks.
+- Private repositories through GitHub Apps, deploy keys and tokens.
+- Domains with Traefik or Caddy labels and automatic TLS certificates (ACME), www redirects and custom labels.
+- Environment variables and shared variables per team, project, environment and server, build-time and runtime,
+  with secret managers.
+- Persistent storage, file storages, volume backups, health checks, resource limits, tags, webhooks, GPUs and
+  maintenance mode.
+- Clone and move resources between projects, environments and servers, clone whole environments, and Danger Zone
+  operations.
+- Scheduled tasks for applications and services, with their run history.
+
+**One-click services**
+
+- Coolify's template catalogue, byte for byte the bundle of the release coolify-rs takes over, with its logos.
+- Compose editing, per-service settings, status polling, and the public port of a service's database.
+
+**Databases**
+
+- PostgreSQL, MySQL, MariaDB, MongoDB, Redis, KeyDB, Dragonfly and ClickHouse.
+- Scheduled backups to S3, SFTP, FTPS and WebDAV storages (through rclone), with retention, restores and imports.
+- Public ports, custom configuration, and flushing all data.
+
+**Servers**
+
+- Remote execution over OpenSSH, with SSH host keys pinned and private keys only in short-lived files.
+- Server validation and setup, Traefik and Caddy proxies with their dynamic configuration files, Docker cleanup and
+  patch checks.
+- Sentinel metrics, fleet metrics, resource and dashboard charts, and traffic analytics.
+- A browser terminal into servers and containers.
+- Server transfers from one instance to another, with a checklist to finish them.
+- Cloud providers (Hetzner, DigitalOcean, Vultr, Hostinger) with cloud-init, Cloudflare Tunnels, managed DNS and
+  GitHub runners.
+- Image scanning of the images resources run, with scan rules for every team.
+
+**Teams, sign-in and access**
+
+- Teams, invitations and roles, and scoped access grants for members and API tokens.
+- Sign-in with passwords, two-factor authentication, passkeys and OAuth or SSO providers, with email verification and
+  password resets.
+- API tokens with abilities and scopes, pausing, rolling and expiry warnings, and an IP allowlist for the API.
+
+**Notifications**
+
+- Email (SMTP and Resend), Discord, Slack, Telegram, Pushover and webhooks, per event, with delivery failures
+  recorded.
+
+**REST API**
+
+- All 321 operations of Coolify's `/api/v1`, with Coolify's responses, status codes, errors and byte-for-byte JSON.
+- Coolify's API tokens (Sanctum), the API's on and off switch, and the switch of Coolify's MCP server.
+
+**Web interface**
+
+- A port of Coolify's interface: the same pages, layout, markup and stylesheet, in light and dark.
+- The dashboard, projects, environments, canvases and project icons, global search, onboarding and the support form.
+- The browser title and the brand show the instance's name, or "Coolify" when it has none.
+- What's New shows this project's release notes, built into the binary, so it works offline.
+
+**Instance**
+
+- Instance settings, email, OAuth, backups of the instance's own database, and advanced settings.
+- The installer and upgrader, with automatic updates on a schedule: the Stable channel installs the newest release of
+  this repository, the Custom image channel a tag an admin chooses. Every file is checked against the release's
+  `SHA256SUMS` first.
+- The scheduler: scheduled tasks, backups and Coolify's instance jobs, in one process without Redis or Horizon.
 
 ### Only in coolify-rs
 
 These are off by default, so an instance behaves like Coolify until you turn them on.
 
-- **Database hosts** (`COOLIFY_RS_DATABASE_HOSTS=on`): a dedicated server becomes a host for MySQL 8.4,
-  PostgreSQL 18 and Redis, with TLS, encrypted backups on the server and in S3, point-in-time restores, health checks,
-  alerts and recovery onto a new server. See [docs/DATABASE_HOSTS.md](docs/DATABASE_HOSTS.md).
+- **Database hosts** (`COOLIFY_RS_DATABASE_HOSTS=on`): a dedicated server becomes a managed host for MySQL 8.4,
+  PostgreSQL 18 (with pgBackRest and pgvector) and Redis.
+  - Setup in five steps, with a server check, server hardening, a firewall and TLS for every engine.
+  - Projects with their own databases, users and passwords, self-tests and connection details.
+  - Encrypted backups (restic) on the server and in S3, point-in-time restores, exports and imports.
+  - Health checks with alerts, a maintenance window, and recovery onto a new server.
+  - See [docs/DATABASE_HOSTS.md](docs/DATABASE_HOSTS.md).
 - **Default limits for services** (`COOLIFY_RS_SERVICE_LIMITS=on`): every service container that sets no memory or
-  process limit gets a cap, and the start log shows how full the server is. See
-  [docs/INSTALL.md](docs/INSTALL.md#default-limits-for-services).
-- **WebAssembly plugins:** a sandboxed plugin host and a registry with a signed index. See
-  [docs/PLUGINS.md](docs/PLUGINS.md).
-
-Where coolify-rs and Coolify still differ, [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) says so.
+  process limit gets a cap, the start log shows how full the server is, and templates for one architecture warn on
+  the other. See [docs/INSTALL.md](docs/INSTALL.md#default-limits-for-services).
+- **WebAssembly plugins:** a sandboxed plugin host (wasmtime) with capabilities that the team approves, panels in the
+  web interface, and a registry with a signed index. The first-party plugins are:
+  - `alerts`: ntfy, Google Chat, PagerDuty and Opsgenie alerts.
+  - `healthchecks`: Healthchecks.io pings for scheduled tasks and backups.
+  - `deploy-chains`: deploys of dependent applications.
+  - `delivery-metrics`: DORA metrics with CSV exports.
+  - See [docs/PLUGINS.md](docs/PLUGINS.md).
+- **Takeover and rollback:** coolify-rs takes over a Coolify database in place, and Coolify can take it back at the
+  same version. See [docs/MIGRATING.md](docs/MIGRATING.md).
+- **An upstream migration engine** (`coolify-port`): it tracks Coolify's repository, classifies each change and plans
+  how to port it.
 
 ## Getting started
 
@@ -125,8 +198,9 @@ Then open `http://<your-server>:8000` and register; the first account owns the i
 `/data/coolify/source/.env`: it holds the `APP_KEY` that encrypts your secrets. Installer settings, upgrades and
 changing a setting are in [docs/INSTALL.md](docs/INSTALL.md).
 
-> The repository is private for now, so the installer files and the image need GitHub access. Until it is public,
-> [install from a local build](docs/INSTALL.md#install-from-a-local-build).
+The installer resolves the latest release once and installs exactly that tag. It checks every file against the
+release's `SHA256SUMS` before it puts anything in place. To install without GitHub, from a mirror or a local build,
+see [docs/INSTALL.md](docs/INSTALL.md#install-from-a-local-build).
 
 ### Move from Coolify
 
@@ -211,7 +285,7 @@ docs/                   architecture, compatibility, security model and decision
 | `APP_KEY`, `APP_PREVIOUS_KEYS` | | Coolify's encryption key; needed for private keys, secrets and two-factor sign-in |
 | `COOLIFY_RS_LISTEN` | `0.0.0.0:8080` | Listen address |
 | `COOLIFY_RS_UI_DIR` | `frontend/dist` | Built web UI |
-| `COOLIFY_RS_DATA_DIR` | `/data/coolify-rs` | Pinned host keys, short-lived key files, the version file, changelogs and other state |
+| `COOLIFY_RS_DATA_DIR` | `/data/coolify-rs` | Pinned host keys, short-lived key files, the version file, the release found by the last update check and other state |
 | `COOLIFY_RS_DB_MAX_CONNECTIONS` | `10` | Connections in the database pool |
 | `COOLIFY_RS_SCHEDULER` | on | `off` stops the scheduler, for example when Coolify shares the database |
 | `COOLIFY_RS_SECURE_COOKIES` | `false` | `true` marks cookies Secure on every request. Without it they are Secure on requests that reach a trusted proxy over HTTPS |
@@ -222,6 +296,8 @@ docs/                   architecture, compatibility, security model and decision
 | `SESSION_LIFETIME` | `10080` | Minutes |
 | `COOLIFY_RS_DATABASE_HOSTS` | off | `on` turns on database hosts |
 | `COOLIFY_RS_SERVICE_LIMITS` | off | `on` turns on default limits for services ([settings](docs/INSTALL.md#default-limits-for-services)) |
+| `COOLIFY_RS_CDN` | the GitHub releases of devsolux/coolify | Where releases come from. Any other address is a mirror: a folder with one release's files and their `SHA256SUMS` |
+| `COOLIFY_RS_PULL` | `true` | `false` uses images already on the server and never upgrades on a schedule |
 | `COOLIFY_RS_LOG_FORMAT`, `RUST_LOG` | | `pretty` or `json`, and the log filter |
 
 ### Comparing with Coolify
@@ -253,7 +329,9 @@ coolify-rs follows [Semantic Versioning](https://semver.org). It carries two ver
 API clients and upgrade checks compare the second with Coolify's releases, so it stays a Coolify version. Notable
 changes are in [CHANGELOG.md](CHANGELOG.md), and the full notes of each release in [docs/releases/](docs/releases/).
 Releases are published by [`.github/workflows/release.yml`](.github/workflows/release.yml): the `ghcr.io/devsolux/coolify-rs`
-image for amd64 and arm64, and the installer files.
+image for amd64 and arm64, and the installer files with their `SHA256SUMS`. Instances find new releases through
+GitHub's API without an account ([ADR 0020](docs/decisions/0020-product-identity-and-own-releases.md)). The web
+interface shows the release in the dashboard and in What's New.
 
 ## Contributing and security
 
@@ -273,5 +351,6 @@ maintainers and contributors. Thank you, Andras and the whole Coolify community.
 ## License
 
 Apache-2.0, the same as Coolify. coolify-rs includes files copied or generated from Coolify, which keep their
-Apache-2.0 license; see [NOTICE](NOTICE). "Coolify" is a name of coolLabs, used here only to describe what this
-project is compatible with.
+Apache-2.0 license; see [NOTICE](NOTICE). "Coolify" is a name of coolLabs. coolify-rs uses it to describe what it is
+compatible with, and its web interface shows it where Coolify's interface does, so that it can take Coolify's place
+([ADR 0020](docs/decisions/0020-product-identity-and-own-releases.md)).
