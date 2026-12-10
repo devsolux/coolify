@@ -13,6 +13,7 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ### Added
 
+- An Apple touch icon, so a home-screen bookmark on iOS shows the project icon.
 - What's New shows this project's own release notes, from the `CHANGELOG.md` the build ships, so it works offline. A
   release links to its page on devsolux/coolify, and the running release is marked
   ([ADR 0020](docs/decisions/0020-product-identity-and-own-releases.md)).
@@ -24,6 +25,8 @@ upgrade instructions, are in [docs/releases/](docs/releases/); where coolify-rs 
 
 ### Changed
 
+- A new project icon: stacked servers with an upward chevron. The favicon, the logo of the collapsed sidebar and the
+  mobile bar, and the README use it.
 - The web UI names the product Coolify instead of coolify-rs. The logo, the repository, the binary, the image
   `ghcr.io/devsolux/coolify-rs`, the `COOLIFY_RS_*` settings, container and volume names, paths and plugin
   identifiers keep their names.

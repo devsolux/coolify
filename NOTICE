@@ -57,4 +57,6 @@ API compatibility.
 
 "Coolify" is a trademark of its owners; this project is not affiliated with
 or endorsed by coolLabs and does not use Coolify branding or logos. The coolify-rs
-logo and wordmark are original.
+logo and wordmark are original. The current logo (frontend/public/coolify-rs-logo.svg
+and frontend/public/apple-touch-icon.png) was generated for this project with
+Higgsfield (GPT Image 2.6) and then edited by hand.
