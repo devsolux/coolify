@@ -81,8 +81,8 @@ Ranges in the manifests, exact versions in the lockfiles. `scripts/dep-ranges.py
    - HTTP (`axum`, `tower-http`, `reqwest`): status codes, headers and bodies as the reference instance
      sends them (`compat/diff/differential.py`).
    - The web UI: compare the rendered pages before and after, light and dark (frontend skill).
-   - The plugin host (`wasmtime`, `wit-bindgen`): the plugin tests and `make check-plugins`; see the
-     `webassembly-engineer` agent.
+   - The plugin host (`wasmtime`, `wit-bindgen`): the plugin tests and `make check-plugins`; see
+     `.claude/agents/webassembly-engineer.md`.
 5. A replacement of one library by another, or an upgrade that changes architecture, gets an ADR first
    (ADR 0017, chrono to jiff, is the model).
 6. Note notable upgrades in the next `docs/releases/v<version>.md`.
@@ -91,7 +91,7 @@ Ranges in the manifests, exact versions in the lockfiles. `scripts/dep-ranges.py
 
 - **Rust.** Set `channel` in `rust-toolchain.toml`, then find every other mention of the old version:
   `grep -rn '<old>' --exclude-dir={target,node_modules,.git} .` (the `rust:` image in `Dockerfile`,
-  AGENTS.md, the refactoring agent, `docs/PROJECT_STATE.md`). The workflows read `rust-toolchain.toml`
+  AGENTS.md, `.claude/agents/rust-refactoring-specialist.md`, `docs/PROJECT_STATE.md`). The workflows read `rust-toolchain.toml`
   (`rustup toolchain install`), so they need no change. Raise `rust-version` (the MSRV) only when the code needs it; it decides what the
   resolver may pick. `make toolchain` checks the result. Commit `f342fe5` is a worked example.
 - **Node.js.** `.nvmrc` and the `node:` image in `Dockerfile` move together; raise `engines` only when the

@@ -115,5 +115,6 @@ The code is runes-only: no `export let`, `$:`, `on:` directives, `createEventDis
    get tests in `crates/coolify-api/tests/` (`ui_pages.rs` for the `/ui/*` read models).
 
 For design review of surfaces coolify-rs owns (plugin panels, pages with no upstream
-counterpart, a desktop shell), use the `apple-design` skill and the `ui-finish-gate-reviewer`
-agent; on ported pages, the upstream view is the design.
+counterpart, a desktop shell), use the `apple-design` skill; on ported pages, the upstream view is
+the design. Before calling UI work done, run the finish-gate review in
+`.claude/agents/ui-finish-gate-reviewer.md` (AGENTS.md, "Skills and agent guides").

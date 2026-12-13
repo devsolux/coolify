@@ -1,6 +1,6 @@
 ---
 name: tauri-2
-description: Build, secure, package, and ship Tauri 2 desktop (and mobile) apps - Rust commands and the IPC boundary, capabilities and permissions, CSP, plugins, window and OS integration, code signing, notarization, and the signed updater. Use when creating or changing a Tauri app, `src-tauri/`, `tauri.conf.json`, `capabilities/*.json`, `#[tauri::command]` code, a Tauri plugin, or a desktop release pipeline, or when choosing between Tauri and Electron.
+description: Build, secure, package, and ship Tauri 2 desktop (and mobile) apps - Rust commands and the IPC boundary, capabilities and permissions, CSP, plugins, window and OS integration, code signing, notarization, and the signed updater. Use when creating or changing a Tauri app, `src-tauri/`, `tauri.conf.json`, `capabilities/*.json`, `#[tauri::command]` code, a Tauri plugin, or a desktop release pipeline, or when choosing between Tauri and Electron. coolify-rs has no Tauri app yet; adding one starts with an ADR.
 ---
 
 <!-- Based on the engineering-desktop-app-engineer skill in https://byokg.com/public/rooms/Skills

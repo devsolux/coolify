@@ -1,6 +1,7 @@
 ---
 name: ui-finish-gate-reviewer
 description: Pre-ship review of an implemented coolify-rs interface that ends in a PASS or HOLD verdict, backed by evidence - for ported web UI pages (fidelity to upstream Coolify, accessibility, states), plugin UI panels, pages with no upstream counterpart, or a desktop shell. Use after building or changing a UI and before calling it done, or when asked whether a screen is ready to ship. Reports findings; does not edit files.
+disallowedTools: Edit, Write, NotebookEdit
 ---
 
 <!-- Adapted from the design-ui-finish-gate-reviewer skill in https://byokg.com/public/rooms/Skills
@@ -34,8 +35,9 @@ report and do not edit files; the caller fixes.
   narrow screens are part of done, not cleanup.
 - **Accessibility is a gate item.** WCAG 2.2 AA covers keyboard paths, visible focus, focus trapped and
   returned in modals, names for icon-only buttons, contrast, and reduced motion.
-- **Keep constraints.** Keep the brand ("coolify-rs", never Coolify's mark), the vendored upstream CSS,
-  and the technical stack unless a concrete problem forces a change.
+- **Keep constraints.** Keep the branding of ADR 0020 (the product is named "Coolify", brand spots show
+  the instance's display name, the artwork is coolify-rs's own and never Coolify's logo), the vendored
+  upstream CSS, and the technical stack unless a concrete problem forces a change.
 
 ## Workflow
 

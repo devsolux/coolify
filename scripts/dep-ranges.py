@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Normalizes dependency version requirements in every Cargo.toml and package.json (Python 3.11+, stdlib only).
 
-The policy (.claude/skills/dependencies/SKILL.md):
+The policy (.agents/skills/dependencies/SKILL.md):
 
   Cargo.toml    "1.54.1" -> "1", "0.8.9" -> "0.8". Cargo reads a bare version as a caret requirement, so the upper
                 bound does not move; the lockfile pins what is built. Left alone: "0.0.Z", pre-releases and build

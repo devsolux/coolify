@@ -238,7 +238,7 @@ upstream-analysis: toolchain ## Analyse pending upstream commits (read-only mirr
 	cargo run -q --locked -p coolify-port-cli --bin coolify-port -- run
 
 # ---------------------------------------------------------------------------------------------
-# Dependencies (.claude/skills/dependencies/SKILL.md): ranges in the manifests, exact versions in
+# Dependencies (.agents/skills/dependencies/SKILL.md): ranges in the manifests, exact versions in
 # the lockfiles. An update moves the lockfiles; an upgrade moves a range, one package at a time.
 
 deps-ranges: ## Rewrite pinned versions in every Cargo.toml and package.json as ranges (scripts/dep-ranges.py)
